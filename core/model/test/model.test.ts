@@ -203,3 +203,14 @@ describe('NoteModel', () => {
 		expect(model.serialize()).toBe('Intro, edited\n\n$$x$$\n');
 	});
 });
+
+describe('a block whose properties do not read', () => {
+	it('takes a property change in their place, and undo brings the text back', () => {
+		const note = NoteModel.fromText('Table {Source: tag:Guide, Basic}:\n');
+		const key = note.document.itemList[0]!.key;
+		note.setProperty(key, 'Source', ['tag:Guide', 'Basic']);
+		expect(note.serialize()).toBe('Table {Source: [tag:Guide, Basic]}:\n');
+		note.undo();
+		expect(note.serialize()).toBe('Table {Source: tag:Guide, Basic}:\n');
+	});
+});

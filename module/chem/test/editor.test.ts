@@ -2,7 +2,7 @@
 import type { PropertyMap } from '@octaether/core-format';
 import type { BoardItem } from '@octaether/core-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openStructureEditor } from '../src';
+import { openStructureEditor } from '../src/editor';
 
 const button = (action: string) => document.querySelector<HTMLButtonElement>(`.oi-draw [data-action="${action}"]`)!;
 const source = () => document.querySelector<HTMLTextAreaElement>('.oi-draw-source')!;
@@ -246,6 +246,12 @@ describe('drawing tool on a Board', () => {
 		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		expect(source().value).toContain('O@o^-:3[#1e88e5]');
+		// the pen keeps the color: a bond drawn next with another tool comes in it
+		const before = source().value.split('#1e88e5').length;
+		document.querySelector<HTMLButtonElement>('[data-group="Bond"]')!.click();
+		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 30, clientY: 30, pointerId: 1, bubbles: true }));
+		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 30, clientY: 30, pointerId: 1, bubbles: true }));
+		expect(source().value.split('#1e88e5').length).toBeGreaterThan(before);
 	});
 
 	it('edits a plain Board without chemistry: arrows, text, and no elements, bonds, or Color without the Palette', () => {

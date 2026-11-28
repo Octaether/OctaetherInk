@@ -102,6 +102,46 @@ export function mergeBackward(model: NoteModel, key: string): { key: string; car
 	return { key: previousKey, caret };
 }
 
+/**
+ * The block just above a paragraph when it isn't text (a table, a plot): Backspace at the start
+ * selects it rather than joining the text above it. Undefined when the block above is text, or is the
+ * one this paragraph sits in (a callout's first line keeps its own Backspace).
+ */
+export function blockAcrossBackward(model: NoteModel, key: string): string | undefined {
+	const previousKey = neighbourKey(model, key, -1);
+	if (!previousKey) return undefined;
+	for (let parent = model.parentOf(key); parent; parent = model.parentOf(parent.key)) if (parent.key === previousKey) return undefined;
+	return model.get(previousKey)?.type === 'Text' ? undefined : previousKey;
+}
+
+/**
+ * Delete at the end of a paragraph: the next paragraph's text joins it, as the next line does in the
+ * Source view. A block that isn't text comes back as `{ select }` (Delete selects it, then deletes it).
+ */
+export function mergeForward(model: NoteModel, key: string): { key: string; caret: number } | { select: string } | undefined {
+	const node = model.get(key);
+	if (!node) return undefined;
+	const nextKey = neighbourKey(model, key, 1);
+	const next = nextKey ? model.get(nextKey) : undefined;
+	if (!next) return undefined;
+	if (next.type !== 'Text') return { select: next.key };
+	// only a paragraph beside this one, or the first one inside it
+	const sameParent = model.parentOf(next.key)?.key === model.parentOf(key)?.key;
+	const firstChild = model.parentOf(next.key)?.key === key;
+	if (!sameParent && !firstChild) return undefined;
+	const caret = node.body.length;
+	model.transact(() => {
+		model.setBody(key, node.body + next.body);
+		let afterKey: string | null = firstChild ? next.key : (node.childList.at(-1)?.key ?? null);
+		for (const child of [...next.childList]) {
+			model.move(child.key, firstChild ? model.parentOf(next.key)!.key : key, afterKey);
+			afterKey = child.key;
+		}
+		model.delete(next.key);
+	});
+	return { key, caret };
+}
+
 /** Tab: nest the block under the block above it. */
 export function indentBlock(model: NoteModel, key: string): boolean {
 	const place = model.placeOf(key);

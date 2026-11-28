@@ -18,7 +18,8 @@
 //
 // Only this file loads with the app; the panel, the chat, and the provider code load when first asked for.
 
-import { type CommandAccess, type HostContext, type PanelHost, type PluginDefinition, commandExtension, panelExtension } from '@octaether/core-sdk';
+import { type CommandAccess, type HostContext, type PanelHost, type PluginDefinition, commandExtension, panelExtension, storageOf } from '@octaether/core-sdk';
+import { useStorage } from './connection';
 import { chatHub } from './hub';
 
 /** The plugin's context while it is on (its setting page draws the connection with it). */
@@ -81,6 +82,22 @@ export const aiPlugin: PluginDefinition = {
 			explain: 'With Claude, the AI can search the web and read pages to answer, giving its sources as links. Off: it works only with your notes.',
 		},
 		{
+			id: 'AI.ViewApp',
+			title: 'Let the AI see the app',
+			type: 'Toggle',
+			default: false,
+			explain: 'Lets the AI take a picture of the whole window when it asks (to check how a theme or CSS looks). The picture shows everything in the window, your file names, open notes, and menus, and is sent to your AI provider. In Manual mode you see each picture and allow it first. Fields with a key are left blank.',
+		},
+		{
+			id: 'AI.Skill',
+			title: 'Skill for other AI apps',
+			type: 'Action',
+			command: 'AI.ExportSkill',
+			action: 'Export',
+			default: null,
+			explain: 'Downloads what this AI knows about Octaether Ink as a skill other AI apps read: how every block that is on is written, themes, CSS, code languages, keys, and settings. With it, Claude Code (unzip it into ~/.claude/skills/) or the Claude app (upload the zip as a skill) can work in your vault with your own subscription, no key here. It holds none of your notes, settings, or keys; export it again after an update.',
+		},
+		{
 			id: 'AI.Memory',
 			title: 'Memory',
 			type: 'Action',
@@ -92,6 +109,8 @@ export const aiPlugin: PluginDefinition = {
 	],
 	activate(context) {
 		pluginContext = context;
+		// the connection and its key, where the app keeps a plugin's things (the keychain in the desktop app)
+		useStorage(storageOf(context));
 		let panel: typeof import('./panel') | undefined;
 		context.registerCommand({
 			id: 'AI.Ask',
@@ -151,6 +170,12 @@ export const aiPlugin: PluginDefinition = {
 			title: 'Open the AI chat',
 			explain: 'Beside the note, where the AI works in your vault. Argument: New for a new chat',
 			run: (argument) => panelHost?.open('AI.Chat', argument === 'New' || !chatHub.last ? newChat() : chatHub.last, { title: 'Chat', beside: true }),
+		});
+		context.registerCommand({
+			id: 'AI.ExportSkill',
+			title: 'Export the AI skill',
+			explain: 'What this AI knows about Octaether Ink, as a skill for Claude Code, the Claude app, and other AI apps (a zip)',
+			run: () => void import('./skill').then((module) => module.exportSkill(context)),
 		});
 		context.registerCommand({
 			id: 'AI.Memory',

@@ -5,6 +5,7 @@
 	"description": "OI Property module: a Property block of typed fields (text, list, number, checkbox, date, date & time), edited in place",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

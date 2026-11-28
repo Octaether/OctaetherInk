@@ -57,11 +57,11 @@ export const calloutColor: Readonly<Record<CalloutKind, string>> = {
 
 const calloutStyle = `
 .oi-callout-box, .oi-frame[data-oi-type="Callout"] { --oi-callout: var(--oi-color-accent); }
-${calloutKindList.map((kind) => `.oi-callout-${kind.toLowerCase()} { --oi-callout: ${calloutColor[kind]}; }`).join('\n')}
-.oi-frame[data-oi-type="Callout"], .oi-callout-box { padding: 10px 14px; border-radius: 8px; border-inline-start: 3px solid var(--oi-callout); background: color-mix(in srgb, var(--oi-callout) 9%, transparent); }
+${calloutKindList.map((kind) => `:is(.oi-frame, .oi-callout-box).oi-callout-${kind.toLowerCase()} { --oi-callout: var(--oi-callout-${kind.toLowerCase()}, ${calloutColor[kind]}); }`).join('\n')}
+.oi-frame[data-oi-type="Callout"], .oi-callout-box { padding: 10px 14px; border-radius: var(--oi-radius-block, 8px); border-inline-start: 3px solid var(--oi-callout); background: color-mix(in srgb, var(--oi-callout) 9%, transparent); }
 .oi-callout-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--oi-callout); min-height: 1.6em; }
 .oi-callout-title svg { flex: none; }
-.oi-callout-fold { margin-inline-start: auto; width: 22px; height: 22px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--oi-callout); cursor: pointer; font: inherit; line-height: 1; }
+.oi-callout-fold { margin-inline-start: auto; width: 22px; height: 22px; padding: 0; border: none; border-radius: var(--oi-radius-control, 6px); background: transparent; color: var(--oi-callout); cursor: pointer; font: inherit; line-height: 1; }
 .oi-callout-fold:hover { background: color-mix(in srgb, var(--oi-callout) 15%, transparent); }
 .oi-frame[data-oi-type="Callout"] > .oi-child { margin-top: 0.4em; }
 .oi-frame.oi-callout-collapsed > .oi-child { display: none; }
@@ -125,8 +125,31 @@ function drawCallout(frame: HTMLElement, block: ResolvedBlock, context: RenderCo
 }
 
 /** A colored box around blocks (Note, Tip, Warning, …), like Obsidian's callouts; its text is the title. */
+/** Each kind of callout as a small box in its color, for the theme editor. */
+function calloutTokenSample(): string {
+	return (
+		'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:12.5px">' +
+		calloutKindList
+			.map(
+				(kind) =>
+					`<div data-token="Callout.${kind}" style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-inline-start:3px solid var(--oi-callout-${kind.toLowerCase()});border-radius:var(--oi-radius-block, 8px);background:color-mix(in srgb, var(--oi-callout-${kind.toLowerCase()}) 9%, transparent);color:var(--oi-callout-${kind.toLowerCase()});font-weight:600">${calloutIcon[kind].replace('<svg', '<svg width="14" height="14" style="flex:none"')}${escapeHtml(t(kind))}</div>`,
+			)
+			.join('') +
+		'</div>'
+	);
+}
+
 const calloutType: BlockTypeDefinition = {
 	name: 'Callout',
+	// its parts a theme's CSS may name (Hook 1)
+	hookList: [
+		{ selector: '.oi-callout-box', explain: 'The callout; [data-oi-property-kind="Tip"] on its block for one kind' },
+		{ selector: '.oi-callout-title', explain: 'Its title' },
+		{ selector: '.oi-callout-body', explain: 'What it holds' },
+	],
+	// a theme can color each kind of callout
+	token: Object.fromEntries(calloutKindList.map((kind) => [`Callout.${kind}`, { Light: calloutColor[kind], Dark: calloutColor[kind], title: kind }])),
+	tokenSample: calloutTokenSample,
 	content: 'Item',
 	guide: () => import('./guide').then((module) => module.calloutGuide),
 	render: {

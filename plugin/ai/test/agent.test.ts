@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { BlockGuide, CommandAccess, HostContext, NoteEditor, PanelTab, VaultChange, VaultFile, VaultFileEntry } from '@octaether/core-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Turn, anthropicRequest, openAIMessageList, runAgent, usesResponses } from '../src/agent';
+import { type Turn, anthropicRequest, openAIMessageList, runAgent, toolResultBlock, usesResponses } from '../src/agent';
 import { mountChat } from '../src/chat';
 import { currentConnection, saveConnection } from '../src/connection';
 import { agentGuide } from '../src/prompt';
@@ -106,6 +106,65 @@ describe('AI tools', () => {
 		for (const path of ['../x.oi', '/etc/x', 'C:/x.oi', 'a//b.oi', '.oi/Setting.oi', 'a/./b', 'what?.oi']) expect(pathProblem(path), path).toBeDefined();
 	});
 
+	it('may write CSS snippets and languages in .oi, checked first; sees the app only when allowed, shown first', async () => {
+		expect(pathProblem('.oi/Snippet/Exam.css')).toBeUndefined();
+		expect(pathProblem('.oi/CodeLanguage/Kotlin.oi')).toBeUndefined();
+		expect(pathProblem('.oi/CodeLanguage/kotlin.oi')).toBeDefined();
+		const vault = memoryVault({});
+		let reloaded = 0;
+		const look = {
+			checkCss: async (text: string) => (text.includes('url(') ? ['background: url(https://x), which loads from outside'] : []),
+			reloadSnippet: async () => void reloaded++,
+			hookText: () => '- `[data-oi-part="Page"]`: a note’s page',
+			checkCodeLanguage: async (text: string) => (text.includes('Name: Kotlin') ? [] : ['Name is the language in PascalCase, e.g. Kotlin']),
+			windowPicture: async () => new Blob([new Uint8Array([137, 80, 78, 71])]),
+			themeReferenceText: () => '- Plot: Plot.Gradient (Gradient)',
+			checkHotkey: (text: string) => (text.startsWith('Kind: Hotkey') ? [] : ['a hotkey file starts with "Kind: Hotkey"']),
+			reloadHotkey: async () => void reloaded++,
+			appVersion: () => '1.2.0',
+		};
+		let viewApp = false;
+		const setting = { list: () => [], get: (id: string) => (id === 'AI.ViewApp' ? viewApp : undefined), set: () => undefined };
+		const host = { vault, command: undefined, guide, look, setting };
+		const snippet = await prepareTool('write_file', { path: '.oi/Snippet/Exam.css', content: '.a { background: url(https://x) }' }, host);
+		expect(snippet.kind).toBe('Change');
+		if (snippet.kind === 'Change') {
+			const { output } = await snippet.apply();
+			expect(output.text).toMatch(/takes out/);
+			expect(reloaded).toBe(1);
+		}
+		const bad = await prepareTool('write_file', { path: '.oi/CodeLanguage/Odd.oi', content: 'Kind: CodeLanguage\nName: odd\n' }, host);
+		expect(bad.kind).toBe('Error');
+		const guideText = await prepareTool('read_skill', { type: 'ThemeCss' }, host);
+		expect(guideText.kind === 'Read' && (await guideText.run()).text).toContain('[data-oi-part="Page"]');
+		// the theme's guide ends in what the app says it has (each block's tokens, the ids it orders)
+		const themeText = await prepareTool('read_skill', { type: 'Theme' }, host);
+		expect(themeText.kind === 'Read' && (await themeText.run()).text).toMatch(/LineHeight[\s\S]*- Plot: Plot\.Gradient \(Gradient\)$/);
+		// keys and macros: .oi/Hotkey.oi, checked first, read again once written
+		expect(pathProblem('.oi/Hotkey.oi')).toBeUndefined();
+		expect((await prepareTool('write_file', { path: '.oi/Hotkey.oi', content: 'Binding: []\n' }, host)).kind).toBe('Error');
+		const keys = await prepareTool('write_file', { path: '.oi/Hotkey.oi', content: 'Kind: Hotkey\nFormat: Oi 1\nBinding:\n\t- {Command: Graph.Open, Key: Mod+G}\n' }, host);
+		expect(keys.kind).toBe('Change');
+		if (keys.kind === 'Change') {
+			const { change } = await keys.apply();
+			expect(reloaded).toBe(2);
+			await change!.undo();
+			expect(reloaded).toBe(3);
+		}
+		const hotkeyText = await prepareTool('read_skill', { type: 'Hotkey' }, host);
+		expect(hotkeyText.kind === 'Read' && (await hotkeyText.run()).text).toContain('Macro.LectureMode');
+		// the window: off unless turned on, then a picture shown before it goes
+		const off = await prepareTool('view_app', {}, host);
+		expect(off.kind === 'Error' && off.output.text).toMatch(/Let the AI see the app/);
+		viewApp = true;
+		const on = await prepareTool('view_app', {}, host);
+		expect(on.kind).toBe('Show');
+		if (on.kind === 'Show') {
+			expect(on.preview.picture).toBe(btoa(String.fromCharCode(137, 80, 78, 71)));
+			expect((await on.run()).picture).toBe(on.preview.picture);
+		}
+	});
+
 	it('reads, searches, and lists, and prepares changes without making them', async () => {
 		const vault = memoryVault({ 'Lecture.oi': 'One.\n\nTwo.\n', 'Chem/SN2.oi': 'Backside attack.\n', '.oi/Setting.oi': 'Kind: Setting\n' });
 		const host = { vault, command: undefined, guide };
@@ -120,6 +179,24 @@ describe('AI tools', () => {
 		expect(skill.kind === 'Read' && (await skill.run()).text).toBe('## Math\n\nAn equation in LaTeX. More words.');
 		const picture = await prepareTool('view_note', { path: 'Lecture.oi' }, host);
 		expect(picture.kind === 'Read' && (await picture.run()).picture).toBe(btoa(String.fromCharCode(137, 80, 78, 71)));
+		// one block of it, by type or words; a tall whole note says it is made small
+		const header = (height: number): Uint8Array<ArrayBuffer> => {
+			const bytes = new Uint8Array(33);
+			bytes.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+			new DataView(bytes.buffer).setUint32(16, 760);
+			new DataView(bytes.buffer).setUint32(20, height);
+			return bytes;
+		};
+		const askedList: (string | undefined)[] = [];
+		const tallVault = { ...vault, picture: async (_: string, block?: string) => (askedList.push(block), block === 'Nothing' ? undefined : new Blob([header(block ? 300 : 3200)], { type: 'image/png' })) };
+		const tallHost = { vault: tallVault, command: undefined, guide };
+		const whole = await prepareTool('view_note', { path: 'Lecture.oi' }, tallHost);
+		expect(whole.kind === 'Read' && (await whole.run()).text).toMatch(/3200 px tall.*give block/);
+		const one = await prepareTool('view_note', { path: 'Lecture.oi', block: 'Plot 2' }, tallHost);
+		expect(one.kind === 'Read' && (await one.run()).text).toBe('Plot 2 in Lecture.oi, as drawn:');
+		const none = await prepareTool('view_note', { path: 'Lecture.oi', block: 'Nothing' }, tallHost);
+		expect(none.kind === 'Read' && (await none.run()).isError).toBe(true);
+		expect(askedList).toEqual([undefined, 'Plot 2', 'Nothing']);
 		// an edit: the text before and after, nothing changed yet
 		const edit = await prepareTool('edit_file', { path: 'Lecture.oi', old_text: 'Two.', new_text: 'Math: x^2' }, host);
 		expect(edit.kind).toBe('Change');
@@ -231,6 +308,33 @@ describe('AI agent', () => {
 		expect(turnList[3]!.content).toEqual([{ type: 'text', text: 'It says one, two.' }]);
 	});
 
+	it('sends a turn back exactly as Claude sent it: a web search’s whole input kept, OI’s marks left out', async () => {
+		// a server tool's input comes whole in content_block_start, with no pieces after it
+		const searchTurn = stream([
+			start(0, { type: 'thinking', thinking: '' }),
+			delta(0, { type: 'signature_delta', signature: 'sig-2' }),
+			stop(0),
+			start(1, { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: 'lean bulk protein' } }),
+			stop(1),
+			start(2, { type: 'tool_use', id: 'toolu_3', name: 'read_file', input: {} }),
+			delta(2, { type: 'input_json_delta', partial_json: '{"path": "A.o' }),
+			stop(2),
+			end('tool_use'),
+		]);
+		const bodyList: { messages: Turn[] }[] = [];
+		const responseList = [searchTurn, claudeAnswer('Done.')];
+		const turnList: Turn[] = [{ role: 'user', content: [{ type: 'text', text: 'Plan' }] }];
+		const fetcher = async (_url: unknown, init?: RequestInit): Promise<Response> => {
+			bodyList.push(JSON.parse(String(init?.body)) as { messages: Turn[] });
+			return responseList.shift()!;
+		};
+		await runAgent({ connection: claude, system: '', turnList, toolList, web: true, signal: new AbortController().signal, fetch: fetcher as typeof fetch, onToolCall: async () => ({ text: 'never' }) });
+		expect(turnList[1]!.content[1]).toEqual({ type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: 'lean bulk protein' } });
+		// the cut-off call is marked for OI, and the mark never reaches the API
+		expect(turnList[1]!.content[2]!.oiBroken).toBe(true);
+		expect(bodyList[1]!.messages[1]!.content[2]).toEqual({ type: 'tool_use', id: 'toolu_3', name: 'read_file', input: {} });
+	});
+
 	it('gives Claude a picture of a note, and other providers its words only', async () => {
 		const pictureTurn = stream([start(0, { type: 'tool_use', id: 'toolu_2', name: 'view_note', input: {} }), delta(0, { type: 'input_json_delta', partial_json: '{"path":"A.oi"}' }), stop(0), end('tool_use')]);
 		const responseList = [pictureTurn, claudeAnswer('It looks fine.')];
@@ -245,6 +349,11 @@ describe('AI agent', () => {
 			{ role: 'tool', tool_call_id: 'toolu_2', content: 'A.oi as drawn:' },
 			{ role: 'assistant', content: 'It looks fine.' },
 		]);
+		// a model that doesn't read pictures there: the chat keeps the picture to show, and it is never sent
+		const kept = toolResultBlock('toolu_4', { text: 'A.oi as drawn:', picture: 'iVBOR' }, false);
+		expect(kept.oiShot).toBe('iVBOR');
+		const sent = anthropicRequest({ connection: claude, system: '', turnList: [{ role: 'user', content: [kept] }], toolList: [], web: false }).body.messages as { content: Record<string, unknown>[] }[];
+		expect(sent[0]!.content[0]).not.toHaveProperty('oiShot');
 	});
 
 	it('runs tool calls streamed in the OpenAI shape', async () => {
@@ -657,5 +766,96 @@ describe('AI chat', () => {
 		expect(vault.fileMap.has('.oi/AI/Chat/20261101-100000-aaaa.json')).toBe(false);
 		expect([...vault.fileMap.keys()].some((path) => path.startsWith('.oi/AI/Attachment/20261101-100000-aaaa'))).toBe(false);
 		expect(titleList()).toEqual([]);
+	});
+});
+
+describe('AI notes, settings, themes, and pictures', () => {
+	const host = (vault: VaultFile, extra: Record<string, unknown> = {}) => ({ vault, command: undefined, guide, ...extra });
+
+	it('gives a new note the app’s header, keeps a header the AI wrote, and leaves notes that exist alone', async () => {
+		const vault = memoryVault({ 'Old.oi': 'Just text.\n' });
+		const fresh = await prepareTool('write_file', { path: 'New.oi', content: '# Plan\n' }, host(vault));
+		expect(fresh.kind === 'Change' && fresh.preview.after).toMatch(/^---\nCreated: \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d\nId: [0-9a-z]{26}\nFormat: Oi 1\n---\n\n# Plan\n$/);
+		const themed = await prepareTool('write_file', { path: 'Gym.oi', content: '---\nTheme: Desk\n---\n\nCalendar {Wide: True}:\n' }, host(vault));
+		const after = themed.kind === 'Change' ? themed.preview.after! : '';
+		expect(after).toMatch(/^---\nCreated: .+\nTheme: Desk\nId: [0-9a-z]{26}\nFormat: Oi 1\n---\n\nCalendar \{Wide: True\}:\n$/);
+		const old = await prepareTool('write_file', { path: 'Old.oi', content: 'New text.' }, host(vault));
+		expect(old.kind === 'Change' && old.preview.after).toBe('New text.\n');
+	});
+
+	it('changes a setting as Setting does, refuses the AI’s own, and undoes it', async () => {
+		const value = new Map<string, unknown>([['Theme.Active', 'Classic']]);
+		const setting = {
+			list: () => [
+				{ id: 'Theme.Active', title: 'Theme', type: 'Choice' as const, choiceList: ['Classic', 'Folio'], explain: 'How the app looks.', value: value.get('Theme.Active') as string },
+				{ id: 'AI.Web', title: 'Web', type: 'Toggle' as const, explain: '', value: true },
+			],
+			get: (id: string) => value.get(id) as string | undefined,
+			set: (id: string, next: unknown) => (next === 'Nope' ? 'Theme.Active is one of: Classic, Folio.' : void value.set(id, next)),
+		};
+		const vault = memoryVault();
+		const list = await prepareTool('list_settings', { filter: 'theme' }, host(vault, { setting }));
+		expect(list.kind === 'Read' && (await list.run()).text).toBe('Theme.Active (Choice: Classic | Folio) = "Classic" — Theme. How the app looks.');
+		const set = await prepareTool('set_setting', { id: 'Theme.Active', value: 'Folio' }, host(vault, { setting }));
+		expect(set.kind).toBe('Change');
+		if (set.kind !== 'Change') return;
+		const { change } = await set.apply();
+		expect(value.get('Theme.Active')).toBe('Folio');
+		await change!.undo();
+		expect(value.get('Theme.Active')).toBe('Classic');
+		expect((await prepareTool('set_setting', { id: 'AI.Web', value: 'False' }, host(vault, { setting }))).kind).toBe('Error');
+		const wrong = await prepareTool('set_setting', { id: 'Theme.Active', value: 'Nope' }, host(vault, { setting }));
+		expect(wrong.kind === 'Change' && (await wrong.apply()).output.isError).toBe(true);
+	});
+
+	it('writes a theme only into .oi/Theme/, checked first, and shows it at once', async () => {
+		const vault = memoryVault();
+		let reloaded = 0;
+		const theme = {
+			parse: (text: string) => (text.includes('Name: Forest') ? { theme: { name: 'Forest', mode: 'Light' as const, token: {} }, problemList: [] } : { theme: undefined, problemList: ['Kind must be Theme'] }),
+			reload: async () => void reloaded++,
+		};
+		expect(pathProblem('.oi/Theme/Forest.oi')).toBeUndefined();
+		expect(pathProblem('.oi/Theme/../Setting.oi')).toBeDefined();
+		const good = await prepareTool('write_file', { path: '.oi/Theme/Forest.oi', content: 'Kind: Theme\nName: Forest\n' }, host(vault, { theme }));
+		expect(good.kind).toBe('Change');
+		if (good.kind === 'Change') await good.apply();
+		expect(vault.fileMap.get('.oi/Theme/Forest.oi')).toBe('Kind: Theme\nName: Forest\n');
+		expect(reloaded).toBe(1);
+		expect((await prepareTool('write_file', { path: '.oi/Theme/Bad.oi', content: 'Hello' }, host(vault, { theme }))).kind).toBe('Error');
+		expect((await prepareTool('write_file', { path: '.oi/Theme/Other.oi', content: 'Kind: Theme\nName: Forest\n' }, host(vault, { theme }))).kind).toBe('Error');
+	});
+
+	it('keeps a picture a model draws (OpenRouter), never sends it back as one, and saves it to the vault', async () => {
+		const local = { provider: 'OpenRouter', key: 'k', model: 'google/gemini-image', baseUrl: 'https://openrouter.ai/api/v1' };
+		const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const first = stream([
+			{ choices: [{ delta: { content: [{ type: 'text', text: 'Here it is.' }] } }] },
+			{ choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }] } }] },
+			{ choices: [{ delta: {}, finish_reason: 'stop' }] },
+			'[DONE]',
+		]);
+		const turnList: Turn[] = [{ role: 'user', content: [{ type: 'text', text: 'Draw a cell.' }] }];
+		await runAgent({ connection: local, system: 'GUIDE', turnList, toolList, web: false, signal: new AbortController().signal, fetch: async () => first, onToolCall: async () => ({ text: '' }) });
+		expect(turnList.at(-1)!.content).toEqual([
+			{ type: 'text', text: 'Here it is.' },
+			{ type: 'oi_image', mediaType: 'image/png', data: png, name: 'Picture 1.png' },
+		]);
+		// sent back: words only, for this provider and for Claude
+		const message = openAIMessageList('GUIDE', turnList).at(-1) as { content: string };
+		expect(message.content).toBe('Here it is.(Here you made a picture, “Picture 1.png”. save_image keeps it in the vault.)');
+		const claude = anthropicRequest({ connection: { provider: 'Anthropic', key: 'k', model: 'claude-sonnet-5-5', baseUrl: 'https://api.anthropic.com/v1' }, system: 'S', turnList, toolList, web: false });
+		const sent = (claude.body.messages as { content: { type: string }[] }[]).at(-1)!.content;
+		expect(sent.map((block) => block.type)).toEqual(['text', 'text']);
+		// save_image: the picture as a file of the vault
+		const vault = memoryVault();
+		const written: [string, Blob][] = [];
+		const noteIndex = { writeFile: async (path: string, data: Blob) => void written.push([path, data]) };
+		const save = await prepareTool('save_image', { image: 'picture 1.png', path: 'Attachment/Cell.png' }, host(vault, { noteIndex, picture: async (name: string) => (name.toLowerCase() === 'picture 1.png' ? { mediaType: 'image/png', data: png } : undefined) }));
+		expect(save.kind).toBe('Change');
+		if (save.kind === 'Change') await save.apply();
+		expect(written[0]![0]).toBe('Attachment/Cell.png');
+		expect(written[0]![1].type).toBe('image/png');
+		expect((await prepareTool('save_image', { image: 'Picture 9.png', path: 'Attachment/X.png' }, host(vault, { noteIndex, picture: async () => undefined }))).kind).toBe('Error');
 	});
 });

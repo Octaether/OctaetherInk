@@ -15,7 +15,8 @@ export type MathNode =
 	| { kind: 'Operator'; text: string; stretchy?: boolean; large?: boolean; limit?: Limit; size?: string; fence?: 'Open' | 'Close' | 'Middle'; span: Span }
 	| { kind: 'Text'; text: string; bold?: boolean; italic?: boolean; span: Span }
 	| { kind: 'Space'; width: string; span: Span }
-	| { kind: 'Script'; base: MathNode; sub?: MathNode; sup?: MathNode; limit: Limit; span: Span }
+	/** `chosen`: placed by the writer (`^^`, `__`, \limits, \nolimits), so a block's Limit leaves it be. */
+	| { kind: 'Script'; base: MathNode; sub?: MathNode; sup?: MathNode; limit: Limit; chosen?: boolean; span: Span }
 	| { kind: 'Fraction'; numerator: MathNode; denominator: MathNode; thickness?: string; display?: boolean; span: Span }
 	| { kind: 'Root'; base: MathNode; index?: MathNode; span: Span }
 	| { kind: 'Accent'; base: MathNode; accent: string; stretchy: boolean; under: boolean; span: Span }

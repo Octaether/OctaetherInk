@@ -7,6 +7,8 @@ import { mark } from './composer';
 import { ProviderError, listModel } from './provider';
 
 export function mountConnectionForm(context: HostContext, element: HTMLElement, option: { fetch?: typeof fetch } = {}): () => void {
+	// never in a picture of the window (the AI's view_app): the key and the provider stay yours
+	element.setAttribute('data-oi-private', '');
 	const menu = (): PopupMenu | undefined => context.extension<PopupMenu>(menuExtension);
 	let providerName = currentProvider();
 	let changingKey = false;

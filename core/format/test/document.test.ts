@@ -26,7 +26,10 @@ import {
 } from '../src';
 
 const guideFolder = new URL('../../../sample/Guide/', import.meta.url);
-const guideMap = new Map(readdirSync(guideFolder).filter((name) => name.endsWith('.oi')).map((name) => [name.slice(0, -3), readFileSync(new URL(name, guideFolder), 'utf8')]));
+/** The guide's notes by name (Basic, Block, Example, and Welcome; a language's own copies apart). */
+const guidePathList = (readdirSync(guideFolder, { recursive: true }) as string[]).map((path) => path.replace(/\\/g, '/')).filter((path) => path.endsWith('.oi'));
+const guideMap = new Map(guidePathList.filter((path) => !/^zh-Hans\//.test(path)).map((path) => [path.split('/').pop()!.slice(0, -3), readFileSync(new URL(path, guideFolder), 'utf8')]));
+const languageGuideMap = new Map(guidePathList.filter((path) => /^zh-Hans\//.test(path)).map((path) => [path, readFileSync(new URL(path, guideFolder), 'utf8')]));
 const welcome = guideMap.get('Welcome')!;
 const reference = readFileSync(new URL('../../../sample/Reference.oi', import.meta.url), 'utf8');
 
@@ -51,7 +54,14 @@ function typeTree(nodeList: readonly BlockNode[]): unknown[] {
 describe('parseNote', () => {
 	it('reads every guide note with no problem and writes it back byte for byte', () => {
 		// the guide is notes people edit, so this checks what they show, not where
-		expect([...guideMap.keys()].sort()).toEqual(['Calendar', 'Chemistry', 'Code', 'HTML', 'Image', 'Layout', 'Markdown', 'Math', 'Plot', 'Property', 'Table', 'Text', 'TikZ', 'Tracker', 'Video', 'Welcome', 'Workspace']);
+		expect([...guideMap.keys()].sort()).toEqual(['AI', 'Board', 'Budget', 'Calendar', 'Chemistry', 'Code', 'HTML', 'Image', 'Lab', 'Layout', 'Lecture', 'Markdown', 'Math', 'Organize', 'Planner', 'Plot', 'Property', 'Table', 'Text', 'Theme', 'TikZ', 'Tracker', 'Video', 'Welcome', 'Write']);
+		// the Chinese guide: the same notes at the same paths, read and written back the same
+		expect([...languageGuideMap.keys()].map((path) => path.split('/').pop()!.slice(0, -3)).sort()).toEqual([...guideMap.keys()].sort());
+		for (const [path, text] of languageGuideMap) {
+			const document = parseNote(text);
+			expect(document.problemList, path).toEqual([]);
+			expect(serializeDocument(document), path).toBe(text);
+		}
 		const typeSet = new Set<string>();
 		for (const [name, text] of guideMap) {
 			const document = parseNote(text);
@@ -388,5 +398,26 @@ describe('block source (the block editor)', () => {
 		const read = readSource('---\n\nChem: H_2O\n\nMath: x');
 		expect(read.itemList.map((node) => node.type)).toEqual(['Text', 'Chem', 'Math']);
 		expect(read.lineStartMap.get(read.itemList[2]!.key)).toEqual([23]);
+	});
+});
+
+describe('a block whose properties do not read', () => {
+	it('keeps them as typed, through parse and serialize', async () => {
+		const text = 'Table {Source: tag:Guide, Basic}:\n';
+		const note = parseNote(text);
+		const node = note.itemList[0]!;
+		expect(node.type).toBe('Table');
+		expect(node.propertyText).toBe('{Source: tag:Guide, Basic}');
+		expect(node.property.size).toBe(0);
+		markChanged(note, node);
+		const { serializeDocument } = await import('../src');
+		expect(serializeDocument(note)).toBe(text);
+	});
+
+	it('mends the usual slip into a list', async () => {
+		const { repairPropertyText } = await import('../src');
+		expect(repairPropertyText('{Source: tag:Guide, Basic}')).toBe('{Source: [tag:Guide, Basic]}');
+		expect(repairPropertyText('{Source: tag:Guide, Basic, Kind: Note}')).toBe('{Source: [tag:Guide, Basic], Kind: Note}');
+		expect(repairPropertyText('{Source tag:Guide}')).toBeUndefined();
 	});
 });

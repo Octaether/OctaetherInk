@@ -13,6 +13,7 @@
 // written in (block types such as `Math:`, properties, `True`/`False`) is syntax and stays, so a
 // note reads the same in every language.
 
+import { storage } from '../storage';
 import { setDictionary } from '@octaether/core-sdk';
 
 export interface Language {
@@ -35,21 +36,13 @@ const storageName = 'OctaetherInk.Language';
 
 /** What you chose: a language's id, or `System` (the default) to follow the device. */
 export function savedLanguage(): string {
-	try {
-		const saved = localStorage.getItem(storageName);
-		return saved && languageList.some((language) => language.id === saved) ? saved : 'System';
-	} catch {
-		return 'System';
-	}
+	const saved = storage.get(storageName);
+	return saved && languageList.some((language) => language.id === saved) ? saved : 'System';
 }
 
 export function saveLanguage(id: string): void {
-	try {
-		if (id === 'System') localStorage.removeItem(storageName);
-		else localStorage.setItem(storageName, id);
-	} catch {
-		// not kept: the device's language is used
-	}
+	// not kept (a private window): the device's language is used
+	storage.set(storageName, id === 'System' ? undefined : id);
 }
 
 /** The language a choice means on this device: itself, or for `System` the first of the browser's languages the app has. */
@@ -65,6 +58,8 @@ export function resolveLanguage(choice = savedLanguage(), deviceList: readonly s
 }
 
 let current: Language = languageList[0]!;
+/** The words of the language in use (none for English): a language changed to goes back from them. */
+let currentDictionary: Readonly<Record<string, string>> | undefined;
 
 export function currentLanguage(): Language {
 	return current;
@@ -93,9 +88,33 @@ export async function startLanguage(language = resolveLanguage(), sourceList: re
 	} catch {
 		current = languageList[0]!;
 	}
+	currentDictionary = dictionary;
 	setDictionary(dictionary, dictionary ? current.id : 'en');
 	if (typeof document === 'undefined') return;
 	document.documentElement.lang = current.id;
 	// the translator of what is drawn comes with a language other than English
 	if (dictionary) (await import('./watch')).watch();
+}
+
+/**
+ * Another language while the app runs: its words loaded, then what is drawn told again in it (see
+ * watch.ts); the parts that write their own words draw again after it. False when its words can't load.
+ */
+export async function switchLanguage(language: Language, sourceList: readonly WordSource[] = []): Promise<boolean> {
+	let dictionary: Readonly<Record<string, string>> | undefined;
+	try {
+		dictionary = await loadDictionary(language, sourceList);
+	} catch {
+		return false;
+	}
+	const before = currentDictionary;
+	current = language;
+	currentDictionary = dictionary;
+	setDictionary(dictionary, dictionary ? language.id : 'en');
+	if (typeof document === 'undefined') return true;
+	document.documentElement.lang = language.id;
+	const watcher = await import('./watch');
+	watcher.relocalize(before);
+	if (dictionary) watcher.watch();
+	return true;
 }

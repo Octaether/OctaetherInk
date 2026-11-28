@@ -8,7 +8,7 @@
 
 import type { ExpressionNode, Value } from '@octaether/core-expression';
 import { type PropertyMap, type PropertyValue, formatInline } from '@octaether/core-format';
-import { type ColorPicker, type GradientPicker, gradientCssText, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, colorPickerExtension, escapeHtml, installStyle, menuExtension, tableDataExtension, t, tr } from '@octaether/core-sdk';
+import { type ColorPicker, type GradientPicker, type GradientStop, gradientCssText, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
 import { dateLabel, dateTickList, numberLabel, numberTickList } from './axis';
 import { type TrendKind, fitTrend, trendText } from './fit';
 import { niceStep, type PlotItem, type PlotProgram } from './parse';
@@ -16,10 +16,30 @@ import { insertLine, numberText, removeLine, replaceSpan, setLine, setLineStyle,
 import { toTex } from './tex';
 import { type Evaluated, type Series, evaluateProgram, localScope, pointListOf, programOf, seriesOf, toNumber } from './program';
 import { type Viewport, fromPixelX, fromPixelY, joinSegment, marchSquare, pathOf, sampleCurve, sampleFunction, shadeRegion, toPixelX, toPixelY } from './sample';
-import { densityOf, gradientCss, gradientOf, gradientStepCount, gradientStopOf, gridArrowList } from './field';
+import { cachedSliderReference, densityOf, gradientCss, gradientOf, gradientOff, gradientStepCount, gradientStopOf, gridArrowList, lineGradientStop, themeGradientStop } from './field';
 import { plotStyle } from './style';
 
-export const colorList = ['Accent', '#c0643c', '#3d8a7a', '#7a8a35', '#b5546a', '#8a5a3c', '#5f8a5f', '#a08a5a'];
+/** The colors lines take in turn: tokens, so a theme can give plots colors of their own. */
+export const colorList = ['Plot.Color1', 'Plot.Color2', 'Plot.Color3', 'Plot.Color4', 'Plot.Color5', 'Plot.Color6', 'Plot.Color7', 'Plot.Color8'];
+
+/** A category's own color on a pie, donut, or bar line: `CategoryColor: {Rice: #c0643c, Egg: Accent}` (names in any case). */
+export function categoryColorOf(item: PlotItem, name: string): string | undefined {
+	const map = item.style.get('CategoryColor');
+	if (!(map instanceof Map)) return undefined;
+	const wanted = name.trim().toLowerCase();
+	for (const [key, value] of map) if (key.trim().toLowerCase() === wanted && (typeof value === 'string' || typeof value === 'number') && String(value).trim()) return String(value).trim();
+	return undefined;
+}
+
+/** The line's `CategoryColor` map with one category's color set (undefined removes it; an empty map goes). */
+export function withCategoryColor(item: PlotItem, name: string, color: string | undefined): Map<string, PropertyValue> | undefined {
+	const old = item.style.get('CategoryColor');
+	const next = new Map<string, PropertyValue>();
+	const wanted = name.trim().toLowerCase();
+	if (old instanceof Map) for (const [key, value] of old) if (key.trim().toLowerCase() !== wanted) next.set(key, value);
+	if (color) next.set(name, color);
+	return next.size ? next : undefined;
+}
 
 /** What a stage (2D or 3D) does for the shell around it. */
 export interface Stage {
@@ -31,6 +51,11 @@ export interface Stage {
 	keptView(): Map<string, PropertyValue>;
 	resetView(): void;
 	zoom(factor: number): void;
+	/** The view as it is now (undefined: the block's own), for Undo to put back. */
+	viewState(): unknown;
+	setViewState(state: unknown): void;
+	/** Draws again with what the theme now says (its colors and corners). */
+	repaint(): void;
 	/** Things it learned while drawing (a trend's equation), by line. */
 	noteMap: Map<PlotItem, string>;
 	/** False when there is no view to zoom (a pie). */
@@ -42,6 +67,8 @@ export interface Stage {
 export interface StageHost {
 	/** Redraws the buttons (Keep this view) after the view moved. */
 	viewChanged(): void;
+	/** A move of the view is over (a drag let go, a burst of wheel turns, a button): one Undo step. */
+	viewSettled(): void;
 	/** A point that can be dragged (its numbers are written in the line, or sliders). */
 	movable(item: PlotItem): boolean;
 	/** A point dragged to (x, y); `done` when let go (then written). */
@@ -49,6 +76,10 @@ export interface StageHost {
 	interactive(): boolean;
 	focused(): boolean;
 	focus(): void;
+	/** A slice's or bar's color asked for (a right-click, or the legend's swatch). */
+	pickCategoryColor?(item: PlotItem, name: string, x: number, y: number): void;
+	/** A category's color from elsewhere (the vault's tag colors), when it has one. */
+	tagColor?(name: string): string | undefined;
 }
 
 const rangeOf = (value: PropertyValue | undefined): [number, number] | undefined => {
@@ -69,6 +100,27 @@ export function keepNumber(value: number, span: number): number {
 }
 
 const textOf = (value: PropertyValue | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/** A corner as written (`4`, `4px`, a kind of the theme's: `Card`, or `Round`) → CSS; undefined when it isn't one. */
+export function radiusCss(value: PropertyValue | undefined): string | undefined {
+	if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return `${value}px`;
+	if (typeof value !== 'string') return undefined;
+	const text = value.trim();
+	if (text === 'Round') return '999px';
+	if ((themeRadiusList as readonly string[]).includes(text)) return `var(--oi-radius-${text.toLowerCase()})`;
+	return /^\d+(?:\.\d+)?px$/.test(text) ? text : undefined;
+}
+
+/**
+ * A corner's size in px, for shapes drawn in SVG: a line's own (`BarRadius: 2`), else what reaches the
+ * element (the plot's own, then the theme's Plot corner, then its kind of corner) through `variable`.
+ */
+function cornerOf(element: Element, own: PropertyValue | undefined, variable: string, fallback: number): number {
+	const css = radiusCss(own);
+	if (css === undefined) return radiusOf(element, variable, fallback);
+	const kind = /^var\((--oi-radius-[a-z]+)\)$/.exec(css);
+	return kind ? radiusOf(element, kind[1]!, fallback) : Number.parseFloat(css);
+}
 const valueText = (value: Value): string => (Array.isArray(value) ? `[${value.slice(0, 6).map(valueText).join(', ')}${value.length > 6 ? ', …' : ''}]` : typeof value === 'number' ? (Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6)))) : value);
 
 // ---------------------------------------------------------------- 2D
@@ -104,13 +156,19 @@ class Stage2D implements Stage {
 	private pinch: { view: Viewport; distance: number; x: number; y: number } | undefined;
 	private readonly resize: ResizeObserver | undefined;
 	private lastWidth = 0;
+	private widthCheck = 0;
+	/** A drag or pinch moved the view (an Undo step when it is let go); the wheel's pause before its step. */
+	private moving = false;
+	private wheelTimer: ReturnType<typeof setTimeout> | undefined;
 	/** A pie chart has no view to move. */
 	private pieMode = false;
 	/** A pie's slices (for their labels), and the one a click keeps lit. */
 	private sliceList: PieSlice[] = [];
 	private pinned: number | undefined;
 	/** Bars, by their column on screen, with what their label says. */
-	private barList: { left: number; right: number; x: number; y: number; label: string; color: string }[] = [];
+	private barList: { left: number; right: number; x: number; y: number; label: string; color: string; item: PlotItem; name: string }[] = [];
+	/** The line a pie is drawn from (its slices' colors are written there). */
+	private pieItem: PlotItem | undefined;
 
 	constructor(private readonly host: StageHost) {
 		this.element = document.createElement('div');
@@ -134,6 +192,8 @@ class Stage2D implements Stage {
 	destroy(): void {
 		this.resize?.disconnect();
 		cancelAnimationFrame(this.frame);
+		cancelAnimationFrame(this.widthCheck);
+		clearTimeout(this.wheelTimer);
 	}
 
 	private schedule(): void {
@@ -143,6 +203,20 @@ class Stage2D implements Stage {
 
 	moved(): boolean {
 		return this.view !== undefined;
+	}
+
+	viewState(): unknown {
+		return this.view ? { ...this.view } : undefined;
+	}
+
+	setViewState(state: unknown): void {
+		this.view = state ? { ...(state as Viewport) } : undefined;
+		this.schedule();
+		this.host.viewChanged();
+	}
+
+	repaint(): void {
+		this.schedule();
 	}
 
 	zoomable(): boolean {
@@ -171,6 +245,7 @@ class Stage2D implements Stage {
 		const view = this.shown;
 		if (!view) return;
 		this.zoomAt(factor, view.width / 2, view.height / 2);
+		this.host.viewSettled();
 	}
 
 	private zoomAt(factor: number, px: number, py: number): void {
@@ -270,9 +345,15 @@ class Stage2D implements Stage {
 	}
 
 	private paint(program: PlotProgram, evaluated: Evaluated, colorOf: (item: PlotItem) => string, block: ResolvedBlock, context: RenderContext): void {
-		const width = Math.max(120, this.element.clientWidth || 600);
-		const height = Math.max(80, this.element.clientHeight || 300);
 		this.lastWidth = this.element.clientWidth;
+		const width = Math.max(120, this.lastWidth || 600);
+		const height = Math.max(80, this.element.clientHeight || 300);
+		// drawn mid-layout (a Grid's column is narrower for a moment while the note draws again), the width
+		// is back before the observer looks, so it never says: look again once the page has settled
+		cancelAnimationFrame(this.widthCheck);
+		this.widthCheck = requestAnimationFrame(() => {
+			if (this.element.isConnected && this.element.clientWidth !== this.lastWidth) this.schedule();
+		});
 		this.noteMap.clear();
 		const seriesList: { item: PlotItem; series: Series }[] = [];
 		for (const item of program.itemList) {
@@ -294,7 +375,8 @@ class Stage2D implements Stage {
 			this.hoverList = [];
 			const how = combineText(pie.item, Boolean(pie.series.categoryList));
 			const unit = how?.startsWith('count') ? undefined : evaluated.columnInfo(pie.item.partList?.[1])?.unit;
-			const drawn = pieSvg(pie.item, pie.series, width, height, (color) => context.resolveColor(color) ?? color, unit);
+			const drawn = pieSvg(pie.item, pie.series, width, height, (color) => context.resolveColor(color) ?? color, unit, this.host.tagColor, { swatch: cornerOf(this.element, pie.item.style.get('DotRadius'), '--oi-plot-dot-radius', 4), row: radiusOf(this.element, '--oi-radius-highlight', 6) });
+			this.pieItem = pie.item;
 			this.svgHost.innerHTML = drawn.svg;
 			this.sliceList = drawn.sliceList;
 			if (this.pinned !== undefined && this.pinned >= this.sliceList.length) this.pinned = undefined;
@@ -494,7 +576,7 @@ class Stage2D implements Stage {
 						if (!series) break;
 						const how = combineText(item, Boolean(series.categoryList));
 						const unit = how?.startsWith('count') ? undefined : evaluated.columnInfo(item.partList?.[1])?.unit;
-						const drawn = this.drawSeries(item, series, view, color, strokeOf, unit);
+						const drawn = this.drawSeries(item, series, view, color, strokeOf, unit, resolve);
 						region += drawn.region;
 						curve += drawn.curve;
 						mark += drawn.mark;
@@ -511,7 +593,7 @@ class Stage2D implements Stage {
 						break;
 					}
 					case 'Field': {
-						curve += fieldSvg(item, evaluated, view, color, resolve);
+						curve += fieldSvg(item, evaluated, view, color, resolve, () => themeGradientStop(this.element));
 						break;
 					}
 					default:
@@ -534,7 +616,7 @@ class Stage2D implements Stage {
 		this.hover.hidden = true;
 	}
 
-	private drawSeries(item: PlotItem, series: Series, view: Viewport, color: string, strokeOf: (item: PlotItem, color: string, width?: number) => string, unit?: string): { region: string; curve: string; mark: string; pixelList: number[]; bar: boolean } {
+	private drawSeries(item: PlotItem, series: Series, view: Viewport, color: string, strokeOf: (item: PlotItem, color: string, width?: number) => string, unit?: string, resolve: (color: string) => string = (value) => value): { region: string; curve: string; mark: string; pixelList: number[]; bar: boolean } {
 		const kind = textOf(item.style.get('Kind')) ?? (series.categoryList ? 'Bar' : 'Scatter');
 		const pairList = series.xList.map((x, index) => [x, series.yList[index]!] as [number, number]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
 		if (kind === 'Line' || kind === 'Area') pairList.sort((a, b) => a[0] - b[0]);
@@ -551,12 +633,25 @@ class Stage2D implements Stage {
 			const barWidth = Math.max(2, ((gap * view.width) / (view.xMax - view.xMin)) * 0.72);
 			const zero = Math.min(view.height + 2, Math.max(-2, toPixelY(view, 0)));
 			const group = textOf(item.style.get('Group'));
+			// colored by value (`Gradient`): the lowest bar takes the first color, the highest the last
+			const gradient = gradientStopOf(item, resolve);
+			const valueList = pairList.map(([, y]) => y);
+			const low = Math.min(...valueList);
+			const high = Math.max(...valueList);
+			// the end away from zero is rounded (the theme's control radius, in the app's continuous corners)
+			const corner = Math.min(cornerOf(this.element, item.style.get('BarRadius'), '--oi-plot-bar-radius', 6), barWidth / 2);
 			for (let index = 0; index < pixelList.length; index += 2) {
 				const px = pixelList[index]!;
 				const py = pixelList[index + 1]!;
 				const [x, y] = pairList[index / 2]!;
-				this.barList.push({ left: px - barWidth / 2, right: px + barWidth / 2, x: px, y: Math.min(py, zero), label: `${seriesXName(x, series, group)} · ${withUnit(y, unit)}`, color });
-				region += `<rect data-bar="${this.barList.length - 1}" x="${(px - barWidth / 2).toFixed(1)}" y="${Math.min(py, zero).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.abs(zero - py).toFixed(1)}" rx="2" fill="${safe}" fill-opacity="0.85"/>`;
+				const name = seriesXName(x, series, group);
+				// a bar's own color (CategoryColor), then by value (Gradient), then its tag's, then the line's
+				const own = categoryColorOf(item, name) ?? (gradient ? gradientCss(gradient, high > low ? (y - low) / (high - low) : 1) : series.categoryList ? this.host.tagColor?.(name) : undefined);
+				const barColor = own ? resolve(own) : color;
+				this.barList.push({ left: px - barWidth / 2, right: px + barWidth / 2, x: px, y: Math.min(py, zero), label: `${name} · ${withUnit(y, unit)}`, color: barColor, item, name });
+				const end = Math.min(corner, Math.abs(zero - py));
+				const radius: [number, number, number, number] = py <= zero ? [end, end, 0, 0] : [0, 0, end, end];
+				region += `<path data-bar="${this.barList.length - 1}" d="${smoothRectPath(px - barWidth / 2, Math.min(py, zero), barWidth, Math.abs(zero - py), radius)}" fill="${escapeHtml(barColor)}" fill-opacity="0.85"/>`;
 			}
 		} else if (kind === 'Line' || kind === 'Area') {
 			if (pixelList.length >= 2) {
@@ -577,8 +672,38 @@ class Stage2D implements Stage {
 
 	private bind(): void {
 		const element = this.element;
+		// a right-click on a slice or a bar: its own color
+		element.addEventListener('contextmenu', (event) => {
+			if (!this.host.pickCategoryColor || !this.host.interactive()) return;
+			const target = event.target as Element;
+			const slice = target.closest<SVGElement>('[data-slice]');
+			const bar = target.closest<SVGElement>('[data-bar]');
+			let picked: { item: PlotItem; name: string } | undefined;
+			if (slice && this.pieItem) picked = { item: this.pieItem, name: this.sliceList[Number(slice.dataset.slice)]?.name ?? '' };
+			else if (bar) {
+				const entry = this.barList[Number(bar.dataset.bar)];
+				// that bar's own color, over the line's (one color or a gradient), a table's, and the theme's
+				if (entry?.name) {
+					event.preventDefault();
+					event.stopPropagation();
+					this.host.pickCategoryColor(entry.item, entry.name, event.clientX, event.clientY + 6);
+				}
+				return;
+			}
+			if (!picked?.name) return;
+			event.preventDefault();
+			event.stopPropagation();
+			this.host.pickCategoryColor(picked.item, picked.name, event.clientX, event.clientY + 6);
+		});
 		element.addEventListener('pointerdown', (event) => {
 			if (this.pieMode) {
+				const swatch = (event.target as Element).closest<SVGElement>('.oi-plot-pie-swatch');
+				if (swatch && this.pieItem && this.host.pickCategoryColor && this.host.interactive() && event.button === 0) {
+					event.preventDefault();
+					const rect = swatch.getBoundingClientRect();
+					this.host.pickCategoryColor(this.pieItem, this.sliceList[Number(swatch.dataset.swatch)]?.name ?? '', rect.left, rect.bottom + 4);
+					return;
+				}
 				const slice = (event.target as Element).closest<SVGElement>('[data-slice]');
 				const index = slice ? Number(slice.dataset.slice) : undefined;
 				this.pinned = index === undefined || index === this.pinned ? undefined : index;
@@ -629,6 +754,10 @@ class Stage2D implements Stage {
 			}
 			if (!this.pointerMap.delete(event.pointerId)) return;
 			this.startGesture();
+			if (this.pointerMap.size === 0 && this.moving) {
+				this.moving = false;
+				this.host.viewSettled();
+			}
 		};
 		element.addEventListener('pointerup', end);
 		element.addEventListener('pointercancel', end);
@@ -647,6 +776,9 @@ class Stage2D implements Stage {
 				const rect = this.svgHost.getBoundingClientRect();
 				const factor = Math.exp(event.deltaY * (event.ctrlKey ? 0.01 : 0.0015) * (event.deltaMode === 1 ? 16 : 1));
 				this.zoomAt(factor, event.clientX - rect.left, event.clientY - rect.top);
+				// a burst of turns is one step
+				clearTimeout(this.wheelTimer);
+				this.wheelTimer = setTimeout(() => this.host.viewSettled(), 400);
 			},
 			{ passive: false },
 		);
@@ -654,6 +786,7 @@ class Stage2D implements Stage {
 			if (!this.host.interactive() || (event.target as Element).closest('button')) return;
 			event.preventDefault();
 			this.resetView();
+			this.host.viewSettled();
 		});
 	}
 
@@ -719,6 +852,7 @@ class Stage2D implements Stage {
 				yMax: cy + (view.yMax - cy) * factor + my * sy * factor,
 			};
 		} else return;
+		this.moving = true;
 		this.schedule();
 		this.host.viewChanged();
 	}
@@ -826,13 +960,14 @@ class Stage2D implements Stage {
 }
 
 /** A field's arrows on a grid of the plot's numbers (about one per 44 px, times its Density), grouped by color; they move and grow with a zoom. */
-function fieldSvg(item: PlotItem, evaluated: Evaluated, view: Viewport, color: string, resolve: (color: string) => string): string {
+function fieldSvg(item: PlotItem, evaluated: Evaluated, view: Viewport, color: string, resolve: (color: string) => string, theme: () => GradientStop[] | undefined): string {
 	const density = densityOf(item);
 	const { arrowList: list, stepList } = gridArrowList(item, evaluated, [
 		{ range: [view.xMin, view.xMax], count: (view.width / 44) * density },
 		{ range: [view.yMin, view.yMax], count: (view.height / 44) * density },
-	]);
-	const gradient = gradientStopOf(item, resolve);
+	], [], (placeList) => cachedSliderReference(item, evaluated, placeList));
+	// by strength along its own gradient, else the theme's (unless it has one color)
+	const gradient = lineGradientStop(item, resolve, true, theme);
 	const unitX = view.width / (view.xMax - view.xMin);
 	const unitY = view.height / (view.yMax - view.yMin);
 	// a cell of the grid on screen: the longest arrow fills it
@@ -840,11 +975,12 @@ function fieldSvg(item: PlotItem, evaluated: Evaluated, view: Viewport, color: s
 	const pathList = new Map<number, string>();
 	for (const arrow of list) {
 		if (arrow.strength === 0) continue;
-		// on screen: x right, y up; as long as its strength, the longest one a cell
+		// on screen: x right, y up. Colored by strength, each the same length (its color says how strong it
+		// is); in one color, as long as its strength, the strongest a cell
 		const dx = arrow.vector[0]! * unitX;
 		const dy = -arrow.vector[1]! * unitY;
 		const size = Math.hypot(dx, dy) || 1;
-		const length = Math.max(3, step * 0.82 * arrow.strength);
+		const length = gradient ? step * 0.7 : Math.max(3, step * 0.82 * arrow.strength);
 		const ux = dx / size;
 		const uy = dy / size;
 		const x0 = toPixelX(view, arrow.at[0]!) - (ux * length) / 2;
@@ -938,6 +1074,8 @@ export class PlotView {
 	private readonly playMap = new Map<string, { direction: number; position: number }>();
 	private playFrame = 0;
 	private isFocused = false;
+	/** The stage's view as of the last Undo step (a drag, a zoom), to step back to. */
+	private settledView: unknown;
 	private readonly onOutside = (event: PointerEvent): void => {
 		if (this.isFocused && !this.root.contains(event.target as Node)) {
 			this.isFocused = false;
@@ -988,6 +1126,30 @@ export class PlotView {
 		return this.stage?.anchor?.(name, toward);
 	}
 
+	/** The theme changed: drawn again once its colors and corners are in place. */
+	themeChanged(): void {
+		requestAnimationFrame(() => this.stage?.repaint());
+	}
+
+	/**
+	 * A move of the view (a drag, a zoom, a turn, Reset) as one step of the note's Undo: Ctrl+Z puts
+	 * the view back where it was, Ctrl+Shift+Z moves it again.
+	 */
+	private viewSettled(): void {
+		const stage = this.stage;
+		if (!stage) return;
+		const before = this.settledView;
+		const after = stage.viewState();
+		if (JSON.stringify(before) === JSON.stringify(after)) return;
+		this.settledView = after;
+		const put = (state: unknown): void => {
+			if (this.stage !== stage) return;
+			stage.setViewState(state);
+			this.settledView = state;
+		};
+		this.context.note.record({ label: t('Move the plot'), undo: () => put(before), redo: () => put(after) });
+	}
+
 	/** The tables the plot reads by title (`Data: Gym log`, or a list of them). */
 	private dataList(): string[] {
 		const value = this.block.property.get('Data');
@@ -1002,6 +1164,7 @@ export class PlotView {
 	private stageHostApi(): StageHost {
 		return {
 			viewChanged: () => this.renderTool(),
+			viewSettled: () => this.viewSettled(),
 			movable: (item) => this.movable(item),
 			dragPoint: (item, x, y, done) => this.dragPoint(item, x, y, done),
 			interactive: () => this.interactive(),
@@ -1010,7 +1173,70 @@ export class PlotView {
 				this.isFocused = true;
 				this.root.classList.add('oi-plot-focused');
 			},
+			pickCategoryColor: (item, name, x, y) => this.pickCategoryColor(item, name, x, y),
+			tagColor: (name) => this.context.extension<TagAccess>(tagExtension)?.colorOf(name),
 		};
+	}
+
+	/** A data line drawn as bars: said so (Kind: Bar), or a chart of categories with no kind given. */
+	private barLine(item: PlotItem): boolean {
+		const kind = textOf(item.style.get('Kind'));
+		if (kind === 'Bar') return true;
+		if (kind !== undefined) return false;
+		try {
+			return seriesOf(item, this.evaluated).categoryList !== undefined;
+		} catch {
+			return false;
+		}
+	}
+
+	/** A surface in a 3D plot (z = f(x, y), or an equation in x, y, and z): colored by height unless it has one color. */
+	private surfaceLine(item: PlotItem): boolean {
+		return this.drawn.space && item.space && ((item.kind === 'Explicit' && item.name === 'z') || (item.kind === 'Implicit' && item.relation === '='));
+	}
+
+	/** A line drawn along a gradient unless it says otherwise: a field's arrows (by strength), a surface (by height). */
+	private gradientByDefault(item: PlotItem): boolean {
+		return item.kind === 'Field' || this.surfaceLine(item);
+	}
+
+	/** A line that can be drawn along a gradient: those, and bars (by value). */
+	private gradientCapable(item: PlotItem): boolean {
+		return this.gradientByDefault(item) || (item.kind === 'Data' && this.barLine(item));
+	}
+
+	/** Drawn along a gradient now: its own, or (a field, a surface) the theme's while it has no one color. */
+	private gradientLine(item: PlotItem): boolean {
+		if (gradientOf(item)) return true;
+		return this.gradientByDefault(item) && !item.style.has('Color') && !gradientOff(item);
+	}
+
+	/** What its gradient colors by, in words. */
+	private gradientTitle(item: PlotItem): string {
+		return item.kind === 'Field' ? t('Color by strength') : this.surfaceLine(item) ? t('Color by height') : t('Color by value');
+	}
+
+	/** Several of a line's style keys at once, as one undo step. */
+	private setLineStyleList(lineIndex: number, list: readonly (readonly [string, PropertyValue | undefined])[]): void {
+		let next = this.block.body;
+		for (const [key, value] of list) next = setLineStyle(next, lineIndex, key, value);
+		if (next !== this.block.body) this.context.setBody(next);
+	}
+
+	/** One slice's or bar's color, written in the line's `CategoryColor` (No color: back to the plot's own). */
+	private pickCategoryColor(item: PlotItem, name: string, x: number, y: number): void {
+		const picker = this.context.extension<ColorPicker>(colorPickerExtension);
+		if (!picker || !name) return;
+		picker.open({
+			x,
+			y,
+			current: categoryColorOf(item, name),
+			title: name,
+			onPick: (color) => {
+				const next = setLineStyle(this.block.body, item.line, 'CategoryColor', withCategoryColor(item, name, color));
+				if (next !== this.block.body) this.context.setBody(next);
+			},
+		});
 	}
 
 	private dimension(): number | undefined {
@@ -1088,12 +1314,22 @@ export class PlotView {
 		const interactive = this.interactive();
 		this.root.classList.toggle('oi-plot-fixed', !interactive);
 		this.stageHost.style.height = this.heightCss();
+		// the plot's own corners for its dots and bars (`DotRadius: 0`, `BarRadius: Card`), over the theme's
+		for (const [name, variable] of [
+			['DotRadius', '--oi-plot-dot-radius'],
+			['BarRadius', '--oi-plot-bar-radius'],
+		] as const) {
+			const css = radiusCss(this.block.property.get(name));
+			if (css) this.root.style.setProperty(variable, css);
+			else this.root.style.removeProperty(variable);
+		}
 		if (interactive) this.stageHost.dataset.oiInteractive = '';
 		else delete this.stageHost.dataset.oiInteractive;
 		if (this.space !== this.drawn.space || !this.stage) {
 			this.stage?.destroy();
 			this.stage?.element.remove();
 			this.stage = undefined;
+			this.settledView = undefined;
 			this.space = this.drawn.space;
 			if (this.drawn.space) {
 				const host = this.stageHostApi();
@@ -1447,13 +1683,17 @@ export class PlotView {
 			const hidden = item?.style.get('Hidden') === true;
 			const drawn = item && !['Define', 'Value'].includes(item.kind) && !(item.kind === 'Function' && item.parameterList?.join() !== 'x');
 			const color = drawn ? (this.context.resolveColor(this.colorOf(item)) ?? this.colorOf(item)) : undefined;
-			// a field's dot is its gradient: the weakest arrows' color on the left, the strongest on the right
-			const field = drawn && item.kind === 'Field';
-			const gradient = field ? gradientStopOf(item, (stop) => this.context.resolveColor(stop) ?? stop) : undefined;
-			const dotStyle = gradient ? `--oi-plot-dot:${gradientCssText(gradient)}` : `--oi-plot-dot:${color}`;
-			const fieldTitle = t('Color by strength: weak on the left, strong on the right');
+			// a field's dot is its gradient: the weakest arrows' color on the left, the strongest on the right; a
+			// surface's, its colors by height (the theme's while it has none of its own)
+			const field = drawn && this.gradientLine(item);
+			const own = field ? gradientStopOf(item, (stop) => this.context.resolveColor(stop) ?? stop) : undefined;
+			const gradient = field ? (own ? gradientCssText(own) : 'var(--oi-plot-gradient)') : undefined;
+			// a line's own corner for its dot (`DotRadius: 0`), over the plot's and the theme's
+			const ownCorner = item ? radiusCss(item.style.get('DotRadius')) : undefined;
+			const dotStyle = `--oi-plot-dot:${gradient ?? color}` + (ownCorner ? `;--oi-plot-dot-radius:${ownCorner}` : '');
+			const fieldTitle = item?.kind === 'Data' ? t('Color by value: low on the left, high on the right') : item?.kind === 'Field' ? t('Color by strength: weak on the left, strong on the right') : t('Color by height: low on the left, high on the right');
 			const dot =
-				drawn && (field ? this.context.extension<GradientPicker>(gradientPickerExtension) : picker)
+				drawn && (picker || (field && this.context.extension<GradientPicker>(gradientPickerExtension)))
 					? `<button type="button" class="oi-plot-dot${field ? ' oi-plot-dot-field' : ''}" data-dot="${index}" style="${escapeHtml(dotStyle)}"${hidden ? ' data-hidden' : ''} title="${field ? fieldTitle : t('Color')}" aria-label="${field ? fieldTitle : t('Color')}"></button>`
 					: `<span class="oi-plot-dot${field ? ' oi-plot-dot-field' : ''}"${color ? ` style="${escapeHtml(dotStyle)}"` : ' data-empty'}${hidden ? ' data-hidden' : ''}></span>`;
 			if (editing) {
@@ -1640,17 +1880,18 @@ export class PlotView {
 		const drawn = item && !['Define', 'Value'].includes(item.kind);
 		if (drawn) {
 			const picker = this.context.extension<ColorPicker>(colorPickerExtension);
-			if (picker) itemList.push({ title: t('Color'), separatorBefore: true, run: () => picker.open({ x: rect.left, y: rect.bottom + 4, current: textOf(style('Color')), title: t('Color'), onPick: (color) => set('Color', color) }) });
-			// a field's arrows: colored by how strong the field is, weakest to strongest
+			if (picker) itemList.push({ title: t('Color'), separatorBefore: true, ...(this.gradientLine(item) ? {} : { hint: t('On') }), run: () => this.openLineColor(index, rect) });
+			// along a gradient: a field's arrows by strength, a surface by height (the theme's until one of its own), bars by value
 			const gradientPicker = this.context.extension<GradientPicker>(gradientPickerExtension);
-			if (item.kind === 'Field' && gradientPicker) {
+			if (gradientPicker && this.gradientCapable(item)) {
 				itemList.push({
-					title: t('Color by strength'),
-					...(gradientOf(item) ? { hint: t('On') } : {}),
-					explain: t('A gradient from the weakest arrow to the strongest'),
+					title: this.gradientTitle(item),
+					...(gradientOf(item) ? { hint: t('Own') } : this.gradientLine(item) ? { hint: t('Theme') } : {}),
+					explain: item.kind === 'Field' ? t('A gradient from the weakest arrow to the strongest; the theme’s while it has none of its own') : this.surfaceLine(item) ? t('A gradient from the lowest point to the highest; the theme’s while it has none of its own') : t('A gradient from the lowest bar to the highest'),
 					run: () => this.openGradient(index, rect),
 				});
 			}
+			if (item.kind === 'Data' && style('CategoryColor') instanceof Map) itemList.push({ title: t('Reset slice and bar colors'), run: () => set('CategoryColor', undefined) });
 			if (item.kind === 'Field')
 				itemList.push({ title: t('Arrows'), childList: [0.5, undefined, 2].map((value) => ({ title: value === undefined ? t('Normal') : value < 1 ? t('Fewer') : t('More'), checked: style('Density') === value || (value === undefined && style('Density') === undefined), run: () => set('Density', value) })) });
 			const kind = textOf(style('Kind'));
@@ -1759,30 +2000,59 @@ export class PlotView {
 		const picker = this.context.extension<GradientPicker>(gradientPickerExtension);
 		const item = this.program.itemList.find((entry) => entry.line === lineIndex);
 		if (!picker || !item) return;
-		const current = gradientOf(item);
+		// its own gradient, else the one it is drawn along now (the theme's), to start from
+		const current = gradientOf(item) ?? (this.gradientLine(item) ? gradientListOfCss(getComputedStyle(this.root).getPropertyValue('--oi-plot-gradient')) : undefined);
 		const coalesceKey = `Plot.Gradient:${this.block.key}:${Date.now()}`;
+		const byDefault = this.gradientByDefault(item);
 		const write = (stopList: string[] | undefined): void => {
 			const note = this.context.note;
 			const body = note.bodyOf(this.block.key);
-			const next = setLineStyle(body, lineIndex, 'Gradient', stopList);
+			// a gradient of its own takes the place of its one color; for a field or a surface, none is the theme's again
+			let next = setLineStyle(body, lineIndex, 'Gradient', stopList);
+			if (byDefault) next = setLineStyle(next, lineIndex, 'Color', undefined);
 			if (next !== body) note.setBody(this.block.key, next, { coalesceKey });
 		};
+		const field = item.kind === 'Field';
 		picker.open({
 			x: rect.left,
 			y: rect.bottom + 6,
 			...(current ? { current } : {}),
-			title: t('Color by strength'),
-			lowTitle: t('Weak'),
-			highTitle: t('Strong'),
-			noneTitle: t('One color'),
+			title: this.gradientTitle(item),
+			lowTitle: field ? t('Weak') : t('Low'),
+			highTitle: field ? t('Strong') : t('High'),
+			// One color: the color picker in its place, as its Gradient opens this one
+			...(this.context.extension<ColorPicker>(colorPickerExtension) ? { color: { title: t('One color'), open: () => this.openLineColor(lineIndex, rect) } } : {}),
+			...(byDefault ? { noneTitle: t('The theme’s gradient') } : {}),
 			onChange: write,
 			onPick: write,
 		});
 	}
 
+	/** A line's one color, in the color picker; a line that can take a gradient has a way there (and back). */
+	private openLineColor(lineIndex: number, rect: DOMRect): void {
+		const picker = this.context.extension<ColorPicker>(colorPickerExtension);
+		const item = this.program.itemList.find((entry) => entry.line === lineIndex);
+		if (!picker) return;
+		const capable = item !== undefined && this.context.extension<GradientPicker>(gradientPickerExtension) !== undefined && this.gradientCapable(item);
+		picker.open({
+			x: rect.left,
+			y: rect.bottom + 4,
+			current: item ? textOf(item.style.get('Color')) : undefined,
+			title: t('Color'),
+			...(capable ? { gradient: { title: this.gradientTitle(item!), open: () => this.openGradient(lineIndex, rect) } } : {}),
+			onPick: (color) => this.setLineColor(lineIndex, color),
+		});
+	}
+
+	/**
+	 * A line's one color. A field or a surface in one color says so (a color, else `Gradient: None`: the
+	 * theme's color for it); bars leave their gradient for it.
+	 */
 	private setLineColor(lineIndex: number, color: string | undefined): void {
-		const next = setLineStyle(this.block.body, lineIndex, 'Color', color);
-		if (next !== this.block.body) this.context.setBody(next);
+		const item = this.program.itemList.find((entry) => entry.line === lineIndex);
+		if (item && this.gradientByDefault(item)) this.setLineStyleList(lineIndex, [['Color', color], ['Gradient', color ? undefined : null]]);
+		else if (item && this.gradientCapable(item)) this.setLineStyleList(lineIndex, [['Color', color], ['Gradient', undefined]]);
+		else this.setLineStyleList(lineIndex, [['Color', color]]);
 	}
 
 	/** A menu is open over the list: its focus leaving the line doesn't write the line. */
@@ -1856,15 +2126,10 @@ export class PlotView {
 				const lineIndex = Number(dot.dataset.dot);
 				const item = this.program.itemList.find((entry) => entry.line === lineIndex);
 				const rect = dot.getBoundingClientRect();
-				if (item?.kind === 'Field') {
-					event.stopPropagation();
-					this.openGradient(lineIndex, rect);
-					return;
-				}
-				const picker = this.context.extension<ColorPicker>(colorPickerExtension);
-				if (!picker) return;
 				event.stopPropagation();
-				picker.open({ x: rect.left, y: rect.bottom + 4, current: item ? textOf(item.style.get('Color')) : undefined, title: t('Color'), onPick: (color) => this.setLineColor(lineIndex, color) });
+				// drawn along a gradient: the gradient picker (its One color switches); else the color picker (its Gradient switches)
+				if (item && this.gradientLine(item) && this.context.extension<GradientPicker>(gradientPickerExtension)) this.openGradient(lineIndex, rect);
+				else this.openLineColor(lineIndex, rect);
 				return;
 			}
 			const more = target.closest<HTMLElement>('button[data-more]');
@@ -2018,9 +2283,13 @@ export class PlotView {
 				this.context.note.transact(() => {
 					for (const [name, value] of kept) this.context.setProperty(name, value);
 				});
+				// the block's view is now this one: nothing to step back to
 				this.stage.resetView();
-			} else if (action === 'Reset') this.stage.resetView();
-			else if (action === 'ZoomIn') this.stage.zoom(0.7);
+				this.settledView = undefined;
+			} else if (action === 'Reset') {
+				this.stage.resetView();
+				this.viewSettled();
+			} else if (action === 'ZoomIn') this.stage.zoom(0.7);
 			else if (action === 'ZoomOut') this.stage.zoom(1 / 0.7);
 		});
 	}
@@ -2082,13 +2351,15 @@ export interface PieSlice {
 	y: number;
 	side: 'Above' | 'Below';
 	color: string;
+	/** The category (its color can be its own: `CategoryColor`). */
+	name: string;
 }
 
 /**
  * A pie (or a donut, `Hole: 0.5`): a slice per category or period, with a legend of names, values, and
  * shares (beside it, or under it when narrow). Slices and legend rows carry `data-slice` to light up.
  */
-export function pieSvg(item: PlotItem, series: Series, width: number, height: number, resolve: (color: string) => string, unit?: string): { svg: string; sliceList: PieSlice[] } {
+export function pieSvg(item: PlotItem, series: Series, width: number, height: number, resolve: (color: string) => string, unit?: string, tagColor?: (name: string) => string | undefined, corner: { swatch: number; row: number } = { swatch: 4, row: 6 }): { svg: string; sliceList: PieSlice[] } {
 	const group = textOf(item.style.get('Group'));
 	const entryList = series.xList
 		.map((x, index) => ({ name: seriesXName(x, series, group), value: series.yList[index]! }))
@@ -2120,7 +2391,9 @@ export function pieSvg(item: PlotItem, series: Series, width: number, height: nu
 		const share = entry.value / total;
 		const next = angle + share * Math.PI * 2;
 		const middle = (angle + next) / 2;
-		const color = escapeHtml(resolve(colorList[index % colorList.length]!));
+		// a slice's own color (the line's CategoryColor, then a tag's), else the next of the plot's colors
+		const raw = resolve(categoryColorOf(item, entry.name) ?? tagColor?.(entry.name) ?? colorList[index % colorList.length]!);
+		const color = escapeHtml(raw);
 		const large = next - angle > Math.PI ? 1 : 0;
 		// a lit slice moves out a little, along its middle
 		const shift = `--oi-dx:${(5 * Math.sin(middle)).toFixed(1)}px;--oi-dy:${(-5 * Math.cos(middle)).toFixed(1)}px`;
@@ -2140,14 +2413,14 @@ export function pieSvg(item: PlotItem, series: Series, width: number, height: nu
 			const more = index === shownRow - 1 && entryList.length > shownRow;
 			legend += more
 				? `<text class="oi-plot-pie-value" x="${legendLeft}" y="${y}">and ${entryList.length - index} more</text>`
-				: `<g class="oi-plot-pie-row" data-slice="${index}"><rect class="oi-plot-pie-hit" x="${legendLeft - 4}" y="${y - 14}" width="${legendRight - legendLeft + 8}" height="${rowHeight}" rx="4"/>` +
-					`<rect x="${legendLeft}" y="${y - 10}" width="11" height="11" rx="2" fill="${color}"/>` +
+				: `<g class="oi-plot-pie-row" data-slice="${index}"><path class="oi-plot-pie-hit" d="${smoothRectPath(legendLeft - 4, y - 14, legendRight - legendLeft + 8, rowHeight, corner.row)}"/>` +
+					`<path class="oi-plot-pie-swatch" data-swatch="${index}" d="${smoothRectPath(legendLeft, y - 10, 11, 11, corner.swatch)}" fill="${color}"><title>${t('Color')}</title></path>` +
 					`<text class="oi-plot-pie-name" x="${legendLeft + 18}" y="${y}">${escapeHtml(entry.name)}</text>` +
 					`<text class="oi-plot-pie-value" x="${legendRight - 48}" y="${y}" text-anchor="end">${escapeHtml(amount(entry.value))}</text>` +
 					`<text class="oi-plot-pie-percent" x="${legendRight}" y="${y}" text-anchor="end">${shareText(share)}</text></g>`;
 		}
 		const lower = Math.cos(middle) < 0;
-		sliceList.push({ label: `${entry.name} · ${amount(entry.value)} · ${shareText(share)}`, x: cx + (radius + 6) * Math.sin(middle), y: cy - (radius + 6) * Math.cos(middle), side: lower ? 'Below' : 'Above', color: resolve(colorList[index % colorList.length]!) });
+		sliceList.push({ label: `${entry.name} · ${amount(entry.value)} · ${shareText(share)}`, x: cx + (radius + 6) * Math.sin(middle), y: cy - (radius + 6) * Math.cos(middle), side: lower ? 'Below' : 'Above', color: raw, name: entry.name });
 		angle = next;
 	});
 	if (hole > 0) slice += `<text class="oi-plot-pie-total" x="${cx}" y="${cy + 5}" text-anchor="middle">${escapeHtml(amount(total))}</text>`;
@@ -2173,6 +2446,7 @@ export const plotRenderer: Renderer = {
 				return 'Done';
 			},
 			anchor: (name, toward) => view.anchor(name, toward),
+			theme: () => view.themeChanged(),
 			destroy: () => view.destroy(),
 		};
 	},

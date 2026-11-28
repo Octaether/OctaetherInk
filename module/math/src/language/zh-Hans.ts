@@ -9,6 +9,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Numbered: only blocks with {Numbered: True} get a number. All: every math block is numbered. None: no numbers.": "Numbered：只有带 {Numbered: True} 的块才编号。All：所有公式块都编号。None：不编号。",
 	"Explains what’s wrong under an equation that has a mistake (the block is outlined either way).": "在有错误的公式下方说明问题所在（无论如何该块都会加上轮廓）。",
 	"Display math in TeX; in a sentence write {Math: …}": "用 TeX 书写的独立公式；句中请写 {Math: …}",
+	"Equation": "公式",
 };
 
 export default dictionary;

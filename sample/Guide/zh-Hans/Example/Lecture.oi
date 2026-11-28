@@ -1,0 +1,79 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Kinetics]
+	Course: Chemistry 102
+	Date: 2026-11-04
+	Reviewed: False
+
+一篇关于反应速率的**课堂笔记**，就像学生会记的那样：标注里的定义、编号的公式、一个反应、一个可以玩的图像、并排的两个概念，以及答案折叠起来的测验。
+
+## 动手试试
+
+1. **玩玩图像：** 拖动图像下方的滑块 `k`。速率常数越大，反应物消耗得越快。
+2. **自测：** 读每个问题，然后点击它的箭头看答案。
+3. **标记已复习：** 在属性中勾选 *Reviewed*。一张 [[Table]] 可以列出你还没复习的课堂笔记（`Table {Source: "tag:Kinetics"}`）。
+4. **问问它：** 连接 [[AI]] 后，按 `Ctrl+J` →“再出五道测验题，做成折叠的标注”。
+
+## 速率方程
+
+Callout {Kind: Note}: 定义
+	反应的**速率**是反应物消耗或产物生成的快慢，单位是 mol L⁻¹ s⁻¹。
+
+Math {Numbered: True}: \text{rate} = k\,[\mathrm{A}]^m\,[\mathrm{B}]^n
+
+级数 {Math: m} 和 {Math: n} 由实验测定，而不是由配平的方程式得出。
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		**一级反应**（{Math: m = 1}）
+
+		Math: [\mathrm{A}] = [\mathrm{A}]_0\,e^{-kt}
+
+		半衰期与反应物的量无关。
+	Column {Width: 50%}:
+		**二级反应**（{Math: m = 2}）
+
+		Math: \frac{1}{[\mathrm{A}]} = \frac{1}{[\mathrm{A}]_0} + kt
+
+		反应物越少，半衰期越长。
+
+## 一个一级反应
+
+五氧化二氮的分解对 {Chem: N_2O_5} 是一级反应：
+
+Chem: 2N_2O_5 -> 4NO_2 + O_2
+
+Plot {X: [0, 10], Y: [0, 1.1]}:
+	y = exp(-k x)
+	k = 0.4 {Slider: [0.1, 2, 0.1]}
+	y = 0.5 {Style: Dashed}
+
+虚线是起始量的一半：曲线与它相交的地方就是半衰期，{Math: t_{1/2} = \frac{\ln 2}{k}}。
+
+## 温度
+
+Callout {Kind: Tip}: 阿伦尼乌斯方程
+	Math: k = A\,e^{-E_a / RT}
+	温度越高，或活化能 {Math: E_a} 越低，{Math: k} 就越大。
+
+## 测验
+
+Callout {Kind: Question, Collapsed: True}: [A] 加倍时速率也加倍。对 A 是几级反应？
+	一级：速率与 {Math: [\mathrm{A}]^1} 成正比。
+
+Callout {Kind: Question, Collapsed: True}: 一个一级反应的 k = 0.1 s⁻¹，它的半衰期是多少？
+	{Math: t_{1/2} = \ln 2 / 0.1 \approx 6.9} 秒。
+
+Callout {Kind: Question, Collapsed: True}: 催化剂会改变平衡常数吗？
+	不会。它同时降低正逆两个方向的 {Math: E_a}，所以平衡来得更快，但位置不变。
+
+## 待办
+
+- [ ] 习题 14.3 到 14.9
+- [ ] 阅读反应机理一节（[[Chemistry]] 可以画机理）
+
+**下一篇：** [[Lab]] · 返回 [[Budget]] · [[Welcome]]

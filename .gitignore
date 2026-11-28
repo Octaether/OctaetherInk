@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# the app as one HTML file (npm run single)
+dist-single/
 coverage/
 .vite/
 *.tsbuildinfo
@@ -17,3 +19,8 @@ sample/.oi/
 .env.*
 # a vault's AI chats, memory, and copies of attached files, wherever a vault is opened in-place
 **/.oi/AI/
+# the logo's design files (a page to choose from, the files for posts): kept out of the repository
+doc/logo/
+# the browser tests' results (npm run e2e)
+test-results/
+playwright-report/

@@ -27,7 +27,7 @@ import {
 	linkedProperty,
 	menuExtension,
 	noteIndexExtension,
-	tableDataExtension, installStyle, t, tr } from '@octaether/core-sdk';
+	tableDataExtension, installStyle, sourceChipHtml, sourceChipStyle, sourceChoiceList, sourcePartList, sourceValue, t, tr } from '@octaether/core-sdk';
 import {
 	type CalendarEvent,
 	type Occurrence,
@@ -333,11 +333,31 @@ class CalendarView {
 		void this.index()?.trashNote(linked.path);
 	}
 
+	/** The vault's tags and folders, searchable; a pick adds it to `Source`. */
+	private pickSource(point: { x: number; y: number }): void {
+		const menu = this.menu();
+		const index = this.index();
+		if (!menu || !index) return;
+		const partList = sourcePartList(this.property().get('Source'));
+		const choiceList = sourceChoiceList(index.noteList(), partList);
+		menu.open({
+			x: point.x,
+			y: point.y,
+			search: true,
+			itemList: choiceList.length
+				? choiceList.map((choice) => ({ title: choice.title, hint: String(choice.count), run: () => this.setProperty('Source', sourceValue([...partList, choice.part])) }))
+				: [{ title: t('No other folder or tag') }],
+		});
+	}
+
 	private moreMenu(point: { x: number; y: number }): void {
 		const index = this.index();
 		const itemList: MenuEntry[] = [];
 		const wide = this.block.property.get('Wide') === true;
 		if (!this.readOnly()) itemList.push({ title: t('Full width'), checked: wide, explain: t('Wider than the text around it'), run: () => this.context.setProperty('Wide', wide ? undefined : true) });
+		// notes with a Start, from a folder or a tag (the chips under the bar change them after)
+		if (index && !this.readOnly() && sourcePartList(this.property().get('Source')).length === 0)
+			itemList.push({ title: t('Show notes from a folder or tag'), explain: t('Notes with a Start date appear as events'), run: () => this.pickSource(point) });
 		// where events saved as their own notes go; every note there with a Start shows here
 		if (index && !this.readOnly() && !this.from())
 			itemList.push({
@@ -594,7 +614,10 @@ class CalendarView {
 				body = this.timeGridHtml(from, to, shown);
 		}
 		const status = this.message ? `<div class="oi-calendar-message" role="status">${escapeHtml(this.message)}</div>` : '';
-		this.root.innerHTML = toolbar + body + status;
+		// the notes it shows: a chip per folder or tag, × and + to change them
+		const partList = sourcePartList(this.property().get('Source'));
+		const source = partList.length ? `<div class="oi-calendar-source">${sourceChipHtml(partList, { readOnly, label: t('Notes from') })}</div>` : '';
+		this.root.innerHTML = toolbar + source + body + status;
 		this.root.dataset.show = this.show;
 		if (this.show === 'Week' || this.show === 'Day') this.scrollToHour();
 	}
@@ -677,7 +700,7 @@ class CalendarView {
 			}
 			const now = this.now();
 			const nowLine = day === today ? `<div class="oi-calendar-now" style="top:${((now - dayStart) / 60) * hourHeight}px"></div>` : '';
-			columnHtml += `<div class="oi-calendar-column${day === today ? ' oi-calendar-today' : ''}" data-day="${day}">${eventHtml}${nowLine}</div>`;
+			columnHtml += `<div class="oi-calendar-column${day === today ? ' oi-calendar-today' : ''}${weekdayOf(day) >= 5 ? ' oi-calendar-weekend' : ''}" data-day="${day}">${eventHtml}${nowLine}</div>`;
 		}
 		const hourHtml = Array.from({ length: 24 }, (_, hour) => `<div class="oi-calendar-hour" style="top:${hour * hourHeight}px">${hour === 0 ? '' : clockText(hour * 60)}</div>`).join('');
 		const head = Array.from({ length: dayCount }, (_, index) => this.dayHeadHtml(from + index, today)).join('');
@@ -703,7 +726,7 @@ class CalendarView {
 			const { date, month: cellMonth } = partOf(day);
 			const more = dayList.length > shownList.length ? `<button type="button" class="oi-calendar-more" data-action="GoDay" data-day="${day}">+${dayList.length - shownList.length} more</button>` : '';
 			cellHtml +=
-				`<div class="oi-calendar-cell${cellMonth !== month ? ' oi-calendar-other' : ''}${day === today ? ' oi-calendar-today' : ''}" data-day="${day}">` +
+				`<div class="oi-calendar-cell${cellMonth !== month ? ' oi-calendar-other' : ''}${day === today ? ' oi-calendar-today' : ''}${weekdayOf(day) >= 5 ? ' oi-calendar-weekend' : ''}" data-day="${day}">` +
 				`<button type="button" class="oi-calendar-cell-date" data-action="GoDay" data-day="${day}">${date === 1 ? dateText(day) : date}</button>` +
 				shownList.map((item) => this.eventHtml(item, '', true, true)).join('') +
 				more +
@@ -762,6 +785,19 @@ class CalendarView {
 		root.addEventListener('focusin', () => (activeView = this));
 		root.addEventListener('pointerenter', () => (activeView = this));
 		root.addEventListener('click', (event) => {
+			const sourceRemove = (event.target as Element).closest<HTMLElement>('[data-oi-source-remove]');
+			if (sourceRemove && !this.readOnly()) {
+				const partList = sourcePartList(this.property().get('Source'));
+				partList.splice(Number(sourceRemove.dataset.oiSourceRemove), 1);
+				this.setProperty('Source', sourceValue(partList));
+				return;
+			}
+			const sourceAdd = (event.target as Element).closest<HTMLElement>('[data-oi-source-add]');
+			if (sourceAdd && !this.readOnly()) {
+				const rect = sourceAdd.getBoundingClientRect();
+				this.pickSource({ x: rect.left, y: rect.bottom + 4 });
+				return;
+			}
 			const action = (event.target as Element).closest<HTMLElement>('[data-action]');
 			if (!action || !root.contains(action)) return;
 			switch (action.dataset.action) {
@@ -1516,6 +1552,7 @@ function repeatKindOf(repeat: Repeat | undefined, day: number): string {
 export const calendarRenderer: Renderer = {
 	mount(frame, block, context) {
 		installStyle('calendar', calendarStyle);
+		installStyle('source-chip', sourceChipStyle);
 		const view = new CalendarView(frame, block, context);
 		return {
 			update(next, nextContext) {

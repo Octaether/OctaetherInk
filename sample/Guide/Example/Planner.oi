@@ -1,0 +1,58 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example]
+	Term: Fall 2026
+
+A **semester planner**: classes that repeat every week in a [[Calendar]], assignments in a [[Table]] shown as a board of cards by status, their due dates on a second calendar, and a wall of goals.
+
+## Try it
+
+1. **Move an assignment along:** in the board, drag *Lab report 3* from *To do* to *Doing*.
+2. **Add one:** *New* in the board, then a title, a course, and a due date. It shows on the month calendar on its date.
+3. **Plan a week:** in the week calendar, drag across a free afternoon and type *Study group*.
+4. **Take a break:** the classes skip the week of Nov 23; right-click a class → *Skip this day* for another holiday.
+
+## Classes
+
+Calendar {Show: Week, Date: 2026-11-16, Wide: True}:
+	Event {Start: 2026-09-07 09:00, End: 10:30, Repeat: {Every: Week, On: [Mon, Wed]}, Skip: [2026-11-23..2026-11-29], Place: Room 204}: Linear Algebra
+	Event {Start: 2026-09-08 13:00, Duration: 2h, Repeat: {Every: Week, On: [Tue]}, Skip: [2026-11-23..2026-11-29], Color: '#3d8a7a'}: Chemistry lab
+	Event {Start: 2026-09-10 11:00, End: 12:00, Repeat: {Every: Week, On: [Thu]}, Skip: [2026-11-23..2026-11-29], Color: '#c0643c'}: Kinetics seminar
+
+## Assignments
+
+Table {Title: Assignments, Show: Board, Column: {Status: {Type: Tag, Tag: [To do, Doing, Done]}, Due: {Type: Date}}}:
+	Title,Course,Due,Status
+	Problem set 7,Linear Algebra,2026-11-18,Doing
+	Lab report 3,Chemistry lab,2026-11-20,To do
+	Seminar reading,Kinetics seminar,2026-11-19,To do
+	Problem set 6,Linear Algebra,2026-11-11,Done
+
+Calendar {Show: Month, Date: 2026-11-01, Data: Assignments}:
+
+## Goals
+
+Board {Arrange: Masonry, ColumnWidth: 11em}:
+	**Sleep** by midnight on class nights.
+
+	Office hours every Thursday.
+
+	- [ ] Finish problem sets a day early
+
+	Callout {Kind: Success}: Done so far
+		Six problem sets, two lab reports.
+
+## The pieces
+
+| Block | What it does here |
+|:--|:--|
+| `Calendar {Show: Week}` with `Event`s | Classes with `Repeat: {Every: Week, On: […]}` and a break with `Skip` |
+| `Table {Title: Assignments, Show: Board}` | The rows as cards in lanes by the `Status` tags; dragging a card changes its status |
+| `Calendar {Data: Assignments}` | Each assignment on its first date column, *Due* |
+| `Board {Arrange: Masonry}` | Goals as a wall of cards |
+
+**Back to** [[Welcome]] · the blocks: [[Calendar]] · [[Table]] · [[Board]]

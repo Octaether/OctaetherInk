@@ -29,6 +29,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Add a color": "添加颜色",
 	"Ready": "现成的",
 	"No gradient": "不用渐变",
+	"One color": "单一颜色",
 	"Color {0}: {1}": "颜色 {0}：{1}",
 	"Remove color {0}": "移除颜色 {0}",
 	"Color {0}": "颜色 {0}",

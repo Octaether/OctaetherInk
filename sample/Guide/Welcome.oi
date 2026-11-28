@@ -5,41 +5,64 @@ Format: Oi 1
 
 Property:
 	Tag: [Guide, Start Here]
-	Version: 1
+	Version: 2
 
-Octaether Ink keeps each note as a plain `.oi` text file made of **blocks**: paragraphs, lists, equations, code, chemistry, drawings, pictures, callouts, columns, and properties. This guide is a small vault of its own. Each module has a note that shows what it can do, and the notes link to each other, so the graph view (`Ctrl+G`) draws them as a map.
+Octaether Ink keeps each note as a plain `.oi` text file made of **blocks**: paragraphs, lists, equations, code, chemistry, drawings, tables, plots, calendars, pictures, callouts, and columns. This guide is a small vault of its own, so everything in it works: edit it, break it, try things. Nothing here is saved, and closing it puts it back as it was.
 
-## Start here
+## How to read it
 
-- [[Text]]: writing, lists, links, tags, pictures, and colors
-- [[Layout]]: callouts and columns
-- [[Math]]: equations in TeX
-- [[Code]]: code in any language
-- [[Chemistry]]: structures, reactions, and electron-pushing mechanisms
-- [[TikZ]]: drawings in TikZ
-- [[Table]]: data you type into like a spreadsheet, with formulas, summaries, and Board and Gallery layouts
-- [[Plot]]: graphs of functions and of tables, in 2D and 3D, as in Desmos
-- [[Calendar]]: events by month, week, or day, with repeats and breaks
-- [[Tracker]]: a gym log made of a table, two plots, and a calendar
-- [[Image]] and [[Video]]: pictures and videos from the vault or the web
-- [[Markdown]] and [[HTML]]: a whole Markdown document, or HTML, in one block
-- [[Property]]: tags, dates, checkboxes, and other fields of your own, when a note wants them
-- [[Workspace]]: views, tabs, hotkeys, and settings
+Callout {Kind: Tip}: Three minutes, then pick what you need
+	1. Read [[Write]] first: how blocks, the three views, and moving blocks work. Everything else builds on it.
+	2. Then [[Organize]] (files, tabs, panes, search) and [[Theme]] (how the app looks).
+	3. Open a block's note when you need it, and the examples to see blocks working together.
+
+Each note has a **Try it** part to do right there, then the details. The links at the bottom of each note lead on.
 
 ## How blocks work
 
 Callout {Kind: Tip}: Click anywhere to edit, exactly there
-	A block opens as its own source where you click, with the caret on the character you clicked. A paragraph shows its Markdown; any other block shows its header too, such as `Math:`, so its type and settings change right there. `Esc` leaves it, and `/` on an empty line offers every kind of block.
+	A block opens as its own source where you click, with the caret on the character you clicked. `Esc` leaves it, and `/` on an empty line offers every kind of block. [[Write]] has the rest.
 
 - Blocks hold blocks: `Tab` nests a block under the one above, and `Shift+Tab` brings it back.
 	- A nested block can be anything, such as an equation:
 		Math: e^{i\pi} + 1 = 0
-- Hold **Alt** (Option on a Mac) and drag any block to move it; drop it on another block's side for columns. While Alt is held, the scroll wheel picks the block around it (a column, a callout, a Board) and back. On a touch screen, hold a block, then drag it.
-- Press Esc while writing to select the whole block, and Esc again for the block around it; a selected block drags from anywhere. Right-click a block for its menu. Prefer a handle? Turn on *Show the block handle* in Setting → Editor.
-- Every block type also fits in a sentence: {Math: a^2 + b^2 = c^2}, {Chem: H_2O}, and so on.
+- Hold **Alt** (Option on a Mac) and drag any block to move it; drop it on another block's side for columns. On a touch screen, hold a block, then drag it.
+
+## Basic
+
+- [[Write]]: blocks, the Source, Edit, and Read views, moving and nesting blocks, undo
+- [[Organize]]: vaults, quick notes, files, tabs, split panes, search, links, the graph, hotkeys, settings
+- [[Theme]]: themes that reshape the app, light and dark, your own colors and fonts, a theme for one note or one block
+- [[AI]]: a model of your own that writes real blocks and works in your vault
+
+## Blocks
+
+| Block | What it is for |
+|:--|:--|
+| [[Text]] | Writing: headings, lists, to-dos, quotes, links, tags, colors |
+| [[Layout]] | Callouts and columns |
+| [[Board]] | Blocks placed freely with arrows, or a wall of cards (Masonry) |
+| [[Math]] | Equations in TeX, numbered, with macros |
+| [[Chemistry]] | Structures, reactions, and electron-pushing mechanisms |
+| [[Code]] | Code in any language, with colors |
+| [[TikZ]] | Drawings written in TikZ |
+| [[Plot]] | Functions with sliders, charts of tables, vector fields, 3D |
+| [[Table]] | A spreadsheet in the note or in a `.csv` or Excel file; formulas, groups, boards |
+| [[Calendar]] | Events by month, week, or day, with repeats, breaks, and time zones |
+| [[Property]] | Fields of your own: tags, dates, ratings, checkboxes |
+| [[Image]] and [[Video]] | Pictures and videos from the vault or the web |
+| [[Markdown]] and [[HTML]] | A whole Markdown document, or HTML, in one block |
+
+## Examples: blocks working together
+
+- [[Tracker]]: a gym log where a table feeds two plots and a calendar
+- [[Budget]]: spending from a `.csv` file, by month and by category
+- [[Lecture]]: a study note with definitions, equations, a reaction, and a quiz
+- [[Lab]]: a lab report with data, a fitted line, and a calculation
+- [[Planner]]: a semester of classes, assignments as a board, and their due dates on a calendar
 
 ## The file behind it
 
-Everything here is plain text, and the **Source** view (`Ctrl+Shift+E`) shows it. A block starts with its type and a colon, such as `Math:` or `Code: Python`, and its lines are indented below it; settings for one block go in braces before the colon, as in `Math {Numbered: True}:`. Text is Markdown.
+Everything here is plain text: the **Source** view (`Ctrl+Shift+E`) shows it. A block starts with its type and a colon (`Math:`, `Code: Python`), its lines are indented below it, and settings go in braces before the colon (`Math {Numbered: True}:`). Text is Markdown, and Markdown's own symbols work too: three backticks for code, `$$` for math, `> [!tip]` for a callout. So a note opens in any text editor, and an Obsidian note opens here as it is.
 
-Some modules also take Markdown's own symbols, called *aliases*: three backticks around code and `$$` around math, as in Obsidian. Type one alone on an empty line and press `Enter` to start that block. Each module's aliases can be switched off or changed in Setting → Module.
+The graph view (`Ctrl+G`) draws this guide as a map: each note a dot, each link a line.

@@ -8,7 +8,7 @@
 //   rows     the handle on the left drags a row, or opens its menu; "New" adds one
 //   footer   a summary per column (sum, average, …), changed with a click
 
-import { type BlockNode, type PropertyMap, type PropertyValue, formatInline } from '@octaether/core-format';
+import { type BlockNode, type PropertyMap, type PropertyValue, formatInline, parseFlowMapText } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import {
 	type ColorPicker,
@@ -28,9 +28,10 @@ import {
 	comboField,
 	type TagAccess,
 	tagExtension,
-	noteIndexExtension, installStyle, t, tr } from '@octaether/core-sdk';
-import { parseCsv, parsePasted, recordText, writeCsv, writeTsv } from './csv';
-import { type SheetGrid, type Workbook, readWorkbook, sheetGrid, writeSheet } from './xlsx';
+	noteIndexExtension, installStyle, sourceChipHtml, sourceChipStyle, sourceChoiceList, sourcePartList, sourceValue, t, tr } from '@octaether/core-sdk';
+import { parseCsv, parsePasted, writeCsv, writeTsv } from './csv';
+import { type DataKind, kindOf, readDataFile } from './data-file';
+import { type SheetGrid, type Workbook, writeSheet } from './xlsx';
 import {
 	type ColumnInfo,
 	type ColumnType,
@@ -44,6 +45,7 @@ import {
 	formatValue,
 	insertColumn,
 	moveColumn,
+	orderLinkOf,
 	pasteCell,
 	periodList,
 	propertyValueOf,
@@ -83,6 +85,10 @@ const typeIcon: Readonly<Record<ColumnType, string>> = {
 	Tag: svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/>'),
 	Link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
 	Formula: svg('<path d="M9 19c2 0 2-14 4-14h3M7 11h8"/>'),
+	Plain: svg('<path d="M6 6h12M12 6v13"/>'),
+	Math: svg('<path d="M5 6h8l-5 6 5 6H5M15 12h5M17.5 9.5v5"/>'),
+	Chem: svg('<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/>'),
+	Code: svg('<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>'),
 };
 const plusMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const crossMark = '<svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
@@ -90,9 +96,12 @@ const moreMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentC
 const handleMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg>';
 
 /** The types a new column can start as (a formula column is made from the menu). */
-const newColumnTypeList: readonly ColumnType[] = ['Text', 'Number', 'Tag', 'Date', 'DateTime', 'Checkbox', 'Link'];
+const newColumnTypeList: readonly ColumnType[] = ['Text', 'Number', 'Tag', 'Date', 'DateTime', 'Checkbox', 'Link', 'Math', 'Chem'];
 
-const typeTitle: Readonly<Record<ColumnType, string>> = { Text: 'Text', Number: 'Number', Date: 'Date', DateTime: 'Date and time', Checkbox: 'Checkbox', Tag: 'Tag', Link: 'Link', Formula: 'Formula' };
+/** Kinds of value whose columns share one width (see alignWidth). */
+const equalWidthTypeSet: ReadonlySet<string> = new Set(['Number', 'Date', 'DateTime', 'Checkbox', 'Formula']);
+
+const typeTitle: Readonly<Record<ColumnType, string>> = { Text: 'Text', Plain: 'Plain text', Number: 'Number', Date: 'Date', DateTime: 'Date and time', Checkbox: 'Checkbox', Tag: 'Tag', Link: 'Link', Math: 'Math', Chem: 'Chemistry', Code: 'Code', Formula: 'Formula' };
 
 /** A Column map with one setting of one column changed (undefined removes it; an empty column's entry goes). */
 export function withColumnSetting(columnMap: PropertyValue | undefined, name: string, key: string, value: PropertyValue | undefined): PropertyMap | undefined {
@@ -105,6 +114,45 @@ export function withColumnSetting(columnMap: PropertyValue | undefined, name: st
 	return map.size ? map : undefined;
 }
 
+/** The text position under a point (caretPositionFromPoint, or WebKit's caretRangeFromPoint). */
+function caretAt(x: number, y: number): { node: Node; offset: number } | undefined {
+	const withPosition = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+	const position = withPosition.caretPositionFromPoint?.(x, y);
+	if (position) return { node: position.offsetNode, offset: position.offset };
+	const range = (document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null }).caretRangeFromPoint?.(x, y);
+	return range ? { node: range.startContainer, offset: range.startOffset } : undefined;
+}
+
+/** How far into `container`'s text a place is (`offset` into `node`, one of its text nodes). */
+function textOffsetIn(container: Node, node: Node, offset: number): number {
+	let count = 0;
+	const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+	for (let at = walker.nextNode(); at; at = walker.nextNode()) {
+		if (at === node) return count + offset;
+		count += (at as Text).data.length;
+	}
+	return count;
+}
+
+/**
+ * Where in a cell's text a click at (x, y) is: in text drawn as written (`.oi-table-text`), or in a piece
+ * that says where its source starts (`data-oi-s`: a link, a bold word, an inline block). Undefined: its end.
+ */
+export function cellCaretAt(cell: HTMLElement, x: number, y: number): number | undefined {
+	const caret = caretAt(x, y);
+	const node = caret && cell.contains(caret.node) ? caret.node : undefined;
+	const element = node ? (node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element)) : document.elementFromPoint(x, y);
+	if (!element || !cell.contains(element)) return undefined;
+	const piece = element.closest<HTMLElement>('[data-oi-s]');
+	if (piece && cell.contains(piece)) {
+		const start = Number(piece.dataset.oiS);
+		if (!Number.isFinite(start)) return undefined;
+		return node?.nodeType === Node.TEXT_NODE && !piece.hasAttribute('data-oi-e') ? start + textOffsetIn(piece, node, caret!.offset) : start;
+	}
+	const plain = element.closest<HTMLElement>('.oi-table-text');
+	return plain && node?.nodeType === Node.TEXT_NODE && cell.contains(plain) ? textOffsetIn(plain, node, caret!.offset) : undefined;
+}
+
 class TableView {
 	private readonly root: HTMLElement;
 	private model!: TableModel;
@@ -114,7 +162,8 @@ class TableView {
 	/** Columns shown (not hidden), by their index in the model. */
 	private shownColumnList: number[] = [];
 	private search = '';
-	private selection: { anchor: Place; focus: Place } | undefined;
+	/** Cells from `anchor` to `focus`; `whole`: whole rows or columns, picked by their handles or headers. */
+	private selection: { anchor: Place; focus: Place; whole?: 'Row' | 'Column' } | undefined;
 	private editing: Place | undefined;
 	/** The tags of the cell being edited, as chips (what is typed after them joins on a comma or Enter). */
 	private tagDraft: string[] = [];
@@ -129,7 +178,8 @@ class TableView {
 	private rowForm: Row | undefined;
 	/** In the Read view (or before a vault), the view choice stays on screen only. */
 	private localShow: Show | undefined;
-	private press: { place: Place; pointerId: number; moved: boolean } | undefined;
+	/** A cell pressed: `again` when it was already the one cell picked (a click there types in it, where clicked). */
+	private press: { place: Place; pointerId: number; moved: boolean; again: boolean } | undefined;
 	private rowDrag: { row: Row; pointerId: number; startY: number; moving: boolean; target: number; ghost?: Ghost } | undefined;
 	/** A column header being dragged: `from` is its place in the CSV, `target` the place it would go. */
 	private columnDrag: { from: number; pointerId: number; startX: number; moving: boolean; target: number; ghost?: Ghost } | undefined;
@@ -195,10 +245,11 @@ class TableView {
 
 	/** A table of notes follows the vault; one from another note follows that note (opened in a tab, its model changes). */
 	private watchIndex(): void {
-		const wanted = this.block.property.get('Source') !== undefined || this.from() !== undefined;
+		const wanted = this.block.property.get('Source') !== undefined || this.from() !== undefined || this.file() !== undefined;
 		if (wanted && !this.unsubscribeIndex)
 			this.unsubscribeIndex = this.index()?.subscribe(() => {
-				if (this.from()) this.relink();
+				if (this.file()) this.reloadChangedFile();
+				else if (this.from()) this.relink();
 				else this.render();
 			});
 		else if (!wanted && this.unsubscribeIndex) {
@@ -226,6 +277,39 @@ class TableView {
 	private sheetName(): string | undefined {
 		const value = this.block.property.get('Sheet');
 		return typeof value === 'string' && value.trim() ? value.trim() : typeof value === 'number' ? String(value) : undefined;
+	}
+
+	/** + on the Source chips: the vault's tags and folders, searchable; a pick adds it to `Source`. */
+	private pickSource(anchor: HTMLElement): void {
+		const menu = this.menu();
+		const index = this.index();
+		if (!menu || !index) return;
+		const partList = sourcePartList(this.property().get('Source'));
+		const rect = anchor.getBoundingClientRect();
+		const choiceList = sourceChoiceList(index.noteList(), partList);
+		menu.open({
+			x: rect.left,
+			y: rect.bottom + 4,
+			search: true,
+			itemList: choiceList.length
+				? choiceList.map((choice) => ({ title: choice.title, hint: String(choice.count), run: () => this.setProperty('Source', sourceValue([...partList, choice.part])) }))
+				: [{ title: t('No other folder or tag') }],
+		});
+	}
+
+	/** The file changed outside this table (Ctrl+Z put it back, another app wrote it): its rows again. */
+	private reloadChangedFile(): void {
+		const data = this.data;
+		const index = this.index();
+		if (!data || data.status !== 'Ready' || !data.path || !index) return;
+		const writing = this.dataWrite;
+		void writing.then(async () => {
+			if (this.data !== data || this.dataWrite !== writing) return;
+			const read = await readDataFile(index, data.path!, data.kind, this.sheetName()).catch(() => undefined);
+			if (!read || this.data !== data || this.dataWrite !== writing || read.body === data.body) return;
+			Object.assign(data, read);
+			this.render();
+		});
 	}
 
 	/** Reads the file (again): its rows become the table's CSV, as for one in the note. */
@@ -804,6 +888,13 @@ class TableView {
 					if (value !== undefined) property.set(column.name, value);
 				}
 			}
+			// a table of a tag: the new note has the tag, so it is a row here
+			const tag = this.noteTag();
+			if (tag) {
+				const given = property.get('Tag');
+				const list = (Array.isArray(given) ? given : given === undefined || given === null ? [] : [given]).map(String);
+				if (!list.some((item) => item.toLowerCase() === tag.toLowerCase())) property.set('Tag', [...list, tag]);
+			}
 			void index.createNote({ folder, name: 'Untitled', property }).then((path) => {
 				if (path) index.open(path);
 			});
@@ -825,11 +916,21 @@ class TableView {
 	}
 
 	/** Where a table of notes makes new notes: its Source folder. */
+	/** Where a new row's note goes: its Source folder, or with a tag, beside this note. */
 	private noteFolder(): string | undefined {
-		const source = this.model.source ?? '';
-		const first = source.split(',')[0]!.trim();
-		if (first.startsWith('tag:')) return '';
+		const first = sourcePartList(this.property().get('Source'))[0];
+		if (first === undefined) return undefined;
+		if (/^tag:/i.test(first)) {
+			const path = this.index()?.pathOf(this.context.note) ?? '';
+			return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+		}
 		return first.replace(/^\/+|\/+$/g, '');
+	}
+
+	/** The tag a new row's note gets: the Source's first tag. */
+	private noteTag(): string | undefined {
+		const tag = sourcePartList(this.property().get('Source')).map((part) => /^tag:\s*#?(.+)$/i.exec(part)?.[1]?.trim()).find(Boolean);
+		return tag;
 	}
 
 	// ------------------------------------------------------------ drawing
@@ -882,6 +983,7 @@ class TableView {
 		if (this.analyze !== undefined) html += this.analyzeHtml(this.analyze);
 		if (this.rowForm) html += this.rowFormHtml(this.rowForm);
 		this.root.innerHTML = html;
+		this.alignWidth();
 		this.paintSelection();
 		if (this.editing) this.openEditor(this.editing);
 		else if (refocus?.field) {
@@ -897,6 +999,32 @@ class TableView {
 		}
 	}
 
+	/**
+	 * Columns of the same kind of value (every date, every number) take one width, the widest one's, so
+	 * they line up without your dragging anything; again once the fonts have loaded. A column with a
+	 * width of its own (Width: Narrow, Normal, Wide) keeps it.
+	 */
+	private alignWidth(): void {
+		const measure = (): void => {
+			const byType = new Map<string, HTMLElement[]>();
+			for (const head of this.root.querySelectorAll<HTMLElement>('.oi-table-grid thead th[data-column]')) {
+				const type = head.dataset.type ?? '';
+				if (!equalWidthTypeSet.has(type) || head.style.width) continue;
+				head.style.minWidth = '';
+				byType.set(type, [...(byType.get(type) ?? []), head]);
+			}
+			for (const list of byType.values()) {
+				if (list.length < 2) continue;
+				const widest = Math.ceil(Math.max(...list.map((head) => head.getBoundingClientRect().width)));
+				for (const head of list) head.style.minWidth = `${widest}px`;
+			}
+		};
+		measure();
+		void document.fonts?.ready.then(() => {
+			if (this.root.isConnected) measure();
+		});
+	}
+
 	private barHtml(problem: string | undefined): string {
 		const readOnly = this.readOnly();
 		const show = this.show();
@@ -909,7 +1037,8 @@ class TableView {
 		if (this.model.group) chipList.push(chip('Group', `Group: ${this.model.group.column}${this.model.group.period ? ` by ${this.model.group.period.toLowerCase()}` : ''}`));
 		const hiddenCount = this.model.columnList.filter((column) => column.hidden).length;
 		if (hiddenCount) chipList.push(chip('Hidden', `${hiddenCount} hidden`));
-		if (this.model.kind === 'Note') chipList.push(`<span class="oi-table-chip oi-table-chip-source" title="${t('Each row is a note')}">Notes: ${escapeHtml(this.model.source ?? '')}</span>`);
+		// where its notes come from: a chip per folder or tag, × and + to change them (the last one stays)
+		if (this.model.kind === 'Note') chipList.push(sourceChipHtml(sourcePartList(this.property().get('Source')), { readOnly, label: t('Rows from'), keepOne: true }));
 		if (this.data?.path) {
 			const sheetList = this.data.book?.sheetList ?? [];
 			const picker =
@@ -967,7 +1096,7 @@ class TableView {
 	private gridHtml(groupList: { key: string; label: string; rowList: Row[] }[] | undefined): string {
 		const readOnly = this.readOnly();
 		const head = this.shownColumnList.map((columnIndex, place) => this.headerHtml(columnIndex, place)).join('');
-		const addColumn = readOnly || this.model.kind === 'Note' ? '' : `<th class="oi-table-add-column"><button type="button" class="oi-table-icon" data-action="AddColumn" title="${t('Add a column')}" aria-label="${t('Add a column')}">${plusMark}</button></th>`;
+		const addColumn = readOnly ? '' : `<th class="oi-table-add-column"><button type="button" class="oi-table-icon" data-action="AddColumn" title="${t('Add a column')}" aria-label="${t('Add a column')}">${plusMark}</button></th>`;
 		const handleHead = readOnly ? '' : '<th class="oi-table-handle" aria-hidden="true"></th>';
 		const columnCount = this.shownColumnList.length + (readOnly ? 0 : 1) + (addColumn ? 1 : 0);
 		const limit = this.showAll ? Number.POSITIVE_INFINITY : this.maxRow();
@@ -983,7 +1112,7 @@ class TableView {
 					return `<td data-row="${at}" data-column="${place}" data-type="${column.valueType}">${this.cellHtml(column, valueList[columnIndex], row)}</td>`;
 				})
 				.join('');
-			const handle = readOnly ? '' : `<td class="oi-table-handle"><button type="button" class="oi-table-row-handle" data-action="RowHandle" data-row="${at}" tabindex="-1" title="${t('Drag to move, click for more')}" aria-label="Row ${at + 1}">${handleMark}</button></td>`;
+			const handle = readOnly ? '' : `<td class="oi-table-handle"><button type="button" class="oi-table-row-handle" data-action="RowHandle" data-row="${at}" tabindex="-1" title="${t('Click to pick the row, again for more; drag to move')}" aria-label="Row ${at + 1}">${handleMark}</button></td>`;
 			return `<tr data-row="${at}">${handle}${cellHtml}${addColumn ? '<td class="oi-table-add-column"></td>' : ''}</tr>`;
 		};
 		const orderList: Row[] = [];
@@ -1043,7 +1172,27 @@ class TableView {
 			const label = target.split('/').pop() ?? target;
 			return `<a class="oi-table-link" data-oi-link="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
 		}
-		return escapeHtml(formatValue(column, value));
+		// Text: drawn as a paragraph's line; Math, Chem, Code: each cell as that block inline (its module off: as it is)
+		if (column.formula === undefined && typeof value === 'string' && value !== '') {
+			if (column.type === 'Text') {
+				// a whole cell that is one block (Chem: -30 (<90 O) -330 -30, Math {Limit: Above}: x^^2): that block, in line
+				const whole = /^([A-Z][A-Za-z0-9]*)\s*(\{[^{}]*\})?\s*:\s+(\S[\s\S]*)$/.exec(value);
+				if (whole) {
+					const drawn = this.context.renderInline(whole[1]!, whole[3]!, propertyMapOf(whole[2]), value.length - whole[3]!.length);
+					if (drawn !== undefined) return `<span class="oi-table-rich">${drawn}</span>`;
+				}
+				if (/[*_`~=[{#$<!\\]|https?:/.test(value)) return `<span class="oi-table-rich">${this.context.renderInlineText?.(value, 0) ?? escapeHtml(value)}</span>`;
+			}
+			if (column.type === 'Math' || column.type === 'Chem' || column.type === 'Code') {
+				// the column says what it is: a cell needs no Chem: of its own (one written anyway is left out)
+				const body = value.replace(new RegExp(`^${column.type}\\s*:\\s*`), '');
+				const drawn = this.context.renderInline(column.type, body, new Map(), value.length - body.length);
+				if (drawn !== undefined) return `<span class="oi-table-rich">${drawn}</span>`;
+			}
+		}
+		// text drawn as it is written: a click in it puts the caret on that character
+		const shown = formatValue(column, value);
+		return shown === row.cellList[column.index] ? `<span class="oi-table-text">${escapeHtml(shown)}</span>` : escapeHtml(shown);
 	}
 
 	private cardHtml(show: Show): string {
@@ -1153,7 +1302,9 @@ class TableView {
 	}
 
 	private paintSelection(): void {
-		for (const element of this.root.querySelectorAll('.oi-table-selected, .oi-table-active')) element.classList.remove('oi-table-selected', 'oi-table-active');
+		for (const element of this.root.querySelectorAll('.oi-table-selected, .oi-table-active, .oi-table-line-selected')) element.classList.remove('oi-table-selected', 'oi-table-active', 'oi-table-line-selected', 'oi-table-edge-top', 'oi-table-edge-bottom', 'oi-table-edge-left', 'oi-table-edge-right');
+		this.root.classList.remove('oi-table-many');
+		for (const element of this.root.querySelectorAll('[data-oi-text]')) element.removeAttribute('data-oi-text');
 		const status = this.root.querySelector<HTMLElement>('.oi-table-status');
 		if (!this.selection) {
 			if (status) status.textContent = '';
@@ -1166,9 +1317,19 @@ class TableView {
 		const columnHigh = Math.max(anchor.column, focus.column);
 		const numberList: number[] = [];
 		let filled = 0;
+		// several cells: one outline around them all (the cell typed into is left untinted inside it)
+		const many = rowHigh > rowLow || columnHigh > columnLow;
+		this.root.classList.toggle('oi-table-many', many);
 		for (let row = rowLow; row <= rowHigh; row++) {
 			for (let column = columnLow; column <= columnHigh; column++) {
-				this.cellElement({ row, column })?.classList.add('oi-table-selected');
+				const cell = this.cellElement({ row, column });
+				cell?.classList.add('oi-table-selected');
+				if (cell && many) {
+					cell.classList.toggle('oi-table-edge-top', row === rowLow);
+					cell.classList.toggle('oi-table-edge-bottom', row === rowHigh);
+					cell.classList.toggle('oi-table-edge-left', column === columnLow);
+					cell.classList.toggle('oi-table-edge-right', column === columnHigh);
+				}
 				const columnIndex = this.shownColumnList[column];
 				const shownRow = this.shownRowList[row];
 				if (columnIndex === undefined || !shownRow) continue;
@@ -1178,13 +1339,21 @@ class TableView {
 				if (typeof value === 'number' && type !== 'Date' && type !== 'DateTime' && type !== 'Checkbox') numberList.push(value);
 			}
 		}
-		this.cellElement(focus)?.classList.add('oi-table-active');
+		const active = this.cellElement(focus);
+		active?.classList.add('oi-table-active');
+		const whole = this.selection.whole;
+		// whole rows or columns: their handles and headers lit too
+		if (whole === 'Row') for (let row = rowLow; row <= rowHigh; row++) this.root.querySelector(`tbody tr[data-row="${row}"]`)?.classList.add('oi-table-line-selected');
+		if (whole === 'Column') for (let column = columnLow; column <= columnHigh; column++) this.root.querySelector(`thead th[data-column="${column}"]`)?.classList.add('oi-table-line-selected');
+		// one cell picked: a click in its text types there, at that character (lit as you point, as in text)
+		const single = rowHigh === rowLow && columnHigh === columnLow && !whole;
+		if (single && active && !this.editing && active.querySelector('.oi-table-text, .oi-table-rich') && this.textCell(focus)) active.setAttribute('data-oi-text', '');
 		if (status) {
-			const many = rowHigh > rowLow || columnHigh > columnLow;
 			if (!many) status.textContent = '';
 			else {
 				const sum = numberList.reduce((total, value) => total + value, 0);
-				const part = [`Count ${filled}`];
+				const part = whole === 'Row' ? [rowHigh === rowLow ? t('1 row') : tr`${rowHigh - rowLow + 1} rows`] : whole === 'Column' ? [columnHigh === columnLow ? t('1 column') : tr`${columnHigh - columnLow + 1} columns`] : [];
+				part.push(`Count ${filled}`);
 				if (numberList.length) part.push(`Sum ${round(sum)}`, `Average ${round(sum / numberList.length)}`);
 				status.textContent = part.join(' · ');
 			}
@@ -1193,17 +1362,158 @@ class TableView {
 
 	private select(place: Place | undefined, extend = false): void {
 		if (!place) this.selection = undefined;
-		else if (extend && this.selection) this.selection = { anchor: this.selection.anchor, focus: place };
+		else if (extend && this.selection) this.selection = { anchor: this.selection.whole ? this.clampPlace(this.selection.anchor) : this.selection.anchor, focus: place };
 		else this.selection = { anchor: place, focus: place };
 		this.paintSelection();
+	}
+
+	/** Whole rows (or columns) from the one picked before to `at`, as a spreadsheet's row numbers and column letters pick them. */
+	private selectWhole(whole: 'Row' | 'Column', at: number, extend = false): void {
+		const lastRow = this.shownRowList.length - 1;
+		const lastColumn = this.shownColumnList.length - 1;
+		if (lastRow < 0 || lastColumn < 0) return;
+		const kept = extend && this.selection?.whole === whole ? this.selection : undefined;
+		if (whole === 'Row') {
+			const from = kept ? kept.anchor.row : at;
+			this.selection = { anchor: { row: from, column: 0 }, focus: { row: at, column: lastColumn }, whole };
+		} else {
+			const from = kept ? kept.anchor.column : at;
+			this.selection = { anchor: { row: 0, column: from }, focus: { row: lastRow, column: at }, whole };
+		}
+		this.paintSelection();
+		this.root.focus({ preventScroll: true });
+	}
+
+	/** The rows and columns picked (places as shown), low to high. */
+	private selectedRange(): { rowLow: number; rowHigh: number; columnLow: number; columnHigh: number } | undefined {
+		if (!this.selection) return undefined;
+		const { anchor, focus } = this.selection;
+		return { rowLow: Math.min(anchor.row, focus.row), rowHigh: Math.max(anchor.row, focus.row), columnLow: Math.min(anchor.column, focus.column), columnHigh: Math.max(anchor.column, focus.column) };
+	}
+
+	/** Whether row (or column) `at` is among whole ones picked. */
+	private wholeSelected(whole: 'Row' | 'Column', at: number): boolean {
+		const range = this.selectedRange();
+		if (!range || this.selection?.whole !== whole) return false;
+		return whole === 'Row' ? at >= range.rowLow && at <= range.rowHigh : at >= range.columnLow && at <= range.columnHigh;
+	}
+
+	private inSelection(place: Place): boolean {
+		const range = this.selectedRange();
+		return range !== undefined && place.row >= range.rowLow && place.row <= range.rowHigh && place.column >= range.columnLow && place.column <= range.columnHigh;
+	}
+
+	/** A cell typed into as text (not a checkbox, tags, a formula, or a note's name). */
+	private textCell(place: Place): boolean {
+		const column = this.model.columnList[this.shownColumnList[place.column] ?? -1];
+		return column !== undefined && column.formula === undefined && column.valueType !== 'Checkbox' && column.type !== 'Tag' && !(this.model.kind === 'Note' && column.name === 'Name');
+	}
+
+	/** The picked rows of a CSV or a data file (their records), which can be taken out or copied. */
+	private selectedRowList(): Row[] {
+		const range = this.selectedRange();
+		if (!range) return [];
+		return this.shownRowList.slice(range.rowLow, range.rowHigh + 1);
+	}
+
+	/** The picked columns (shown ones). */
+	private selectedColumnList(): ColumnInfo[] {
+		const range = this.selectedRange();
+		if (!range) return [];
+		return this.shownColumnList.slice(range.columnLow, range.columnHigh + 1).map((index) => this.model.columnList[index]!).filter(Boolean);
+	}
+
+	/** Rows can be taken out: a CSV's or a data file's (a table of notes lists notes, which stay). */
+	private rowsRemovable(): boolean {
+		return !this.readOnly() && this.model.kind === 'Csv';
+	}
+
+	/** A column can be taken out: a CSV's own, or a formula column. */
+	private columnRemovable(column: ColumnInfo): boolean {
+		return !this.readOnly() && ((this.model.kind === 'Csv' && column.index >= 0) || column.formula !== undefined);
+	}
+
+	/** Takes the picked rows out, as one undo step. */
+	private deleteSelectedRow(): void {
+		const rowList = this.selectedRowList();
+		if (!rowList.length || !this.rowsRemovable()) return;
+		const gone = new Set(rowList.map((row) => row.index));
+		this.selection = undefined;
+		this.setBody(rewriteRecord(this.model, this.model.recordList.map((_, index) => index).filter((index) => !gone.has(index))));
+	}
+
+	/** Takes the picked columns out (those that can be), as one undo step. */
+	private deleteSelectedColumn(): void {
+		const columnList = this.selectedColumnList().filter((column) => this.columnRemovable(column));
+		if (!columnList.length) return;
+		this.selection = undefined;
+		this.noteModel().transact(() => {
+			let body = this.body();
+			// from the right, so each place still points at its column
+			for (const column of [...columnList].sort((left, right) => right.index - left.index)) if (column.index >= 0) body = removeColumn(readTable(this.property(), body), column.index);
+			this.setBody(body);
+			const columnMap = this.property().get('Column');
+			if (columnMap instanceof Map) {
+				const next = new Map(columnMap as PropertyMap);
+				for (const column of columnList) next.delete(column.name);
+				this.setProperty('Column', next.size ? next : undefined);
+			}
+		});
+	}
+
+	/** Copies `count` empty records (or the picked rows themselves) in at a record's place, as one undo step. */
+	private insertRow(at: number, rowList: readonly Row[] = [], count = 1): void {
+		const order: (number | readonly string[])[] = this.model.recordList.map((_, index) => index);
+		// an empty row has a cell for each column (written `,`, not `""`)
+		const width = Math.max(1, this.model.recordList[0]?.cellList.length ?? 1);
+		order.splice(at, 0, ...(rowList.length ? rowList.map((row) => [...row.cellList]) : Array.from({ length: count }, () => Array.from({ length: width }, () => ''))));
+		this.setBody(rewriteRecord(this.model, order));
+	}
+
+	/**
+	 * The menu for what is picked (a right-click, or a second click on a row's handle): open a row, clear
+	 * the cells, add or take out rows and columns. Taking out works on whole rows and columns of a CSV.
+	 */
+	private selectionMenu(at: { clientX: number; clientY: number } | DOMRect): void {
+		const rowList = this.selectedRowList();
+		const columnList = this.selectedColumnList();
+		if (!rowList.length || !columnList.length) return;
+		const itemList: MenuEntry[] = [];
+		const one = rowList.length === 1 ? rowList[0]! : undefined;
+		if (one) {
+			itemList.push({ title: t('Open as a form'), run: () => this.openRowForm(one) });
+			if (one.path) itemList.push({ title: t('Open note'), run: () => this.index()?.open(one.path!) });
+		}
+		if (!this.readOnly()) {
+			const cellCount = rowList.length * columnList.length;
+			itemList.push({ title: cellCount === 1 ? t('Clear the cell') : tr`Clear ${cellCount} cells`, separatorBefore: itemList.length > 0, run: () => this.clearSelected() });
+			if (this.rowsRemovable() && !this.model.sortList.length && !this.model.group && !this.search) {
+				const top = rowList[0]!.index;
+				const bottom = rowList.at(-1)!.index;
+				const count = rowList.length;
+				itemList.push(
+					{ title: count === 1 ? t('Insert a row above') : tr`Insert ${count} rows above`, separatorBefore: true, run: () => this.insertRow(top, [], count) },
+					{ title: count === 1 ? t('Insert a row below') : tr`Insert ${count} rows below`, run: () => this.insertRow(bottom + 1, [], count) },
+					{ title: count === 1 ? t('Duplicate the row') : tr`Duplicate ${count} rows`, run: () => this.insertRow(bottom + 1, rowList) },
+				);
+			}
+			if (this.rowsRemovable()) itemList.push({ title: rowList.length === 1 ? t('Delete the row') : tr`Delete ${rowList.length} rows`, danger: true, separatorBefore: true, run: () => this.deleteSelectedRow() });
+			const removable = columnList.filter((column) => this.columnRemovable(column));
+			if (removable.length) itemList.push({ title: removable.length === 1 ? tr`Delete the column ${removable[0]!.name}` : tr`Delete ${removable.length} columns`, danger: true, ...(this.rowsRemovable() ? {} : { separatorBefore: true }), run: () => this.deleteSelectedColumn() });
+			if (this.selection?.whole === 'Column') {
+				const name = columnList.map((column) => column.name);
+				itemList.push({ title: name.length === 1 ? t('Hide the column') : tr`Hide ${name.length} columns`, run: () => this.setProperty('Hidden', [...this.model.columnList.filter((column) => column.hidden).map((column) => column.name), ...name]) });
+			}
+		}
+		if (itemList.length) this.openMenu(at, itemList);
 	}
 
 	private clampPlace(place: Place): Place {
 		return { row: Math.max(0, Math.min(place.row, this.shownRowList.length - 1)), column: Math.max(0, Math.min(place.column, this.shownColumnList.length - 1)) };
 	}
 
-	/** Opens the cell editor in place (an input over the cell). */
-	private openEditor(place: Place, initial?: string): void {
+	/** Opens the cell editor in place (an input over the cell): typing replaces (`initial`), else the caret goes to `caret` (or the end). */
+	private openEditor(place: Place, initial?: string, caret?: number): void {
 		const row = this.shownRowList[place.row];
 		const columnIndex = this.shownColumnList[place.column];
 		const cell = this.cellElement(place);
@@ -1237,7 +1547,8 @@ class TableView {
 		input.focus({ preventScroll: true });
 		if (input.type === 'text') {
 			const end = input.value.length;
-			input.setSelectionRange(initial !== undefined ? end : 0, end);
+			const at = initial !== undefined || caret === undefined ? end : Math.max(0, Math.min(end, caret));
+			input.setSelectionRange(at, at);
 		}
 	}
 
@@ -1357,6 +1668,28 @@ class TableView {
 	private clearSelected(): void {
 		if (!this.selection || this.readOnly()) return;
 		const { anchor, focus } = this.selection;
+		if (this.model.kind === 'Note') {
+			// the values live in other notes: one Ctrl+Z for all of them, and a message saying what changed
+			const index = this.index();
+			if (!index) return;
+			const writeList: { row: Row; column: number }[] = [];
+			for (let row = Math.min(anchor.row, focus.row); row <= Math.max(anchor.row, focus.row); row++) {
+				for (let column = Math.min(anchor.column, focus.column); column <= Math.max(anchor.column, focus.column); column++) {
+					const shownRow = this.shownRowList[row];
+					const info = this.model.columnList[this.shownColumnList[column] ?? -1];
+					if (!shownRow?.path || !info || info.formula !== undefined || info.name === 'Name') continue;
+					if (shownRow.cellList[info.index] === undefined || shownRow.cellList[info.index] === '') continue;
+					writeList.push({ row: shownRow, column: this.shownColumnList[column]! });
+				}
+			}
+			if (writeList.length === 0) return;
+			const noteCount = new Set(writeList.map((item) => item.row.path)).size;
+			const notice = noteCount > 1 ? tr`Cleared ${writeList.length} values in ${noteCount} notes.` : undefined;
+			void index.change(() => {
+				for (const item of writeList) this.writeCell(item.row, item.column, '');
+			}, notice);
+			return;
+		}
 		let body = this.body();
 		this.noteModel().transact(() => {
 			for (let row = Math.min(anchor.row, focus.row); row <= Math.max(anchor.row, focus.row); row++) {
@@ -1375,9 +1708,33 @@ class TableView {
 
 	/** Pasted rows go in at the selected cell (at the end when nothing is selected); the table grows to fit. */
 	private paste(text: string): void {
-		if (this.readOnly() || this.model.kind !== 'Csv') return;
+		if (this.readOnly()) return;
 		const block = parsePasted(text);
 		if (block.length === 0) return;
+		if (this.model.kind === 'Note') {
+			// into the notes listed, from the selected cell (no new notes): one Ctrl+Z
+			const index = this.index();
+			const place = this.selection?.anchor;
+			if (!index || !place) return;
+			const writeList: { row: Row; column: number; text: string }[] = [];
+			block.forEach((cellList, rowOffset) => {
+				const row = this.shownRowList[place.row + rowOffset];
+				if (!row?.path) return;
+				cellList.forEach((text, columnOffset) => {
+					const column = this.shownColumnList[place.column + columnOffset];
+					if (column !== undefined) writeList.push({ row, column, text });
+				});
+			});
+			const noteCount = new Set(writeList.map((item) => item.row.path)).size;
+			if (writeList.length === 0) return;
+			void index.change(
+				() => {
+					for (const item of writeList) this.writeCell(item.row, item.column, item.text);
+				},
+				noteCount > 1 ? tr`Pasted ${writeList.length} values into ${noteCount} notes.` : undefined,
+			);
+			return;
+		}
 		if (this.model.recordList.length === 0) {
 			this.setBody(rewriteRecord({ ...this.model, recordList: [] }, block));
 			return;
@@ -1422,6 +1779,12 @@ class TableView {
 					title: t('Rename'),
 					run: () => this.askFor(t('Name'), column.name, (name) => this.renameColumn(column, name)),
 				});
+			else if (column.name !== 'Name')
+				itemList.push({
+					title: t('Rename'),
+					explain: t('Renames the property in every note listed'),
+					run: () => this.askFor(t('Name'), column.name, (name) => this.renameNoteColumn(column, name)),
+				});
 			if (column.formula !== undefined) itemList.push({ title: t('Edit formula'), hint: column.formula, run: () => this.askFor(`${column.name} =`, column.formula ?? '', (formula) => this.setColumn(column.name, 'Formula', formula || undefined), 'Calorie - Burned') });
 			else
 				itemList.push({
@@ -1462,6 +1825,13 @@ class TableView {
 				);
 			}
 			if (column.valueType === 'Number' || date) itemList.push({ title: t('Analyze'), run: () => this.openAnalyze(columnIndex) });
+			// a width in steps, not by dragging: columns set to the same step stay equal
+			const widthNow = this.property().get('Column') instanceof Map ? ((this.property().get('Column') as PropertyMap).get(column.name) as PropertyMap | undefined)?.get?.('Width') : undefined;
+			itemList.push({
+				title: t('Width'),
+				hint: typeof widthNow === 'string' ? t(widthNow) : t('Auto'),
+				childList: (['Auto', 'Narrow', 'Normal', 'Wide'] as const).map((step) => ({ title: t(step), checked: step === 'Auto' ? widthNow === undefined : widthNow === step, run: () => this.setColumn(column.name, 'Width', step === 'Auto' ? undefined : step) })),
+			});
 			itemList.push({ title: t('Hide'), separatorBefore: true, run: () => this.setHidden(column.name, true) });
 			if (csv) {
 				itemList.push(
@@ -1470,6 +1840,14 @@ class TableView {
 				);
 				if (column.index > 0) itemList.push({ title: t('Move left'), run: () => this.setBody(moveColumn(this.model, column.index, column.index - 1)) });
 				if (column.index >= 0 && column.index < (this.model.recordList[0]?.cellList.length ?? 0) - 1) itemList.push({ title: t('Move right'), run: () => this.setBody(moveColumn(this.model, column.index, column.index + 1)) });
+			} else if (column.index > 0) {
+				const last = this.noteColumnOrder().length;
+				itemList.push(
+					{ title: t('Insert left'), run: () => this.askFor(t('New column'), '', (name, type) => this.addColumn(name, column.index, type), t('Name'), 'Text') },
+					{ title: t('Insert right'), run: () => this.askFor(t('New column'), '', (name, type) => this.addColumn(name, column.index + 1, type), t('Name'), 'Text') },
+				);
+				if (column.index > 1) itemList.push({ title: t('Move left'), run: () => this.moveNoteColumn(column.index, column.index - 1) });
+				if (column.index < last) itemList.push({ title: t('Move right'), run: () => this.moveNoteColumn(column.index, column.index + 1) });
 			}
 			itemList.push({ title: t('Add a formula column'), run: () => this.addFormulaColumn() });
 			if (csv || column.formula !== undefined) itemList.push({ title: t('Delete column'), danger: true, separatorBefore: true, run: () => this.deleteColumn(column) });
@@ -1492,9 +1870,35 @@ class TableView {
 	}
 
 	/** A new column (with the type picked for it: one undo step). */
+	/** A table of notes: its columns' names in order (Name, always first, aside). */
+	private noteColumnOrder(): string[] {
+		return this.model.columnList.filter((column) => column.index > 0).sort((left, right) => left.index - right.index).map((column) => column.name);
+	}
+
+	/** Moves a column of a table of notes (`from` and `to` count Name as 0, which stays first). */
+	private moveNoteColumn(from: number, to: number): void {
+		if (from < 1 || to < 1) return;
+		const order = this.noteColumnOrder();
+		const [name] = order.splice(from - 1, 1);
+		if (name === undefined) return;
+		order.splice(to - 1, 0, name);
+		this.setProperty('ColumnOrder', order);
+	}
+
 	private addColumn(name: string, at: number, type?: ColumnType): void {
 		const clean = name.trim();
 		if (!clean) return;
+		if (this.model.kind === 'Note') {
+			// a property column: notes get the value once a cell of theirs is filled
+			if (this.model.columnList.some((column) => column.name === clean)) return;
+			const order = this.noteColumnOrder();
+			order.splice(Math.max(0, Math.min(order.length, at - 1)), 0, clean);
+			this.noteModel().transact(() => {
+				this.setProperty('ColumnOrder', order);
+				if (type && type !== 'Text') this.setColumn(clean, 'Type', type);
+			});
+			return;
+		}
 		this.noteModel().transact(() => {
 			this.setBody(insertColumn(this.model, at, clean));
 			if (type && type !== 'Text') this.setColumn(clean, 'Type', type);
@@ -1510,6 +1914,37 @@ class TableView {
 				if (formula.trim()) this.setColumn(clean, 'Formula', formula.trim());
 			});
 		});
+	}
+
+	/** Renames a column of a table of notes: the property in every note listed, as one Ctrl+Z, after saying how many. */
+	private renameNoteColumn(column: ColumnInfo, name: string): void {
+		const clean = name.trim();
+		const index = this.index();
+		if (!clean || clean === column.name || !index || column.name === 'Name') return;
+		if (this.model.columnList.some((item) => item.name === clean)) return;
+		const pathSet = new Set(this.model.rowList.map((row) => row.path).filter((path): path is string => path !== undefined));
+		const noteList = index.noteList().filter((note) => pathSet.has(note.path) && note.property.has(column.name));
+		const go = (): void => {
+			void index.change(
+				() => {
+					for (const note of noteList)
+						void index.setProperty(
+							note.path,
+							new Map([
+								[column.name, undefined],
+								[clean, note.property.get(column.name)],
+							]),
+						);
+					this.renameColumn(column, clean);
+					const order = this.noteColumnOrder().map((item) => (item === column.name ? clean : item));
+					this.setProperty('ColumnOrder', order);
+				},
+				noteList.length > 1 ? tr`Renamed “${column.name}” to “${clean}” in ${noteList.length} notes.` : undefined,
+			);
+		};
+		const menu = this.menu();
+		if (noteList.length > 1 && menu?.confirm) void menu.confirm(tr`Rename the property “${column.name}” to “${clean}” in ${noteList.length} notes?`, t('Rename')).then((ok) => ok && go());
+		else go();
 	}
 
 	private renameColumn(column: ColumnInfo, name: string): void {
@@ -1541,44 +1976,6 @@ class TableView {
 				this.setProperty('Column', next.size ? next : undefined);
 			}
 		});
-	}
-
-	private rowMenu(at: number, rect: DOMRect): void {
-		const row = this.shownRowList[at];
-		if (!row) return;
-		const itemList: MenuEntry[] = [{ title: t('Open as a form'), run: () => this.openRowForm(row) }];
-		if (row.path) itemList.push({ title: t('Open note'), run: () => this.index()?.open(row.path!) });
-		if (this.model.kind === 'Csv') {
-			const order = (): (number | readonly string[])[] => this.model.recordList.map((_, index) => index);
-			itemList.push(
-				{
-					title: t('Insert above'),
-					separatorBefore: true,
-					run: () => {
-						const list = order();
-						list.splice(row.index, 0, []);
-						this.setBody(rewriteRecord(this.model, list));
-					},
-				},
-				{ title: t('Insert below'), run: () => this.addRow(new Map(), row) },
-				{
-					title: t('Duplicate'),
-					run: () => {
-						const list = order();
-						// the copy is the same row: no "(1)" or "copy" added to it
-						list.splice(row.index + 1, 0, [...row.cellList]);
-						this.setBody(rewriteRecord(this.model, list));
-					},
-				},
-				{
-					title: t('Delete row'),
-					danger: true,
-					separatorBefore: true,
-					run: () => this.setBody(rewriteRecord(this.model, order().filter((index) => index !== row.index))),
-				},
-			);
-		}
-		this.openMenu(rect, itemList);
 	}
 
 	private openRowForm(row: Row): void {
@@ -1628,6 +2025,19 @@ class TableView {
 				return;
 			}
 			const target = event.target as HTMLElement;
+			// the Source chips: take a folder or tag away, or add one
+			const sourceRemove = target.closest<HTMLElement>('[data-oi-source-remove]');
+			if (sourceRemove && !this.readOnly()) {
+				const partList = sourcePartList(this.property().get('Source'));
+				partList.splice(Number(sourceRemove.dataset.oiSourceRemove), 1);
+				if (partList.length > 0) this.setProperty('Source', sourceValue(partList));
+				return;
+			}
+			const sourceAdd = target.closest<HTMLElement>('[data-oi-source-add]');
+			if (sourceAdd && !this.readOnly()) {
+				this.pickSource(sourceAdd);
+				return;
+			}
 			// the tag editor's × on a chip, and its menu of every tag
 			const tagInput = target.closest('.oi-table-tag-editor')?.querySelector<HTMLInputElement>('input[data-tag]');
 			if (tagInput && this.editing) {
@@ -1676,9 +2086,17 @@ class TableView {
 				case 'OpenFile':
 					if (this.data?.path) this.index()?.open(this.data.path);
 					return;
-				case 'Header':
-					this.headerMenu(Number(actionElement!.dataset.column), rect!);
+				case 'Header': {
+					// a header picks its column (Shift: up to it); a click on the one picked opens its menu
+					const at = Number(actionElement!.dataset.column);
+					if (event.shiftKey && this.selection?.whole === 'Column') this.selectWhole('Column', at, true);
+					else if (this.wholeSelected('Column', at)) {
+						const range = this.selectedRange()!;
+						if (range.columnLow === range.columnHigh) this.headerMenu(at, rect!);
+						else this.selectionMenu(rect!);
+					} else this.selectWhole('Column', at);
 					return;
+				}
 				case 'Summary':
 					this.summaryMenu(Number(actionElement!.dataset.column), rect!);
 					return;
@@ -1694,7 +2112,7 @@ class TableView {
 					return;
 				}
 				case 'AddColumn':
-					this.askFor(t('New column'), '', (name, type) => this.addColumn(name, this.model.recordList[0]?.cellList.length ?? 0, type), t('Name'), 'Text');
+					this.askFor(t('New column'), '', (name, type) => this.addColumn(name, this.model.kind === 'Note' ? this.noteColumnOrder().length + 1 : (this.model.recordList[0]?.cellList.length ?? 0), type), t('Name'), 'Text');
 					return;
 				case 'AddRow': {
 					const lane = actionElement!.dataset.lane;
@@ -1737,9 +2155,14 @@ class TableView {
 				case 'OpenNote':
 					if (this.rowForm?.path) this.index()?.open(this.rowForm.path);
 					return;
-				case 'RowHandle':
-					this.rowMenu(Number(actionElement!.dataset.row), rect!);
+				case 'RowHandle': {
+					// a row's handle picks it (Shift: up to it); a click on one picked opens the menu for them
+					const at = Number(actionElement!.dataset.row);
+					if (event.shiftKey && this.selection?.whole === 'Row') this.selectWhole('Row', at, true);
+					else if (this.wholeSelected('Row', at)) this.selectionMenu(rect!);
+					else this.selectWhole('Row', at);
 					return;
+				}
 				case 'Check': {
 					const place = this.placeOf(target);
 					const row = place ? this.shownRowList[place.row] : undefined;
@@ -1758,13 +2181,13 @@ class TableView {
 			const target = event.target as HTMLElement;
 			if (event.button !== 0) return;
 			const handle = target.closest<HTMLElement>('[data-action="RowHandle"]');
-			if (handle && !this.readOnly() && this.model.kind === 'Csv' && this.model.sortList.length === 0 && !this.model.group && !this.search) {
+			if (handle && !this.readOnly() && this.model.sortList.length === 0 && !this.model.group && !this.search) {
 				const row = this.shownRowList[Number(handle.dataset.row)];
 				if (row) this.rowDrag = { row, pointerId: event.pointerId, startY: event.clientY, moving: false, target: Number(handle.dataset.row) };
 				return;
 			}
 			const head = target.closest<HTMLElement>('.oi-table-head');
-			if (head && !this.readOnly() && this.model.kind === 'Csv') {
+			if (head && !this.readOnly()) {
 				const column = this.model.columnList[this.shownColumnList[Number(head.dataset.column)] ?? -1];
 				if (column && column.index >= 0) this.columnDrag = { from: column.index, pointerId: event.pointerId, startX: event.clientX, moving: false, target: column.index };
 				return;
@@ -1784,8 +2207,38 @@ class TableView {
 				this.select(place, true);
 				return;
 			}
-			this.press = { place, pointerId: event.pointerId, moved: false };
+			// a cell is picked, not its text: the browser's own selection doesn't start (it would light text across cells)
+			event.preventDefault();
+			window.getSelection()?.removeAllRanges();
+			this.root.focus({ preventScroll: true });
+			const range = this.selectedRange();
+			const again = range !== undefined && !this.selection!.whole && range.rowLow === range.rowHigh && range.columnLow === range.columnHigh && range.rowLow === place.row && range.columnLow === place.column;
+			this.press = { place, pointerId: event.pointerId, moved: false, again };
 			this.select(place);
+		});
+		// a right-click: the menu for what is picked (the cell under it picked first when it is outside)
+		root.addEventListener('contextmenu', (event) => {
+			const target = event.target as HTMLElement;
+			if (target.closest('input, textarea, .oi-table-panel, .oi-table-card')) return;
+			const head = target.closest<HTMLElement>('.oi-table-head');
+			const handle = target.closest<HTMLElement>('[data-action="RowHandle"]');
+			const place = this.placeOf(target);
+			if (!head && !handle && !place) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (head) {
+				const at = Number(head.dataset.column);
+				if (!this.wholeSelected('Column', at)) this.selectWhole('Column', at);
+				const range = this.selectedRange()!;
+				if (range.columnLow === range.columnHigh) this.headerMenu(at, new DOMRect(event.clientX, event.clientY, 0, 0));
+				else this.selectionMenu(event);
+				return;
+			}
+			if (handle) {
+				const at = Number(handle.dataset.row);
+				if (!this.wholeSelected('Row', at)) this.selectWhole('Row', at);
+			} else if (place && !this.inSelection(place)) this.select(place);
+			this.selectionMenu(event);
 		});
 		root.addEventListener('pointermove', (event) => {
 			if (this.press && event.pointerId === this.press.pointerId && event.buttons & 1) {
@@ -1803,9 +2256,13 @@ class TableView {
 		});
 		const end = (event: PointerEvent): void => {
 			if (this.press && event.pointerId === this.press.pointerId) {
-				const { place, moved } = this.press;
+				const { place, moved, again } = this.press;
 				this.press = undefined;
-				if (!moved && event.type === 'pointerup') this.openEditor(place);
+				// a click on the cell already picked: typing in it, the caret where it was clicked
+				if (!moved && again && event.type === 'pointerup') {
+					const cell = this.cellElement(place);
+					this.openEditor(place, undefined, cell ? cellCaretAt(cell, event.clientX, event.clientY) : undefined);
+				}
 			}
 			if (this.rowDrag && event.pointerId === this.rowDrag.pointerId) this.endRowDrag(event.type === 'pointerup');
 			if (this.cardDrag && event.pointerId === this.cardDrag.pointerId) this.endCardDrag(event);
@@ -1977,11 +2434,31 @@ class TableView {
 				this.openEditor(focus);
 				return;
 			case 'Delete':
-			case 'Backspace':
+			case 'Backspace': {
 				event.preventDefault();
 				event.stopPropagation();
-				this.clearSelected();
+				// whole rows or columns go (a CSV's; one undo step); cells are emptied
+				const whole = this.selection.whole;
+				if (whole === 'Row' && this.rowsRemovable()) this.deleteSelectedRow();
+				else if (whole === 'Column' && this.selectedColumnList().every((column) => this.columnRemovable(column))) this.deleteSelectedColumn();
+				else this.clearSelected();
 				return;
+			}
+			case ' ':
+				// Shift+Space: the whole row; Ctrl+Space: the whole column (as in a spreadsheet)
+				if (event.shiftKey && !mod) {
+					event.preventDefault();
+					event.stopPropagation();
+					this.selectWhole('Row', focus.row);
+					return;
+				}
+				if (mod && !event.shiftKey) {
+					event.preventDefault();
+					event.stopPropagation();
+					this.selectWhole('Column', focus.column);
+					return;
+				}
+				break;
 			case 'Escape':
 				event.preventDefault();
 				event.stopPropagation();
@@ -2047,6 +2524,15 @@ class TableView {
 			this.render();
 			return;
 		}
+		if (this.model.kind === 'Note') {
+			// the notes stay as they are: the table keeps the order (links, so a rename follows)
+			const pathList = this.shownRowList.map((row) => row.path!).filter((path) => path && path !== drag.row.path);
+			const targetPath = this.shownRowList[drag.target]?.path;
+			const at = targetPath ? pathList.indexOf(targetPath) : pathList.length;
+			pathList.splice(at < 0 ? pathList.length : at, 0, drag.row.path!);
+			this.setProperty('Order', pathList.map(orderLinkOf));
+			return;
+		}
 		// shown rows are the records in order (no sort, group, or search): move the record
 		const order = this.model.recordList.map((_, index) => index).filter((index) => index !== drag.row.index);
 		const targetRow = this.shownRowList[drag.target];
@@ -2108,6 +2594,10 @@ class TableView {
 		const to = drag.target > drag.from ? drag.target - 1 : drag.target;
 		if (!drop || to === drag.from) {
 			this.render();
+			return;
+		}
+		if (this.model.kind === 'Note') {
+			this.moveNoteColumn(drag.from, to);
 			return;
 		}
 		this.setBody(moveColumn(this.model, drag.from, to));
@@ -2233,8 +2723,6 @@ function hueOf(choiceList: readonly string[], value: string): number {
 	return index < 0 ? -1 : index % 8;
 }
 
-type DataKind = 'Csv' | 'Tsv' | 'Xlsx';
-
 interface DataFile {
 	key: string;
 	source: string;
@@ -2249,29 +2737,10 @@ interface DataFile {
 	grid: SheetGrid | undefined;
 }
 
-const kindOf = (source: string): DataKind => (/\.xlsx$/i.test(source) ? 'Xlsx' : /\.tsv$/i.test(source) ? 'Tsv' : 'Csv');
-
-/** A data file's rows as CSV text (a sheet of a workbook: the one named, or the first). */
-async function readDataFile(index: NoteIndex, path: string, kind: DataKind, sheet: string | undefined): Promise<{ body: string; crlf: boolean; book?: Workbook; grid?: SheetGrid }> {
-	const blob = await index.readFile(path);
-	if (!blob) throw new Error('the file can’t be read');
-	if (kind === 'Xlsx') {
-		const book = await readWorkbook(new Uint8Array(await blob.arrayBuffer()));
-		const grid = await sheetGrid(book, sheet);
-		if (!grid) throw new Error('the workbook has no sheet');
-		// an empty row stays a row (a blank line would be skipped, and the rows below would move up)
-		return { body: grid.rowList.map((row) => recordText(row) || ',').join('\n'), crlf: false, book, grid };
-	}
-	const text = (await blob.text()).replace(/^\uFEFF/, '');
-	const crlf = text.includes('\r\n');
-	const clean = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-	if (kind === 'Tsv') return { body: parseCsv(clean, '\t').map((record) => recordText(record.cellList) || ',').join('\n'), crlf };
-	return { body: clean, crlf };
-}
-
 export const tableRenderer: Renderer = {
 	mount(frame, block, context) {
 		installStyle('table', tableStyle);
+		installStyle('source-chip', sourceChipStyle);
 		const view = new TableView(frame, block, context);
 		return {
 			update(next, nextContext) {
@@ -2282,3 +2751,8 @@ export const tableRenderer: Renderer = {
 		};
 	},
 };
+
+/** A cell's `{Limit: Above}` after its block's name, as a property map (empty when it has none or it doesn't read). */
+function propertyMapOf(text: string | undefined): PropertyMap {
+	return text ? parseFlowMapText(text).value : new Map();
+}

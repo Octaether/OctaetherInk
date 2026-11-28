@@ -8,7 +8,7 @@ import { Vault, baseName, extensionOf, nameProblem, parentPath, stemOf } from '@
 import { BrowserFileSystem, DirectoryFileSystem, downloadBlob, downloadText } from './file-system';
 import { confirmDialog, toast } from './ui';
 import { type Workspace, nowText } from './workspace';
-import { type ZipEntry, makeZip } from './zip';
+import { type ZipFile, makeZip } from '@octaether/core-sdk/zip';
 
 export interface TransferApp {
 	workspace: Workspace;
@@ -69,7 +69,7 @@ export async function exportMarkdown(app: TransferApp): Promise<void> {
 		return;
 	}
 	const encoder = new TextEncoder();
-	const entryList: ZipEntry[] = [{ path: `${name}.md`, data: encoder.encode(result.text) }];
+	const entryList: ZipFile[] = [{ path: `${name}.md`, data: encoder.encode(result.text) }];
 	const background = app.themeRegistry.current().token['Color.Background'] ?? '#ffffff';
 	let missing = 0;
 	try {

@@ -1,0 +1,1641 @@
+/* Everything here is in the layer oi.layout (the order is in index.html): a theme's own CSS and your snippets come after it. */
+@layer oi.layout {
+/* Layouts. A theme reshapes the app without new parts: main.ts writes its layout as attributes on
+   <html> (data-oi-ribbon, -sidebar, -tab, -tree, -page), and these rules move and restyle the parts
+   index.html already has. Classic (Ribbon Left, Sidebar Left, Tab Line, Tree Plain, Page Flat) is
+   app.css as it is; phones keep their own layout (app.css, max-width 640px). */
+
+/* ------------------------------------------------------------------ shape, everywhere */
+
+.tree-item,
+.ribbon-button,
+.icon-button,
+.sidebar-tab {
+	border-radius: var(--oi-radius-control, 6px);
+}
+
+.menu,
+.modal,
+.find-bar,
+.toast {
+	border-radius: var(--oi-radius-menu, 8px);
+}
+
+/* the view header and tab strip take the theme's interface font */
+.ribbon,
+.sidebar,
+.tab-bar,
+.view-header,
+.status-bar {
+	font-family: var(--oi-font-ui, var(--oi-font-body));
+}
+
+/* a theme's tab stack (Breadcrumb): off unless asked for */
+.view-tab-stack {
+	display: none !important;
+}
+
+/* ------------------------------------------------------------------ folder colors (every tree) */
+
+.tree-folder.own-color .tree-chevron {
+	color: var(--oi-folder-color);
+}
+
+.tree-folder.own-color > .tree-name {
+	color: color-mix(in srgb, var(--oi-folder-color) 62%, var(--oi-color-text));
+}
+
+/* a note with a color of its own: its name in that color, and the bar of the open one */
+.tree-item.own-color:not(.tree-folder) > .tree-name {
+	color: color-mix(in srgb, var(--oi-folder-color) 72%, var(--oi-color-text));
+}
+
+/* the open note's bar in its color: its own, else its folder's (a note in a colored folder follows it) */
+:root .tree-item.colored.active:not(.tree-folder) {
+	box-shadow: inset 3px 0 0 var(--oi-folder-color);
+}
+
+:root[data-oi-tree='Index'] .tree-item.colored.active:not(.tree-folder) {
+	box-shadow: inset 2px 0 0 var(--oi-folder-color);
+}
+
+/* ------------------------------------------------------------------ where the parts sit (desktop) */
+
+@media (min-width: 641px) {
+	/* where the ribbon and the sidebar sit: a grid made from the theme's layout (layout-grid.ts) */
+	.app {
+		display: grid;
+		grid-template-columns: var(--oi-app-columns, auto auto minmax(0, 1fr));
+		grid-template-rows: var(--oi-app-rows, minmax(0, 1fr));
+		grid-template-areas: var(--oi-app-areas, 'ribbon sidebar workspace');
+		background: var(--oi-color-chrome, var(--oi-color-surface1));
+	}
+
+	.ribbon {
+		grid-area: ribbon;
+	}
+
+	.sidebar {
+		grid-area: sidebar;
+		min-height: 0;
+	}
+
+	.workspace {
+		grid-area: workspace;
+		min-height: 0;
+		background: var(--oi-color-page, var(--oi-color-background));
+	}
+
+	/* ---------------------------------------------------- Sidebar: Right */
+
+	:root[data-oi-sidebar='Right'] .sidebar {
+		border-inline-end: none;
+		border-inline-start: 1px solid var(--oi-color-border);
+	}
+
+	:root[data-oi-sidebar='Right'] .sidebar-resize {
+		inset-inline-end: auto;
+		inset-inline-start: -3px;
+	}
+
+	/* ---------------------------------------------------- Ribbon: Top (a masthead across the window) */
+
+	:root:is([data-oi-ribbon='Top'], [data-oi-ribbon='Bottom']) .ribbon {
+		width: auto;
+		height: 42px;
+		flex-direction: row;
+		align-items: center;
+		gap: 2px;
+		padding: 0 12px;
+		border-inline-end: none;
+		border-bottom: 1px solid var(--oi-color-border);
+	}
+
+	/* ---------------------------------------------------- Ribbon: Bottom (a bar along the foot), Right */
+
+	:root[data-oi-ribbon='Bottom'] .ribbon {
+		border-bottom: none;
+		border-top: 1px solid var(--oi-color-border);
+	}
+
+	/* the status bar sits above a ribbon along the foot, and beside one at the right */
+	:root[data-oi-ribbon='Bottom'] .status-bar {
+		bottom: 42px;
+	}
+
+	:root[data-oi-ribbon='Right'] .ribbon {
+		border-inline-end: none;
+		border-inline-start: 1px solid var(--oi-color-border);
+	}
+
+	:root[data-oi-ribbon='Right'] .status-bar {
+		right: 44px;
+	}
+
+	/* a sidebar over the page keeps clear of a ribbon across the top or the foot */
+	:root[data-oi-sidebar='Overlay'][data-oi-ribbon='Top'] .sidebar {
+		top: 54px;
+	}
+
+	:root[data-oi-sidebar='Overlay'][data-oi-ribbon='Bottom'] .sidebar {
+		bottom: 54px;
+	}
+
+	/* the wordmark, set like a masthead */
+	:root[data-oi-ribbon='Top'] .ribbon::before {
+		content: 'Octaether Ink';
+		order: -1;
+		margin-inline-end: 18px;
+		color: var(--oi-color-text);
+		font: 700 14px/1 var(--oi-font-heading, var(--oi-font-ui));
+		letter-spacing: -0.01em;
+		white-space: nowrap;
+	}
+
+	/* ---------------------------------------------------- Ribbon: Dock (a floating bar at the bottom) */
+
+	:root[data-oi-ribbon='Hidden'] .ribbon {
+		display: none;
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon {
+		position: fixed;
+		z-index: 46;
+		left: 50%;
+		bottom: 18px;
+		translate: -50% 0;
+		width: auto;
+		flex-direction: row;
+		align-items: center;
+		gap: 2px;
+		padding: 5px 7px;
+		border: 1px solid color-mix(in srgb, var(--oi-color-border) 80%, transparent);
+		border-radius: 999px; corner-shape: round;
+		background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) 82%, transparent);
+		-webkit-backdrop-filter: blur(14px) saturate(1.3);
+		backdrop-filter: blur(14px) saturate(1.3);
+		box-shadow:
+			0 1px 2px rgba(0, 0, 0, 0.06),
+			0 12px 36px rgba(0, 0, 0, 0.14);
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon-space {
+		flex: none;
+		width: 1px;
+		height: 20px;
+		margin: 0 5px;
+		background: var(--oi-color-border);
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon-button {
+		width: 36px;
+		height: 36px;
+		border-radius: 999px; corner-shape: round;
+		transition:
+			background-color 0.15s,
+			color 0.15s,
+			scale 0.22s var(--oi-ease-spring);
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon-button:hover {
+		scale: 1.12;
+	}
+
+	:root[data-oi-ribbon='Dock'] .status-bar {
+		display: none;
+	}
+
+	/* ---------------------------------------------------- Sidebar: Float (a card on the desk) */
+
+	:root[data-oi-sidebar='Float'] .sidebar {
+		margin: 10px;
+		border: 1px solid color-mix(in srgb, var(--oi-color-border) 75%, transparent);
+		border-radius: var(--oi-radius-window, 12px);
+		background: var(--oi-color-sidebar, var(--oi-color-page, var(--oi-color-background)));
+		box-shadow:
+			0 1px 2px rgba(0, 0, 0, 0.04),
+			0 8px 28px rgba(0, 0, 0, 0.06);
+		overflow: hidden;
+	}
+
+	:root[data-oi-sidebar='Float'][data-oi-ribbon='Right'] .sidebar {
+		margin: 10px 10px 10px 0;
+	}
+
+	:root[data-oi-sidebar='Float'] .sidebar-resize {
+		inset-inline-end: 0;
+	}
+
+	/* ---------------------------------------------------- Sidebar: Overlay (slides over the page) */
+
+	:root[data-oi-sidebar='Overlay'] .sidebar {
+		position: fixed;
+		z-index: 45;
+		top: 12px;
+		bottom: 12px;
+		left: 12px;
+		max-height: calc(100% - 24px);
+		border: 1px solid color-mix(in srgb, var(--oi-color-border) 75%, transparent);
+		border-radius: var(--oi-radius-window, 12px);
+		background: color-mix(in srgb, var(--oi-color-sidebar, var(--oi-color-page, var(--oi-color-background))) 94%, transparent);
+		-webkit-backdrop-filter: blur(16px);
+		backdrop-filter: blur(16px);
+		box-shadow:
+			0 2px 6px rgba(0, 0, 0, 0.06),
+			0 24px 60px rgba(0, 0, 0, 0.18);
+		overflow: hidden;
+		transition:
+			translate 0.32s var(--oi-ease-out),
+			opacity 0.22s var(--oi-ease-out);
+	}
+
+	:root[data-oi-sidebar='Overlay'][data-oi-ribbon='Left'] .sidebar {
+		left: 56px;
+	}
+
+	@starting-style {
+		:root[data-oi-sidebar='Overlay'] .sidebar {
+			translate: -24px 0;
+			opacity: 0;
+		}
+	}
+
+	/* a press beside it closes it (main.ts), with nothing laid over the page to catch it */
+
+	/* ---------------------------------------------------- Page: Sheet (a sheet of paper on a desk) */
+
+	:root[data-oi-page='Sheet'] .workspace,
+	:root[data-oi-page='Sheet'] .view-content {
+		background: var(--oi-color-chrome, var(--oi-color-surface1));
+	}
+
+	:root[data-oi-page='Sheet'] .view-header {
+		background: transparent;
+	}
+
+	:root[data-oi-page='Sheet'] .page {
+		margin: 6px auto 0;
+		min-height: calc(100% - 6px);
+		background: var(--oi-color-page, var(--oi-color-background));
+		border: 1px solid color-mix(in srgb, var(--oi-color-border) 60%, transparent);
+		border-bottom: none;
+		border-radius: var(--oi-radius-window, 12px) var(--oi-radius-window, 12px) 0 0;
+		box-shadow: var(--oi-shadow-page, none);
+	}
+
+	:root[data-oi-page='Sheet'] .page:not(.readable) {
+		margin-inline: 14px;
+	}
+
+	/* a Full width block on a sheet: the sheet grows to hold it, the text keeps its readable column */
+	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) {
+		max-width: min(calc(1240px + 112px), calc(100cqw - 28px));
+	}
+
+	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) > .note-head,
+	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) > #note > .oi-frame:not(.oi-wide) {
+		width: 100%;
+		max-width: 720px;
+		margin-inline: auto;
+	}
+
+	:root[data-oi-page='Sheet'] .page.readable:not(.wide) #note > .oi-frame.oi-wide {
+		--oi-wide-width: 100%;
+		width: 100%;
+		margin-left: 0;
+	}
+}
+
+/* ------------------------------------------------------------------ Tab: Underline (text, a rule under the one in front) */
+
+:root[data-oi-tab='Underline'] .tab-bar {
+	height: 36px;
+	align-items: stretch;
+	padding: 0 12px;
+	background: var(--oi-color-page, var(--oi-color-background));
+}
+
+:root[data-oi-tab='Underline'] .tab-list {
+	align-items: stretch;
+	gap: 4px;
+}
+
+:root[data-oi-tab='Underline'] .tab {
+	width: auto;
+	max-width: 220px;
+	min-width: 0;
+	height: auto;
+	padding: 0 4px 0 8px;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+:root[data-oi-tab='Underline'] .tab:hover {
+	background: none;
+}
+
+:root[data-oi-tab='Underline'] .tab.active {
+	background: none;
+	box-shadow: none;
+	font-weight: 600;
+}
+
+:root[data-oi-tab='Underline'] .tab.active::before {
+	border: 0;
+	top: auto;
+	bottom: -1px;
+	left: 8px;
+	right: 4px;
+	height: 2px;
+	border-radius: 0;
+	background: var(--oi-color-text);
+}
+
+:root[data-oi-tab='Underline'] .tab-new {
+	align-self: center;
+}
+
+/* ------------------------------------------------------------------ Tab: Pill (rounded, floating) */
+
+:root[data-oi-tab='Pill'] .tab-bar {
+	height: 46px;
+	align-items: center;
+	padding: 8px 12px 2px;
+	border-bottom: none;
+	background: transparent;
+}
+
+:root[data-oi-tab='Pill'] .tab-list {
+	align-items: center;
+	gap: 4px;
+	padding: 2px;
+}
+
+:root[data-oi-tab='Pill'] .tab {
+	width: auto;
+	max-width: 220px;
+	height: 30px;
+	padding: 0 6px 0 14px;
+	border-radius: 999px; corner-shape: round;
+}
+
+:root[data-oi-tab='Pill'] .tab.active {
+	background: var(--oi-color-page, var(--oi-color-background));
+	box-shadow:
+		0 0 0 1px color-mix(in srgb, var(--oi-color-border) 80%, transparent),
+		0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-oi-tab='Pill'] .tab.active::before {
+	display: none;
+}
+
+:root[data-oi-tab='Pill'] .tab-new {
+	border-radius: 999px; corner-shape: round;
+}
+
+/* ------------------------------------------------------------------ Tab: Section (OneNote: each tab in its note's folder color) */
+
+/* a band of the open tab's color under the whole row (tab-bar.ts sets --oi-tab-section); the tabs stand on it */
+:root[data-oi-tab='Section'] .tab-bar {
+	padding-bottom: 4px;
+	border-bottom: none;
+	box-shadow: inset 0 -4px 0 var(--oi-tab-section, var(--oi-color-accent));
+}
+
+:root[data-oi-tab='Section'] .tab-list {
+	gap: 3px;
+}
+
+/* each tab filled with a light shade of its color, its name in a deep one; rounded at the top only */
+:root[data-oi-tab='Section'] .tab {
+	--section: var(--oi-folder-color, var(--oi-color-accent));
+	width: auto;
+	min-width: 64px;
+	max-width: 200px;
+	height: 28px;
+	padding: 0 6px 0 14px;
+	border-radius: max(6px, calc(var(--oi-radius-control, 6px) + 3px)) max(6px, calc(var(--oi-radius-control, 6px) + 3px)) 0 0;
+	background: color-mix(in oklab, var(--section) 24%, var(--oi-color-page, var(--oi-color-background)));
+	color: color-mix(in oklab, var(--section) 64%, var(--oi-color-text));
+	font-weight: 500;
+	transition: background-color 0.15s;
+}
+
+:root[data-oi-tab='Section'] .tab:hover {
+	background: color-mix(in oklab, var(--section) 36%, var(--oi-color-page, var(--oi-color-background)));
+	color: color-mix(in oklab, var(--section) 70%, var(--oi-color-text));
+}
+
+/* the open tab: its color, solid, running into the band; white or near-black text, whichever reads */
+:root[data-oi-tab='Section'] .tab.active {
+	background: var(--section);
+	color: #fff;
+	color: color-mix(in oklab, oklch(from var(--section) calc((0.7 - l) * 1000) 0 0) 92%, var(--section));
+	font-weight: 600;
+	box-shadow: 0 4px 0 var(--section);
+}
+
+:root[data-oi-tab='Section'] .tab.active::before {
+	display: none;
+}
+
+:root[data-oi-tab='Section'] .tab-dirty {
+	background: currentColor;
+}
+
+:root[data-oi-tab='Section'] .tab-close:hover {
+	background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+/* ------------------------------------------------------------------ Tab: Breadcrumb (no tab row; a stack in the header) */
+
+:root[data-oi-tab='Breadcrumb'] .tab-bar {
+	display: none !important;
+}
+
+:root[data-oi-tab='Breadcrumb'] .view-tab-stack {
+	display: grid !important;
+}
+
+:root[data-oi-tab='Breadcrumb'] .view-header {
+	height: 48px;
+}
+
+:root[data-oi-tab='Breadcrumb'] .view-title {
+	font-size: 13.5px;
+}
+
+/* ------------------------------------------------------------------ Tree: Index (numbered sections, as in a book) */
+
+:root[data-oi-tree='Index'] .file-tree {
+	counter-reset: oi-section;
+	padding-top: 2px;
+}
+
+:root[data-oi-tree='Index'] .tree-item::before {
+	display: none;
+}
+
+:root[data-oi-tree='Index'] .tree-item {
+	border-radius: 0;
+}
+
+:root[data-oi-tree='Index'] .tree-item.active {
+	background: none;
+	color: var(--oi-color-text);
+	font-weight: 650;
+	box-shadow: inset 2px 0 0 var(--oi-color-accent);
+}
+
+:root[data-oi-tree='Index'] .tree-folder[data-depth='0'] {
+	counter-increment: oi-section;
+	min-height: 34px;
+	margin-top: 10px;
+	padding-inline-start: 4px;
+	border-top: 1px solid color-mix(in srgb, var(--oi-color-text) 70%, transparent);
+	color: var(--oi-color-text);
+	font-size: 11.5px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+:root[data-oi-tree='Index'] .tree-folder[data-depth='0']:first-child {
+	margin-top: 0;
+}
+
+:root[data-oi-tree='Index'] .tree-folder[data-depth='0'] .tree-chevron {
+	display: none;
+}
+
+:root[data-oi-tree='Index'] .tree-folder[data-depth='0'] > .tree-name::before {
+	content: counter(oi-section, decimal-leading-zero);
+	display: inline-block;
+	width: 2.4em;
+	color: var(--oi-folder-color, var(--oi-color-accent));
+	font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ Tree: Notebook (OneNote: colored notebooks and sections) */
+
+:root[data-oi-tree='Notebook'] .tree-item::before {
+	display: none;
+}
+
+:root[data-oi-tree='Notebook'] .tree-item {
+	--section: var(--oi-folder-color, var(--oi-color-text-muted));
+}
+
+:root[data-oi-tree='Notebook'] .tree-folder[data-depth='0'] {
+	min-height: 36px;
+	margin: 6px 0 2px;
+	padding-inline-start: 10px;
+	background: color-mix(in srgb, var(--section) 13%, transparent);
+	color: color-mix(in srgb, var(--section) 50%, var(--oi-color-text));
+	font-weight: 650;
+	box-shadow: inset 4px 0 0 var(--section);
+}
+
+:root[data-oi-tree='Notebook'] .tree-folder[data-depth='0']:first-child {
+	margin-top: 0;
+}
+
+:root[data-oi-tree='Notebook'] .tree-folder:not([data-depth='0']) > .tree-name::before {
+	content: '';
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	margin-inline-end: 8px;
+	border-radius: 3px;
+	background: var(--section);
+	vertical-align: -1px;
+}
+
+:root[data-oi-tree='Notebook'] .tree-item.colored:not(.tree-folder):hover {
+	background: color-mix(in srgb, var(--section) 10%, transparent);
+}
+
+:root[data-oi-tree='Notebook'] .tree-item.active {
+	background: color-mix(in srgb, var(--section) 18%, transparent);
+	box-shadow: inset 3px 0 0 var(--section);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root[data-oi-sidebar='Overlay'] .sidebar,
+	:root[data-oi-ribbon='Dock'] .ribbon-button {
+		transition: none;
+	}
+}
+
+/* ------------------------------------------------------------------ Setting → Appearance: the theme gallery */
+
+.theme-row {
+	border-bottom: none;
+}
+
+.theme-mode {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: var(--oi-radius-control, 6px);
+	background: var(--oi-color-surface2);
+}
+
+.theme-mode button {
+	padding: 4px 12px;
+	border: none;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 1px);
+	background: none;
+	color: var(--oi-color-text-muted);
+	font-size: 12.5px;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color 0.15s,
+		color 0.15s;
+}
+
+.theme-mode button[aria-checked='true'] {
+	background: var(--oi-color-background);
+	color: var(--oi-color-text);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.theme-gallery {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 12px;
+	margin: 4px 0 12px;
+}
+
+.theme-card {
+	position: relative;
+	border: 1px solid transparent;
+	border-radius: var(--oi-radius-card, 10px);
+	transition:
+		border-color 0.15s,
+		background-color 0.15s,
+		translate 0.22s var(--oi-ease-spring),
+		opacity 0.15s;
+}
+
+.theme-card:hover {
+	background: var(--oi-color-surface1);
+	translate: 0 -2px;
+}
+
+.theme-card[aria-pressed='true'] {
+	border-color: var(--oi-color-accent);
+	background: var(--oi-color-accent-soft);
+}
+
+.theme-card.dragging {
+	opacity: 0.4;
+}
+
+.theme-card.drop-before {
+	box-shadow: -3px 0 0 var(--oi-color-accent);
+}
+
+.theme-card.drop-after {
+	box-shadow: 3px 0 0 var(--oi-color-accent);
+}
+
+.theme-card-pick {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding: 6px 6px 8px;
+	border: none;
+	border-radius: inherit;
+	background: none;
+	color: var(--oi-color-text);
+	text-align: start;
+	cursor: pointer;
+}
+
+.theme-card[data-own] .theme-card-pick {
+	cursor: grab;
+}
+
+/* a theme of yours: its menu (duplicate, export, order, delete), over the top corner of its picture,
+   clear of its name and colors */
+.theme-card-more,
+.theme-card-delete {
+	position: absolute;
+	top: 11px;
+	right: 11px;
+	width: 24px;
+	height: 24px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 1px solid color-mix(in srgb, var(--oi-color-border) 80%, transparent);
+	border-radius: 999px; corner-shape: round;
+	background: color-mix(in srgb, var(--oi-color-background) 88%, transparent);
+	color: var(--oi-color-text-muted);
+	font-size: 14px;
+	line-height: 1;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+	cursor: pointer;
+	transition:
+		color 0.15s,
+		border-color 0.15s,
+		background-color 0.15s,
+		scale 0.15s var(--oi-ease-spring);
+}
+
+.theme-card-more:hover {
+	color: var(--oi-color-text);
+	border-color: var(--oi-color-accent);
+}
+
+/* deleting: a red × on each of yours; one press deletes it (Undo in its note) */
+.theme-card-delete {
+	border-color: transparent;
+	background: var(--oi-color-danger);
+	color: #fff;
+	animation: theme-delete-in 0.18s var(--oi-ease-spring);
+}
+
+.theme-card-delete:hover {
+	scale: 1.12;
+}
+
+.theme-card-delete svg {
+	display: block;
+}
+
+@keyframes theme-delete-in {
+	from {
+		scale: 0.4;
+		opacity: 0;
+	}
+}
+
+.theme-gallery.deleting .theme-card:not([data-own]) {
+	opacity: 0.55;
+}
+
+.theme-delete-action {
+	display: contents;
+}
+
+/* its main colors at a glance */
+.theme-swatch-row {
+	display: flex;
+	gap: 3px;
+	padding: 0 2px;
+}
+
+.theme-swatch-row i {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%; corner-shape: round;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+
+.theme-card-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 2px;
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+/* a long name ends in … rather than pushing its badge out */
+.theme-card-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.theme-badge {
+	flex: none;
+}
+
+.theme-badge {
+	padding: 0 6px;
+	border-radius: var(--oi-radius-tag, 999px);
+	background: var(--oi-color-surface2);
+	color: var(--oi-color-text-muted);
+	font-size: 10.5px;
+	font-weight: 500;
+}
+
+.theme-action {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.theme-import-problem {
+	color: var(--oi-color-danger);
+	font-size: 12.5px;
+}
+
+/* the little app inside a card: its parts placed as the theme places them (a grid from the layout,
+   layout-grid.ts, as the window's) */
+.theme-thumb {
+	position: relative;
+	display: grid;
+	height: 84px;
+	overflow: hidden;
+	border: 1px solid var(--tt-border);
+	border-radius: max(0px, var(--oi-radius-card, 10px) - 3px);
+	background: var(--tt-chrome);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.theme-thumb[data-wall] {
+	background: var(--tt-wall);
+}
+
+.theme-thumb[data-wall] .tt-ribbon {
+	background: var(--tt-chrome);
+}
+
+.theme-thumb i {
+	display: block;
+	font-style: normal;
+}
+
+.theme-thumb .tt-ribbon {
+	grid-area: ribbon;
+	min-width: 0;
+	border-inline-end: 1px solid var(--tt-border);
+}
+
+.theme-thumb[data-ribbon='Right'] .tt-ribbon {
+	border-inline-end: none;
+	border-inline-start: 1px solid var(--tt-border);
+}
+
+.theme-thumb[data-ribbon='Top'] .tt-ribbon {
+	border-inline-end: none;
+	border-bottom: 1px solid var(--tt-border);
+}
+
+.theme-thumb[data-ribbon='Bottom'] .tt-ribbon {
+	border-inline-end: none;
+	border-top: 1px solid var(--tt-border);
+}
+
+.theme-thumb .tt-side {
+	grid-area: side;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-height: 0;
+	padding: 8px 5px;
+	border-inline-end: 1px solid var(--tt-border);
+	background: var(--tt-side);
+}
+
+.theme-thumb .tt-item {
+	height: 3px;
+	border-radius: 2px;
+	background: var(--tt-muted);
+	opacity: 0.45;
+}
+
+.theme-thumb .tt-item:first-child {
+	width: 70%;
+	background: var(--tt-accent);
+	opacity: 0.8;
+}
+
+.theme-thumb .tt-main {
+	grid-area: main;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--tt-page);
+}
+
+.theme-thumb .tt-tabs {
+	display: flex;
+	gap: 3px;
+	height: 12px;
+	padding: 3px 5px 0;
+	background: var(--tt-chrome);
+	border-bottom: 1px solid var(--tt-border);
+}
+
+.theme-thumb .tt-tab {
+	width: 22px;
+	border-radius: 3px 3px 0 0;
+	background: color-mix(in srgb, var(--tt-muted) 20%, transparent);
+}
+
+.theme-thumb .tt-tab.on {
+	background: var(--tt-page);
+	box-shadow: inset 0 2px 0 var(--tt-accent);
+}
+
+.theme-thumb .tt-page {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+}
+
+.theme-thumb .tt-title {
+	width: 55%;
+	height: 5px;
+	border-radius: 2px;
+	background: var(--tt-text);
+}
+
+.theme-thumb .tt-line {
+	height: 2.5px;
+	border-radius: 2px;
+	background: var(--tt-muted);
+	opacity: 0.5;
+}
+
+.theme-thumb .tt-line.short {
+	width: 70%;
+}
+
+.theme-thumb .tt-card-row {
+	display: flex;
+	gap: 4px;
+	margin-top: 2px;
+}
+
+.theme-thumb .tt-card {
+	flex: 1;
+	height: 12px;
+	border-radius: 2px;
+	background: var(--tt-card);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--tt-border) 80%, transparent);
+}
+
+.theme-thumb[data-ribbon='Dock'] .tt-ribbon,
+.theme-thumb[data-ribbon='Hidden'] .tt-ribbon {
+	display: none;
+}
+
+.theme-thumb[data-ribbon='Dock']::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	bottom: 6px;
+	width: 40px;
+	height: 8px;
+	translate: -50% 0;
+	border: 1px solid var(--tt-border);
+	border-radius: 999px; corner-shape: round;
+	background: var(--tt-page);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+/* a sidebar over the page: a card floating on it */
+.theme-thumb[data-sidebar='Overlay'] .tt-side {
+	position: absolute;
+	z-index: 1;
+	top: 16px;
+	bottom: 6px;
+	left: 4px;
+	width: 34px;
+	border: 1px solid var(--tt-border);
+	border-radius: var(--tt-radius);
+	background: var(--tt-side);
+	box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+}
+
+.theme-thumb[data-sidebar='Overlay'][data-ribbon='Left'] .tt-side {
+	left: 13px;
+}
+
+.theme-thumb[data-sidebar='Float'] .tt-side {
+	margin: 4px 0 4px 4px;
+	border: 1px solid var(--tt-border);
+	border-radius: var(--tt-radius);
+}
+
+.theme-thumb[data-sidebar='Right'] .tt-side {
+	border-inline-end: none;
+	border-inline-start: 1px solid var(--tt-border);
+}
+
+.theme-thumb[data-tab='Underline'] .tt-tabs {
+	background: var(--tt-page);
+}
+
+.theme-thumb[data-tab='Underline'] .tt-tab {
+	background: none;
+}
+
+.theme-thumb[data-tab='Underline'] .tt-tab.on {
+	box-shadow: inset 0 -2px 0 var(--tt-text);
+}
+
+.theme-thumb[data-tab='Pill'] .tt-tabs {
+	border-bottom: none;
+	padding: 3px 5px;
+}
+
+.theme-thumb[data-tab='Pill'] .tt-tab {
+	border-radius: 999px; corner-shape: round;
+}
+
+.theme-thumb[data-tab='Pill'] .tt-tab.on {
+	box-shadow: 0 0 0 1px var(--tt-border);
+}
+
+.theme-thumb[data-tab='Section'] .tt-tabs {
+	padding-bottom: 2px;
+	border-bottom: none;
+	box-shadow: inset 0 -2px 0 #3d8a7a;
+}
+
+.theme-thumb[data-tab='Section'] .tt-tab.on {
+	background: #3d8a7a;
+	box-shadow: none;
+}
+
+.theme-thumb[data-tab='Section'] .tt-tab + .tt-tab {
+	background: color-mix(in srgb, #c0643c 30%, var(--tt-page));
+}
+
+.theme-thumb[data-tab='Breadcrumb'] .tt-tabs {
+	background: var(--tt-page);
+	border-bottom: none;
+}
+
+.theme-thumb[data-tab='Breadcrumb'] .tt-tab {
+	width: 34px;
+	height: 3px;
+	margin-top: 4px;
+	background: var(--tt-muted);
+	opacity: 0.5;
+}
+
+.theme-thumb[data-tab='Breadcrumb'] .tt-tab.on {
+	display: none;
+}
+
+.theme-thumb[data-page='Sheet'] .tt-main {
+	background: none;
+}
+
+.theme-thumb[data-page='Sheet'] .tt-page {
+	margin: 3px 6px 0;
+	border-radius: var(--tt-radius) var(--tt-radius) 0 0;
+	background: var(--tt-page);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.theme-thumb[data-tree='Notebook'] .tt-item {
+	height: 5px;
+	opacity: 0.85;
+}
+
+.theme-thumb[data-tree='Notebook'] .tt-item:nth-child(2) {
+	background: #3d8a7a;
+}
+
+.theme-thumb[data-tree='Notebook'] .tt-item:nth-child(3) {
+	background: #c0643c;
+}
+
+.theme-thumb[data-tree='Index'] .tt-item {
+	border-radius: 0;
+	opacity: 0.8;
+	box-shadow: 0 -2px 0 -1px var(--tt-text);
+}
+
+/* ------------------------------------------------------------------ blocks take the theme's corners */
+
+.oi-note .oi-plot-frame,
+.oi-note .oi-calendar-week,
+.oi-note .oi-calendar-month,
+.oi-note .oi-calendar-agenda,
+.oi-note .oi-table-lane,
+.oi-note .oi-table-card {
+	border-radius: var(--oi-radius-card, 10px);
+}
+
+.oi-note .oi-code,
+.oi-note .oi-table-scroll,
+.oi-note .oi-table-list,
+.oi-note .oi-callout-box,
+.oi-note .oi-image {
+	border-radius: var(--oi-radius-block, 8px);
+}
+
+/* ------------------------------------------------------------------ the start screen, in each theme's manner */
+
+.start h1 {
+	font-family: var(--oi-font-heading, inherit);
+}
+
+/* Index (Folio): a Swiss poster: a huge title on the left, the actions numbered on the right */
+@media (min-width: 820px) {
+	:root[data-oi-start='Index'] .start {
+		width: min(980px, 100%);
+		display: grid;
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		grid-template-areas:
+			'brand brand'
+			'title list'
+			'lead list'
+			'message list'
+			'. list'
+			'. note'
+			'. recent'
+			'foot foot';
+		grid-template-rows: auto auto auto auto 1fr auto auto auto;
+		column-gap: 56px;
+		align-items: start;
+	}
+
+	:root[data-oi-start='Index'] .start-brand {
+		grid-area: brand;
+	}
+
+	:root[data-oi-start='Index'] .start h1 {
+		grid-area: title;
+		padding-top: 18px;
+		border-top: 8px solid var(--oi-color-accent);
+		font-size: clamp(52px, 7vw, 88px);
+		line-height: 0.92;
+		letter-spacing: -0.045em;
+	}
+
+	:root[data-oi-start='Index'] .start-lead {
+		grid-area: lead;
+	}
+
+	:root[data-oi-start='Index'] .start-message {
+		grid-area: message;
+	}
+
+	:root[data-oi-start='Index'] .start > .start-list {
+		grid-area: list;
+		margin-top: 0;
+		border-top-width: 2px;
+	}
+
+	:root[data-oi-start='Index'] .start-note {
+		grid-area: note;
+	}
+
+	:root[data-oi-start='Index'] .start-recent {
+		grid-area: recent;
+	}
+
+	:root[data-oi-start='Index'] .start-foot {
+		grid-area: foot;
+	}
+}
+
+:root[data-oi-start='Index'] .start > .start-list {
+	counter-reset: oi-start;
+}
+
+:root[data-oi-start='Index'] .start > .start-list .start-link {
+	counter-increment: oi-start;
+	grid-template-columns: 2.2em minmax(0, 1fr) auto;
+}
+
+:root[data-oi-start='Index'] .start > .start-list .start-link svg {
+	display: none;
+}
+
+:root[data-oi-start='Index'] .start > .start-list .start-link::before {
+	content: counter(oi-start, decimal-leading-zero);
+	grid-area: icon;
+	align-self: start;
+	padding-top: 2px;
+	color: var(--oi-color-accent);
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+:root[data-oi-start='Index'] .start > .start-list .start-link.primary::before {
+	color: inherit;
+}
+
+/* Sheet (Desk): the start is a sheet of paper on the desk */
+:root[data-oi-start='Sheet'] .start-screen {
+	background: var(--oi-color-chrome, var(--oi-color-surface1));
+}
+
+:root[data-oi-start='Sheet'] .start {
+	padding: 40px 44px 30px;
+	border: 1px solid color-mix(in srgb, var(--oi-color-border) 60%, transparent);
+	border-radius: var(--oi-radius-window, 12px);
+	background: var(--oi-color-page, var(--oi-color-background));
+	box-shadow: var(--oi-shadow-page, 0 10px 40px rgba(0, 0, 0, 0.08));
+}
+
+:root[data-oi-start='Sheet'] .start > .start-list {
+	border-top-color: var(--oi-color-border);
+}
+
+:root[data-oi-start='Sheet'] .start-link.primary {
+	border-radius: var(--oi-radius-control, 6px);
+}
+
+/* Tile (Dock): centered, the actions as soft tiles */
+:root[data-oi-start='Tile'] .start {
+	width: min(640px, 100%);
+	text-align: center;
+}
+
+:root[data-oi-start='Tile'] .start-brand {
+	justify-content: center;
+}
+
+:root[data-oi-start='Tile'] .start > .start-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 10px;
+	border-top: none;
+	text-align: start;
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-areas: 'icon' 'title' 'explain';
+	row-gap: 4px;
+	align-content: start;
+	padding: 16px;
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-card, 10px);
+	background: var(--oi-color-background);
+	transition:
+		translate 0.22s var(--oi-ease-spring),
+		box-shadow 0.2s;
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link:hover:not(:disabled) {
+	translate: 0 -2px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link svg {
+	margin-bottom: 6px;
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link span {
+	white-space: normal;
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link kbd {
+	display: none;
+}
+
+:root[data-oi-start='Tile'] .start-recent,
+:root[data-oi-start='Tile'] .start-note {
+	text-align: start;
+}
+
+/* Notebook: the actions as colored notebook tabs */
+:root[data-oi-start='Notebook'] .start > .start-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	border-top: none;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link {
+	--section: #3d8a7a;
+	border: none;
+	border-radius: var(--oi-radius-control, 6px);
+	background: color-mix(in srgb, var(--section) 9%, var(--oi-color-background));
+	box-shadow: inset 5px 0 0 var(--section);
+	padding-inline-start: 18px;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link svg {
+	color: var(--section);
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link:nth-child(2) {
+	--section: #c0643c;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link:nth-child(3) {
+	--section: #7a8a35;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link:nth-child(4) {
+	--section: #b5546a;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link:nth-child(5) {
+	--section: #8a5a3c;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link.primary {
+	--section: var(--oi-color-accent);
+	background: var(--oi-color-accent);
+	box-shadow: none;
+}
+
+:root[data-oi-start='Notebook'] .start > .start-list .start-link.primary svg {
+	color: inherit;
+}
+
+/* the action to press first keeps its accent fill, and takes two tiles' room */
+:root[data-oi-start='Tile'] .start > .start-list .start-link.primary {
+	grid-column: span 2;
+	border-color: transparent;
+	background: var(--oi-color-accent);
+}
+
+:root[data-oi-start='Tile'] .start > .start-list .start-link.primary:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--oi-color-accent) 88%, var(--oi-color-text));
+}
+
+@media (max-width: 640px) {
+	:root[data-oi-start='Tile'] .start > .start-list .start-link.primary {
+		grid-column: auto;
+	}
+}
+
+@media (max-width: 640px) {
+	:root[data-oi-start='Sheet'] .start {
+		padding: 26px 20px 20px;
+	}
+}
+
+/* ------------------------------------------------------------------ Backdrop: a wallpaper behind the window
+
+   The theme's wallpaper (a picture, or Wallpaper.Gradient) lies behind everything, blurred as much as
+   Glass.Blur says: once, behind the whole window, so every gap between parts sees the same. Each glass
+   part over it has its own two: how opaque its tint is (Glass.Frame: the ribbon, tab row, status bar;
+   Glass.Sidebar; Glass.Page; Glass.Card; Glass.Block) and how much it frosts what is behind it
+   (Glass.FrameBlur, and so on). The frost is a layer under the part's content, there only when the part
+   blurs (data-oi-blur names those), since a backdrop filter is drawn again whenever what is behind it
+   changes. On a layer, not the part: a pop-up fixed in place inside a part stays where it belongs.
+   Glass.TextShadow lays a soft shadow of Color.TextShadow under text, so it reads over a busy picture. */
+
+:root[data-oi-wallpaper] {
+	background: var(--oi-color-chrome, var(--oi-color-background));
+	/* scrollbars over glass: a clear track, a quiet thumb (the browser's own track is a solid strip) */
+	scrollbar-color: color-mix(in srgb, var(--oi-color-text-muted) 45%, transparent) transparent;
+}
+
+:root[data-oi-wallpaper] body,
+:root[data-oi-wallpaper] .app,
+:root[data-oi-wallpaper] .workspace {
+	background: transparent;
+}
+
+:root[data-oi-wallpaper] body::before {
+	content: '';
+	position: fixed;
+	/* a blurred picture fades at its edges (about three times the blur in), so it reaches that far past the window */
+	inset: calc(var(--oi-glass-blur, 0px) * -4);
+	z-index: -1;
+	pointer-events: none;
+	/* the picture over the gradient; a gradient may end in a plain color, so it comes last, as it is */
+	background:
+		var(--oi-wallpaper-picture, none) center / cover no-repeat,
+		var(--oi-wallpaper-gradient, none);
+	filter: blur(var(--oi-glass-blur, 0px)) saturate(var(--oi-glass-saturate, 140%));
+}
+
+/* each part's own frost (--oi-glass-own-blur) and, for the rim, how opaque its tint is (--oi-glass-own) */
+:root[data-oi-wallpaper] :is(.ribbon, .tab-bar, .status-bar, .view-mode, .tab) {
+	--oi-glass-own: var(--oi-glass-frame, 100%);
+	--oi-glass-own-blur: var(--oi-glass-frame-blur, 0px);
+}
+
+:root[data-oi-wallpaper] .sidebar {
+	--oi-glass-own: var(--oi-glass-sidebar, 100%);
+	--oi-glass-own-blur: var(--oi-glass-sidebar-blur, 0px);
+}
+
+:root[data-oi-wallpaper] :is(.workspace, .page) {
+	--oi-glass-own-blur: var(--oi-glass-page-blur, 0px);
+}
+
+:root[data-oi-wallpaper] :is(.oi-masonry > .oi-frame, .oi-table-card, .start-link) {
+	--oi-glass-own-blur: var(--oi-glass-card-blur, 0px);
+}
+
+:root[data-oi-wallpaper] :is(.oi-frame[data-oi-type='Callout'], .oi-callout-box, .oi-code, .oi-plot-frame, .oi-table-lane) {
+	--oi-glass-own-blur: var(--oi-glass-block-blur, 0px);
+}
+
+/* the tints: each part in its own color (Color.Chrome, Color.Sidebar, Color.Page, Color.Card), as
+   opaque as its own Glass token */
+:root[data-oi-wallpaper] :is(.ribbon, .tab-bar, .status-bar) {
+	background: color-mix(in srgb, var(--oi-color-chrome, var(--oi-color-surface1)) var(--oi-glass-frame, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] .sidebar {
+	background: color-mix(in srgb, var(--oi-color-sidebar, var(--oi-color-chrome, var(--oi-color-surface1))) var(--oi-glass-sidebar, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] :is(.view-header, .view-content),
+:root[data-oi-wallpaper][data-oi-tab='Underline'] .tab-bar {
+	background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) var(--oi-glass-page, 100%), transparent);
+}
+
+/* the open pill tab and the view's buttons are glass on the wallpaper too, as clear as the frame */
+:root[data-oi-wallpaper][data-oi-tab='Pill'] .tab.active,
+:root[data-oi-wallpaper] .view-mode {
+	background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) var(--oi-glass-frame, 100%), transparent);
+}
+
+/* a note on the page lets the page show through (the page is the one that is see-through) */
+:root[data-oi-wallpaper] .view-content .oi-note {
+	background: transparent;
+}
+
+/* Sheet: the desk is the wallpaper itself, as the gaps around a floating sidebar are; the sheet floats on it */
+:root[data-oi-wallpaper][data-oi-page='Sheet'] :is(.view-header, .view-content, .tab-bar) {
+	background: transparent;
+}
+
+:root[data-oi-wallpaper][data-oi-page='Sheet'] .page {
+	background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) var(--oi-glass-page, 100%), transparent);
+}
+
+/* cards (Masonry and Board, a table's cards, the start screen's tiles) and blocks drawn as boxes
+   (callouts, code, plots, a Board's lanes) as see-through as Glass.Card and Glass.Block say */
+:root[data-oi-wallpaper] :is(.oi-masonry > .oi-frame, .oi-table-card) {
+	background: color-mix(in srgb, var(--oi-color-card, var(--oi-color-surface1)) var(--oi-glass-card, 100%), transparent);
+}
+
+:root[data-oi-wallpaper][data-oi-start='Tile'] .start > .start-list .start-link:not(.primary) {
+	background: color-mix(in srgb, var(--oi-color-background) var(--oi-glass-card, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] :is(.oi-frame[data-oi-type='Callout'], .oi-callout-box) {
+	background: color-mix(in srgb, color-mix(in srgb, var(--oi-callout) 9%, var(--oi-color-page, var(--oi-color-background))) var(--oi-glass-block, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] .oi-code {
+	background: color-mix(in srgb, var(--oi-code-background) var(--oi-glass-block, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] .oi-plot-frame {
+	background: color-mix(in srgb, var(--oi-plot-background, var(--oi-color-background)) var(--oi-glass-block, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] .oi-table-lane {
+	background: color-mix(in srgb, var(--oi-color-surface1) var(--oi-glass-block, 100%), transparent);
+}
+
+/* a plot's labels are outlined in its background, so lines don't run through them: as see-through as the plot */
+:root[data-oi-wallpaper] :is(.oi-plot-label text, .oi-plot-point-label) {
+	stroke: color-mix(in srgb, var(--oi-plot-background, var(--oi-color-background)) var(--oi-glass-block, 100%), transparent);
+}
+
+/* ---- the glass layers. The bars and the sidebar always have one, for their rim of light: over their
+   tint, under their content (the part a stacking context of its own). The page, cards, and blocks have
+   one only when they blur, and under their tint (frosting a plain tint would change nothing) */
+:where(:root[data-oi-wallpaper]) :where(.ribbon, .view-mode) {
+	position: relative;
+}
+
+:where(:root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline'])) :where(.tab-bar),
+:where(:root[data-oi-blur~='Page'][data-oi-page='Sheet']) :where(.page),
+:where(:root[data-oi-blur~='Card']) :where(.oi-masonry > .oi-frame, .oi-table-card, .start-link),
+:where(:root[data-oi-blur~='Block']) :where(.oi-frame[data-oi-type='Callout'], .oi-callout-box, .oi-code, .oi-plot-frame, .oi-table-lane) {
+	position: relative;
+}
+
+:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar),
+:root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar,
+:root[data-oi-glass='Liquid'] .view-mode,
+:root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active {
+	isolation: isolate;
+}
+
+:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar)::after,
+:root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar::after,
+:root[data-oi-glass='Liquid'] .view-mode::after,
+:root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active::after,
+:root[data-oi-blur~='Page'][data-oi-page='Sheet'] .view-content .page::after,
+:root[data-oi-blur~='Page']:not([data-oi-page='Sheet']) .workspace::before,
+:root[data-oi-blur~='Card'] :is(.oi-masonry > .oi-frame, .oi-table-card)::before,
+:root[data-oi-blur~='Card'][data-oi-start='Tile'] .start > .start-list .start-link:not(.primary)::before,
+:root[data-oi-blur~='Block'] :is(.oi-frame[data-oi-type='Callout'], .oi-callout-box, .oi-code, .oi-plot-frame, .oi-table-lane)::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	border-radius: inherit;
+}
+
+/* under a workspace (not a sheet) the page's frost starts below the tab row, which has its own (glass.ts measures it) */
+:root[data-oi-blur~='Page']:not([data-oi-page='Sheet']) .workspace::before {
+	top: var(--oi-glass-page-top, 0px);
+}
+
+/* frosted: what is behind blurred, its colors a little deeper */
+:root[data-oi-blur~='Frame'] :is(.ribbon, .status-bar)::after,
+:root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar::after,
+:root[data-oi-blur~='Sidebar'] .sidebar::after,
+:root[data-oi-blur~='Page'][data-oi-page='Sheet'] .view-content .page::after,
+:root[data-oi-blur~='Page']:not([data-oi-page='Sheet']) .workspace::before,
+:root[data-oi-blur~='Card'] :is(.oi-masonry > .oi-frame, .oi-table-card)::before,
+:root[data-oi-blur~='Card'][data-oi-start='Tile'] .start > .start-list .start-link:not(.primary)::before,
+:root[data-oi-blur~='Block'] :is(.oi-frame[data-oi-type='Callout'], .oi-callout-box, .oi-code, .oi-plot-frame, .oi-table-lane)::before {
+	-webkit-backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) saturate(150%);
+	backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) saturate(150%);
+}
+
+/* frosted glass catches light at its edge: a bright line along the top, a faint one all round */
+:root[data-oi-wallpaper]:not([data-oi-glass='Liquid']) :is(.ribbon, .sidebar, .status-bar)::after {
+	box-shadow:
+		inset 0 1px 0 color-mix(in srgb, #ffffff calc((100% - var(--oi-glass-own, 100%)) * 0.9), transparent),
+		inset 0 0 0 1px color-mix(in srgb, #ffffff calc((100% - var(--oi-glass-own, 100%)) * 0.3), transparent);
+}
+
+/* Liquid (Glass.Style; Chromium, see glass.ts): each part that floats on the wallpaper is a thick, clear
+   lens. It frosts what is behind it by its blur, bends it at its free edges (--oi-lens, an SVG filter of
+   its size; how far in: Glass.Depth), splitting the colors a little there, and catches light: a bright rim
+   where the light comes from (above, left) and a fainter one where it leaves, a sheen across, a soft glow
+   inside, all brighter as the glass is deeper. The parts clear of the window's edge cast a shadow, as
+   much as Glass.Lift says. The page has the same rim but doesn't bend: it is tall and scrolls */
+:root[data-oi-glass='Liquid'] {
+	/* how bright light is on glass: less on dark glass */
+	--oi-glass-shine: 1;
+	--oi-glass-rim-light: color-mix(in srgb, #ffffff calc((40% + var(--oi-glass-depth, 50%) * 0.6) * var(--oi-glass-shine)), transparent);
+	--oi-glass-rim-back: color-mix(in srgb, #ffffff calc((15% + var(--oi-glass-depth, 50%) * 0.6) * var(--oi-glass-shine)), transparent);
+	--oi-glass-rim-line: color-mix(in srgb, #ffffff calc((10% + var(--oi-glass-depth, 50%) * 0.4) * var(--oi-glass-shine)), transparent);
+	--oi-glass-rim-glow: color-mix(in srgb, #ffffff calc(var(--oi-glass-depth, 50%) * 0.3 * var(--oi-glass-shine)), transparent);
+	--oi-glass-rim:
+		inset 1.5px 1.5px 0 -0.5px var(--oi-glass-rim-light),
+		inset -1.5px -1.5px 0 -0.5px var(--oi-glass-rim-back),
+		inset 0 0 0 0.5px var(--oi-glass-rim-line),
+		inset 0 0 14px var(--oi-glass-rim-glow);
+}
+
+:root[data-oi-glass='Liquid'][data-oi-mode='Dark'] {
+	--oi-glass-shine: 0.4;
+}
+
+/* the parts along the window's edge don't float: no shadow */
+:root[data-oi-glass='Liquid'] :is(.view-mode, .status-bar, .tab),
+:root[data-oi-glass='Liquid'][data-oi-sidebar='Float'] .sidebar,
+:root[data-oi-glass='Liquid'][data-oi-ribbon='Dock'] .ribbon {
+	--oi-glass-own-lift: var(--oi-glass-lift, 40%);
+}
+
+:root[data-oi-glass='Liquid'] :is(.ribbon, .sidebar, .status-bar, .view-mode)::after,
+:root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active::after {
+	-webkit-backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) var(--oi-lens, blur(0px)) saturate(165%) brightness(1.03);
+	backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) var(--oi-lens, blur(0px)) saturate(165%) brightness(1.03);
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, #ffffff calc(var(--oi-glass-depth, 50%) * 0.4 * var(--oi-glass-shine)), transparent),
+		transparent 38%,
+		transparent 70%,
+		color-mix(in srgb, #ffffff calc(var(--oi-glass-depth, 50%) * 0.2 * var(--oi-glass-shine)), transparent)
+	);
+	box-shadow:
+		var(--oi-glass-rim),
+		0 10px 28px -8px color-mix(in srgb, #1e1408 calc(var(--oi-glass-own-lift, 0%) * 0.6), transparent),
+		0 1px 3px color-mix(in srgb, #1e1408 calc(var(--oi-glass-own-lift, 0%) * 0.2), transparent);
+}
+
+/* the sheet: the same rim over its tint, its own shadow (Shadow.Page) under it */
+:root[data-oi-wallpaper][data-oi-glass='Liquid'][data-oi-page='Sheet'] .view-content .page {
+	box-shadow:
+		var(--oi-glass-rim),
+		var(--oi-shadow-page, 0 0 0 transparent);
+}
+
+/* a soft shadow under text, cast a little downward, so it reads over the wallpaper (none at 0px) */
+:root[data-oi-wallpaper][data-oi-text-shadow] :is(.oi-note, .ribbon, .sidebar, .tab-bar, .view-header, .status-bar, .start) {
+	text-shadow: 0 calc(var(--oi-glass-text-shadow, 0px) / 4) var(--oi-glass-text-shadow, 0px) var(--oi-color-text-shadow, transparent);
+}
+
+/* the device asks for less see-through: everything solid, the wallpaper only in the gaps */
+@media (prefers-reduced-transparency: reduce) {
+	:root[data-oi-wallpaper] {
+		--oi-glass-frame: 100% !important;
+		--oi-glass-sidebar: 100% !important;
+		--oi-glass-page: 100% !important;
+		--oi-glass-card: 100% !important;
+		--oi-glass-block: 100% !important;
+	}
+}
+
+/* ---------------------------------------------------------------- choices a theme makes (core/render choiceTokenMap) */
+
+/* links: underlined, dotted, only under the pointer, or not at all */
+:root[data-oi-link-underline='Dotted'] .oi-text a { text-decoration-style: dotted; }
+:root[data-oi-link-underline='Hover'] .oi-text a,
+:root[data-oi-link-underline='None'] .oi-text a { text-decoration: none; }
+:root[data-oi-link-underline='Hover'] :is(.oi-text a, .oi-wikilink):hover { text-decoration: underline; }
+
+/* to-dos: a round box, or a tick alone */
+:root[data-oi-list-checkbox='Round'] .oi-text li.oi-task input,
+:root[data-oi-list-checkbox='Check'] .oi-text li.oi-task input {
+	appearance: none;
+	width: 0.95em;
+	height: 0.95em;
+	border: 1.5px solid color-mix(in srgb, currentColor 55%, transparent);
+	border-radius: 50%; corner-shape: round;
+	display: inline-block;
+	vertical-align: -0.12em;
+	background: center / 75% no-repeat;
+}
+:root[data-oi-list-checkbox='Check'] .oi-text li.oi-task input { border-radius: var(--oi-radius-inline, 3px); }
+:root[data-oi-list-checkbox='Round'] .oi-text li.oi-task input:checked,
+:root[data-oi-list-checkbox='Check'] .oi-text li.oi-task input:checked {
+	border-color: var(--oi-color-accent);
+	background-color: var(--oi-color-accent);
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
+}
+
+/* bullets and numbers */
+:root[data-oi-list-bullet='Dash'] .oi-text ul > li:not(.oi-task)::marker { content: '–  '; }
+:root[data-oi-list-bullet='Arrow'] .oi-text ul > li:not(.oi-task)::marker { content: '→  '; }
+:root[data-oi-list-bullet='Square'] .oi-text ul { list-style-type: square; }
+:root[data-oi-list-number='Alpha'] .oi-text ol { list-style-type: lower-alpha; }
+:root[data-oi-list-number='Roman'] .oi-text ol { list-style-type: lower-roman; }
+
+/* quotes: a bar (as Markdown draws them), a filled box, or a card */
+:root[data-oi-quote-style='Fill'] .oi-text blockquote { border-inline-start: 0; padding: 0.5em 0.85em; background: var(--oi-color-surface1); border-radius: var(--oi-radius-block, 8px); }
+:root[data-oi-quote-style='Card'] .oi-text blockquote { border: 1px solid var(--oi-color-border); padding: 0.55em 0.9em; border-radius: var(--oi-radius-card, 10px); box-shadow: 0 1px 3px rgb(0 0 0 / 0.06); }
+
+/* callouts: filled (as they are), a bar at the side, or a card */
+:root[data-oi-callout-style='Bar'] .oi-callout-box { background: transparent; border: 0; border-inline-start: 3px solid var(--oi-callout-color, var(--oi-color-accent)); border-radius: 0; }
+:root[data-oi-callout-style='Card'] .oi-callout-box { background: var(--oi-color-card, var(--oi-color-surface1)); border: 1px solid var(--oi-color-border); box-shadow: 0 2px 8px rgb(0 0 0 / 0.07); }
+
+/* #tags: filled (as they are), outlined, or as words */
+:root[data-oi-tag-style='Outline'] .oi-tag { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent); }
+:root[data-oi-tag-style='Text'] .oi-tag { background: transparent; padding: 0; border-radius: 0; font-size: 1em; }
+
+/* dividing lines */
+:root[data-oi-divider-style='Dotted'] .oi-text hr { border-top-style: dotted; border-top-width: 2px; }
+:root[data-oi-divider-style='Ornament'] .oi-text hr { border: 0; text-align: center; overflow: visible; height: 1.2em; }
+:root[data-oi-divider-style='Ornament'] .oi-text hr::after { content: '⁂'; color: var(--oi-color-text-muted); }
+:root[data-oi-divider-style='Space'] .oi-text hr { border: 0; height: 1em; }
+
+/* how much room: the file tree's rows and the tabs */
+:root[data-oi-space-density='Compact'] .tree-item { min-height: 24px; }
+:root[data-oi-space-density='Compact'] .tab { height: 28px; }
+:root[data-oi-space-density='Roomy'] .tree-item { min-height: 32px; }
+:root[data-oi-space-density='Roomy'] .tab { height: 36px; }
+
+/* scrollbars */
+:root[data-oi-scrollbar-style='Thin'] * { scrollbar-width: thin; }
+:root[data-oi-scrollbar-style='Hidden'] * { scrollbar-width: none; }
+
+/* motion: less, or none (the theme's; your device's reduce-motion setting is kept too) */
+:root[data-oi-motion='Less'] *, :root[data-oi-motion='Less'] *::before, :root[data-oi-motion='Less'] *::after { transition-duration: 60ms !important; animation-duration: 60ms !important; }
+:root[data-oi-motion='None'] *, :root[data-oi-motion='None'] *::before, :root[data-oi-motion='None'] *::after { transition: none !important; animation: none !important; }
+}

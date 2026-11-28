@@ -5,6 +5,7 @@
 	"description": "OI Calendar module: Month, Week, Day, and Agenda views of Event blocks, notes with dates, and table rows; repeats with skipped days; drag to make, move, resize, and copy",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

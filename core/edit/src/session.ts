@@ -6,11 +6,11 @@
 // that still reads as one block is written as you go; text that reads as something else (a
 // paragraph, several blocks, nothing) becomes that when the editor closes.
 
-import { type BlockNode, aliasOf, blockSource, createBlockNode, editorOffset, readSource, serializeNode, walkNode } from '@octaether/core-format';
+import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, editorOffset, readSource, serializeNode, walkNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
 import { type Registry, type RenderHost, kebab } from '@octaether/core-render';
 import type { EditorKind } from '@octaether/core-sdk';
-import { indentBlock, insertTemplate, mergeBackward, neighbourKey, outdentBlock, splitText } from './action';
+import { blockAcrossBackward, indentBlock, insertTemplate, mergeBackward, mergeForward, neighbourKey, outdentBlock, splitMarker, splitText } from './action';
 import { sourceOffsetAtPoint, sourceRangeOfSelection } from './caret';
 import { isApplePlatform } from './hotkey';
 
@@ -55,7 +55,11 @@ interface OpenEditor {
 	full: FullSource | undefined;
 	/** The block holding the edited one, outlined too so you can see where you are. */
 	parentFrame: HTMLElement | undefined;
+	/** A block colored where it is typed (Code): the box around the text, and the colored copy under it. */
+	color?: { box: HTMLElement; under: HTMLElement; drawn: HTMLElement; paint(text: string, drawn: HTMLElement, whole: boolean): string };
 }
+
+const escapeText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Elements marked data-oi-keep-editor (menus, the format bar) don't close the editor when focused. */
 const keepSelector = '[data-oi-keep-editor]';
@@ -74,6 +78,8 @@ function settle(node: BlockNode): BlockNode {
 export class EditSession {
 	private open: OpenEditor | undefined;
 	private selectedKey: string | undefined;
+	/** A line just turned into a block (`Table {…}:`): Backspace right after brings the line back. */
+	private converted: { key: string; line: string; source: string } | undefined;
 	private readonly disposeList: (() => void)[] = [];
 
 	constructor(
@@ -217,8 +223,11 @@ export class EditSession {
 		return false;
 	}
 
-	/** Opens the editor for a block with the caret (or a selection) at a body position. */
-	edit(key: string, range?: { start: number; end: number }): void {
+	/**
+	 * Opens the editor for a block with the caret (or a selection) at a body position. A block typed where it is
+	 * drawn (Code) opens on its body; `whole` opens its whole source, header line first.
+	 */
+	edit(key: string, range?: { start: number; end: number }, option: { whole?: boolean } = {}): void {
 		const model = this.model();
 		const node = model?.get(key);
 		if (!model || !node || this.option.readOnly?.()) return;
@@ -229,6 +238,8 @@ export class EditSession {
 			textarea.focus({ preventScroll: true });
 			return;
 		}
+		// editing anything ends "just turned into a block": Backspace no longer brings that line back
+		this.converted = undefined;
 		const definition = this.registry.blockType(node.type);
 		// containers are selected, unless they have text of their own to edit (a callout's title)
 		if (definition?.layout && !definition.edit) {
@@ -246,10 +257,13 @@ export class EditSession {
 			content.querySelector<HTMLElement>('[data-oi-focus], input, select, button')?.focus({ preventScroll: true });
 			return;
 		}
-		// a paragraph is edited as its Markdown; any other block as its own source, `Math:` included
+		// a paragraph is edited as its Markdown; a block typed where it is drawn (Code) as its body; any other
+		// block as its own source, `Math:` included
+		const paint = kind === 'SourcePreview' ? definition?.edit?.colorSource : undefined;
+		const inPlace = paint !== undefined && option.whole !== true;
 		let full: FullSource | undefined;
 		let text = node.body;
-		if (!node.implicit) {
+		if (!node.implicit && !inPlace) {
 			const source = blockSource(node, model.option);
 			text = source.text;
 			full = { lineStartList: source.lineStartList, written: source.text, pending: false };
@@ -282,8 +296,29 @@ export class EditSession {
 				if (this.open?.textarea === textarea && active !== textarea && !active?.closest(keepSelector)) this.close();
 			}, 0);
 		});
-		frame.insertBefore(textarea, content);
-		const hiddenContent = kind === 'InlineText' ? content : undefined;
+		// a block colored where it is typed (Code): the text over a colored copy of itself, the drawn block hidden,
+		// so it is one copy that keeps its colors, as in a code editor
+		let color: OpenEditor['color'];
+		if (paint) {
+			const box = document.createElement('div');
+			box.className = 'oi-source-colored';
+			box.dataset.oiType = node.type;
+			const look = content.firstElementChild?.getAttribute('style');
+			if (look) box.setAttribute('style', look);
+			const under = document.createElement('pre');
+			under.className = 'oi-source-color';
+			under.setAttribute('aria-hidden', 'true');
+			box.append(under, textarea);
+			frame.insertBefore(box, content);
+			color = { box, under, drawn: content, paint };
+			// its header on demand: a click on a part that names it (the language in the corner)
+			box.addEventListener('pointerdown', (event) => {
+				if (!(event.target as Element | null)?.closest('[data-oi-edit-header]') || !this.open?.color || this.open.full) return;
+				event.preventDefault();
+				this.editHeader(key);
+			});
+		} else frame.insertBefore(textarea, content);
+		const hiddenContent = kind === 'InlineText' || color ? content : undefined;
 		if (hiddenContent) hiddenContent.hidden = true;
 		// the block around this one (a callout, a column, a list item) is outlined too; one just as big
 		// as this block (a column holding only it) would draw a second line right beside the first, so
@@ -297,7 +332,7 @@ export class EditSession {
 			parentFrame = parentFrame.parentElement?.closest<HTMLElement>('.oi-frame') ?? undefined;
 		}
 		if (parentFrame && this.host.root.contains(parentFrame)) parentFrame.setAttribute('data-oi-editing-parent', '');
-		const open: OpenEditor = { key, kind, textarea, hiddenContent, slash: false, full, parentFrame };
+		const open: OpenEditor = { key, kind, textarea, hiddenContent, slash: false, full, parentFrame, ...(color ? { color } : {}) };
 		this.open = open;
 		this.resize(textarea);
 		textarea.focus({ preventScroll: true });
@@ -357,13 +392,28 @@ export class EditSession {
 		this.open = undefined;
 		if (open.slash) this.option.onSlash?.(open.key, undefined, open.textarea);
 		const text = open.textarea.value;
-		open.textarea.remove();
+		(open.color?.box ?? open.textarea).remove();
 		if (open.hiddenContent) open.hiddenContent.hidden = false;
 		open.parentFrame?.removeAttribute('data-oi-editing-parent');
 		const frame = this.host.frameOf(open.key);
 		frame?.removeAttribute('data-oi-editing');
 		const model = this.model();
 		if (model && open.full?.pending) this.commitSource(model, open.key, text);
+		// a paragraph that is just a block's header line (`Table {Source: tag:Book}:`) becomes that block
+		// when you leave it, as Enter makes it, and as the Source view reads it (only a line ending in its
+		// colon: prose such as "Image: see below" stays text)
+		const paragraph = model?.get(open.key);
+		if (model && !open.full && paragraph?.type === 'Text' && paragraph.implicit && !text.includes('\n') && /:\s*$/.test(text)) {
+			const opener = this.openerSource(model, text, true);
+			if (opener !== undefined) {
+				try {
+					model.setSource(open.key, opener);
+					this.converted = { key: open.key, line: text, source: model.sourceOf(open.key) };
+				} catch {
+					// it holds blocks that one can't: it stays a paragraph
+				}
+			}
+		}
 		const node = model?.get(open.key);
 		if (model && node?.type === 'Text' && node.implicit && !open.full) {
 			if (node.body.trim() === '' && node.childList.length === 0) {
@@ -447,16 +497,47 @@ export class EditSession {
 	}
 
 	/** `Math:`, `Code: Python`, ```Python, or $$ typed alone in a paragraph: the source of the block it opens. */
-	private openerSource(model: NoteModel, line: string): string | undefined {
+	private openerSource(model: NoteModel, line: string, headerOnly = false): string | undefined {
 		const read = readSource(line, model.option);
 		const node = read.itemList.length === 1 ? read.itemList[0]! : undefined;
-		if (node && !node.implicit && node.childList.length === 0) return serializeNode(settle(node), model.option).join('\n');
+		if (node && !node.implicit && node.childList.length === 0 && !(headerOnly && node.alias !== undefined)) return serializeNode(settle(node), model.option).join('\n');
+		if (headerOnly) return undefined;
 		const alias = aliasOf(line.trim(), model.option);
 		if (alias && alias.after.trim() === '') return serializeNode(createBlockNode(alias.alias.type, { alias: alias.marker }), model.option).join('\n');
 		return undefined;
 	}
 
+	/** A block typed where it is drawn, opened on its whole source with the caret at the end of its header line. */
+	private editHeader(key: string): void {
+		this.close();
+		this.edit(key, undefined, { whole: true });
+		const open = this.open;
+		if (open?.key !== key) return;
+		const end = open.textarea.value.indexOf('\n');
+		const at = end < 0 ? open.textarea.value.length : end;
+		open.textarea.setSelectionRange(at, at);
+	}
+
 	private resize(textarea: HTMLTextAreaElement): void {
+		// every change to the text comes through here: the colored copy under it follows
+		const open = this.open?.textarea === textarea ? this.open : undefined;
+		const color = open?.color;
+		if (color) {
+			let html: string;
+			try {
+				html = color.paint(textarea.value, color.drawn, open.full !== undefined);
+			} catch {
+				html = escapeText(textarea.value);
+			}
+			// a last empty line still takes its height (lines drawn as their own boxes have it already)
+			color.under.innerHTML = html.endsWith('</div>') ? html : `${html}\n`;
+			// the drawn block's look as it is now (its line numbers' width, a language just named)
+			const look = color.drawn.firstElementChild?.getAttribute('style');
+			if (look) color.box.setAttribute('style', look);
+			color.box.toggleAttribute('data-oi-whole', open.full !== undefined);
+			// it is as wide as its longest line (the box scrolls): never scrolled inside
+			textarea.scrollLeft = 0;
+		}
 		textarea.style.height = 'auto';
 		textarea.style.height = `${textarea.scrollHeight}px`;
 	}
@@ -508,8 +589,11 @@ export class EditSession {
 				const key = open.key;
 				try {
 					model.setSource(key, opener);
+					this.converted = { key, line: value, source: model.sourceOf(key) };
 					this.close();
-					this.edit(key);
+					// a block with controls of its own (a table) is selected, not entered: your next keys stay yours
+					if (this.takesFocus(key)) this.select(key);
+					else this.edit(key);
 					return;
 				} catch {
 					// the paragraph holds blocks that one can't: Enter splits it as usual
@@ -541,8 +625,35 @@ export class EditSession {
 			this.writeBack();
 			return;
 		}
+		if (event.key === 'Enter' && !event.shiftKey && !event.altKey && open.color && !open.full) {
+			// code typed in place: a new line keeps the indentation of the one before it
+			event.preventDefault();
+			const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+			textarea.setRangeText(`\n${/^[ \t]*/.exec(value.slice(lineStart, selectionStart))![0]}`, selectionStart, selectionEnd, 'end');
+			this.resize(textarea);
+			this.writeBack();
+			return;
+		}
+		if (event.key === 'ArrowUp' && collapsed && open.color && !open.full && !value.slice(0, selectionStart).includes('\n') && !event.shiftKey) {
+			// the line above the code is its header (`Code: Python`): it opens there
+			event.preventDefault();
+			this.editHeader(open.key);
+			return;
+		}
 		if (event.key === 'Backspace' && collapsed && selectionStart === 0) {
 			if (plainText) {
+				// a block above that isn't text (a table) is selected first, never skipped
+				const across = splitMarker(value).marker === '' ? blockAcrossBackward(model, open.key) : undefined;
+				if (across) {
+					event.preventDefault();
+					const key = open.key;
+					this.close();
+					const node = model.get(key);
+					if (node && node.body.trim() === '' && node.childList.length === 0) model.delete(key);
+					this.select(across);
+					this.host.frameOf(across)?.scrollIntoView({ block: 'nearest' });
+					return;
+				}
 				const target = mergeBackward(model, open.key);
 				if (target) {
 					event.preventDefault();
@@ -570,6 +681,19 @@ export class EditSession {
 			}
 			return;
 		}
+		if (event.key === 'Delete' && collapsed && selectionEnd === value.length && plainText) {
+			// the next paragraph joins this one; a block that isn't text is selected
+			const result = mergeForward(model, open.key);
+			if (result) {
+				event.preventDefault();
+				if ('select' in result) {
+					this.close();
+					this.select(result.select);
+					this.host.frameOf(result.select)?.scrollIntoView({ block: 'nearest' });
+				} else this.edit(result.key, { start: result.caret, end: result.caret });
+			}
+			return;
+		}
 		if (event.key === 'Tab') {
 			event.preventDefault();
 			if (text) {
@@ -591,7 +715,7 @@ export class EditSession {
 			const previous = neighbourKey(model, open.key, -1, (node) => !this.registry.blockType(node.type)?.layout);
 			if (previous) {
 				event.preventDefault();
-				this.edit(previous);
+				this.arriveAt(previous);
 			}
 			return;
 		}
@@ -599,7 +723,8 @@ export class EditSession {
 			const next = neighbourKey(model, open.key, 1, (node) => !this.registry.blockType(node.type)?.layout);
 			if (next) {
 				event.preventDefault();
-				this.edit(next, { start: 0, end: 0 });
+				if (this.takesFocus(next)) this.arriveAt(next);
+				else this.edit(next, { start: 0, end: 0 });
 			}
 		}
 	}
@@ -637,6 +762,45 @@ export class EditSession {
 	}
 
 	/** A blank line typed inside a paragraph starts a new block. */
+	/** A block whose editing is its own controls (a Table, a Calendar, a Property block), not a text editor. */
+	private takesFocus(key: string): boolean {
+		const node = this.model()?.get(key);
+		return node !== undefined && this.registry.blockType(node.type)?.edit?.kind === 'Structured';
+	}
+
+	/** Arrows reach a block: its source opens, or one with controls of its own is selected (Enter goes in). */
+	private arriveAt(key: string): void {
+		if (!this.takesFocus(key)) {
+			this.edit(key);
+			return;
+		}
+		this.close();
+		this.select(key);
+		this.host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+	}
+
+	/**
+	 * Backspace right after a line became a block (and nothing else changed it): the line comes back as
+	 * you typed it, the caret at its end, so deleting goes on as it would in the Source view.
+	 */
+	revertConversion(): boolean {
+		const converted = this.converted;
+		const model = this.model();
+		this.converted = undefined;
+		if (!converted || !model?.get(converted.key) || this.open || this.selectedKey !== converted.key) return false;
+		if (model.sourceOf(converted.key) !== converted.source) return false;
+		if (model.get(converted.key)!.childList.length > 0) return false;
+		let lineKey = converted.key;
+		model.transact(() => {
+			const place = model.placeOf(converted.key);
+			lineKey = model.insert(place.parentKey, converted.key, createTextNode(converted.line));
+			model.delete(converted.key);
+		});
+		this.select(undefined);
+		this.edit(lineKey, { start: converted.line.length, end: converted.line.length });
+		return true;
+	}
+
 	private splitParagraph(model: NoteModel, key: string): void {
 		const partList = model.bodyOf(key).split(/\n[ \t]*\n+/).filter((part) => part.trim() !== '');
 		if (partList.length < 2) return;

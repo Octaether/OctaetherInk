@@ -144,6 +144,10 @@ describe('language', () => {
 		document.querySelector<HTMLButtonElement>('.setting-nav [data-section="Appearance"]')!.click();
 		await settle(2);
 		expect(document.querySelector('.setting-body h2')!.textContent).toBe('外观');
+		// the language is chosen in the theme editor's Type part (the editor comes a moment after the page)
+		for (let wait = 0; wait < 50 && !document.querySelector('.theme-editor-nav [data-part="Type"]'); wait++) await settle(2);
+		document.querySelector<HTMLButtonElement>('.theme-editor-nav [data-part="Type"]')!.click();
+		await settle(2);
 		// each language is listed under its own name, whatever language is shown
 		expect([...document.querySelectorAll('.setting-body [data-language] option')].map((option) => option.textContent)).toEqual(['跟随系统 (English)', 'English', '简体中文']);
 		// Match system names the device's language (English here), not the one shown
@@ -193,10 +197,12 @@ describe('language', () => {
 		const nameSet = new Set<string>([
 			...app.registry.definitionList().flatMap((definition) => [definition.name, definition.title, `${definition.publisher}.${definition.name}`]),
 			...app.themeRegistry.list().map((theme) => theme.name),
+			// a font is called by its own name (a theme's: IBM Plex Mono)
+			...app.themeRegistry.list().flatMap((theme) => Object.entries(theme.token).filter(([token]) => token.startsWith('Font.')).flatMap(([, stack]) => stack.split(',').map((family) => family.trim().replace(/^['"]|['"]$/g, '')))),
 			...app.registry.settingList().flatMap((item) => [item.setting.id, ...(item.setting.choiceList ?? [])]),
 			...app.commandRegistry.list().map((command) => command.id),
 			// the welcome guide's note names: file names, linked to by name
-			...['Welcome', 'Workspace', 'Tracker', 'Chemistry', 'Calendar', 'Expense', 'Octahedron'],
+			...['Welcome', 'Basic', 'Block', 'Example', 'Write', 'Organize', 'Theme', 'Board', 'Tracker', 'Budget', 'Lecture', 'Lab', 'Planner', 'Chemistry', 'Calendar', 'Expense', 'Octahedron'],
 			// a setting's values are written into .oi/Setting.oi as they are
 			'SingleClick', 'DoubleClick', 'HotkeyOnly', 'VaultRoot', 'CurrentFolder', 'Permanent',
 		]);
@@ -309,4 +315,4 @@ describe('words in the code', () => {
 });
 
 /** Drawn as they are in every language: versions, addresses, key names, the product's and its makers' names, sample values. */
-const allowed = /^(?:(?:(?:Ctrl|Alt|Shift|Mod)\+)+\S+|Del|Shift\+Tab|Aa|[A-Z][A-Za-z]+\.[A-Z][A-Za-z.]+|Octaether\.[A-Za-z]+ · .*|\(OI\) .*|v?\d[\d.]*|Octaether(?: Ink)?|OI|GitHub(?: Sponsors| repository)?|Ko-fi|octaether\.com|MIT|Ctrl|Alt|Shift|Esc|Enter|Tab|Mod|F\d+|[A-Z]|.*(?:\.oi|\.md|\.png|\.zip)|https?:.*|\d+px|Tab|Anthropic.*|Google Gemini|OpenAI|#[0-9a-f]{3,6}|\d+px|Anthropic.*|OpenAI|Google Gemini|OpenRouter.*|Ollama.*|DeepSeek|deepseek-.*|claude-.*|English|简体中文|Light|Dark|Paper|HighContrast|System)$/;
+const allowed = /^(?:(?:(?:Ctrl|Alt|Shift|Mod)\+)+\S+|Del|Shift\+Tab|Aa|[A-Z][A-Za-z]+\.[A-Z][A-Za-z.]+|Octaether\.[A-Za-z]+ · .*|\(OI\) .*|v?\d[\d.]*|Octaether(?: Ink)?|OI|GitHub(?: Sponsors| repository)?|Ko-fi|octaether\.com|MIT|Ctrl|Alt|Shift|Esc|Enter|Tab|Mod|F\d+|[A-Z]|.*(?:\.oi|\.md|\.png|\.zip)|https?:.*|\d+px|\d*\.?\d+(?:em|px)|Tab|Anthropic.*|Google Gemini|OpenAI|#[0-9a-f]{3,6}|\d+px|Anthropic.*|OpenAI|Google Gemini|OpenRouter.*|Ollama.*|DeepSeek|deepseek-.*|claude-.*|English|简体中文|Light|Dark|Paper|HighContrast|System)$/;

@@ -1,0 +1,84 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Math
+
+**Math** 模块把 TeX 变成由浏览器自己排版的公式（MathML），所以公式会跟随主题和文字大小，在任何缩放下都清晰。点击公式的任何部分，就能编辑那个位置。化学有自己的笔记：[[Chemistry]]。
+
+Math: \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+
+## 动手试试
+
+1. 点击上面公式中的 `\sqrt{\pi}`：源码会打开，光标就在那里。把 `2` 改成 `4`，按 `Esc`。
+2. 在空行输入 `$$`，然后按 `Enter`：一个公式块。输入 `\frac{a}{b}`，按 `Esc`。
+3. 在句子中输入 `{Math: x^2}`（或者选中文字后按 `Ctrl+Shift+M`）。
+4. 在公式块的冒号前加上 `{Numbered: True}`：它的右侧会出现编号。
+
+## 写在句子中
+
+把 {Math: E = mc^2} 写成 `{Math: E = mc^2}`，和其他任何块放进一行文字的方式一样。
+
+## 上方、下方，还是旁边
+
+`^` 和 `_` 放在 TeX 放的位置：行内放在旁边，单独一行的求和号放在上下。写两个就能把它放在任何符号的正上方或正下方，行内也一样：{Math: \sum__{k=1}^^n k} 写作 `\sum__{k=1}^^n k`，{Math: x^^*} 写作 `x^^*`。混用时，写两个的那个叠在上下，另一个放在旁边：`\lim__{x\to 0}^2`。整个块用 `Math {Limit: Above}:` 让所有大型运算符（包括积分）的上下标都叠在上下，`Limit: Side` 则全部放在旁边。
+
+Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+
+## 编号和宏
+
+Math {Numbered: True}:
+	\newcommand{\R}{\mathbb{R}}
+	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+
+Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+
+在一个块中定义的 `\newcommand`，在同一篇笔记中它后面的块里都能使用。
+
+## 矩阵、分段和对齐
+
+Math:
+	\begin{pmatrix} a & b \\ c & d \end{pmatrix}^{-1} = \frac{1}{ad - bc}\begin{pmatrix} d & -b \\ -c & a \end{pmatrix}
+
+Math:
+	\begin{aligned}
+	(a+b)^2 &= a^2 + 2ab + b^2 \\
+	(a-b)^2 &= a^2 - 2ab + b^2
+	\end{aligned}
+
+Math: |x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
+
+## 颜色
+
+Math: \textcolor{Accent}{F} = m\,\textcolor{Danger}{a}
+
+主题颜色（`Accent`、`Danger`、`Success`）会随主题变化；十六进制颜色（`#3d8a7a`）保持不变。
+
+## 美元符号
+
+和 Obsidian 一样，`$$` 是 `Math:` 的*别名*：把它放在公式两侧，可以写在同一行，也可以各占一行。
+
+$$
+\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
+$$
+
+单个 `$` 永远是美元符号，所以价格不会变成公式。
+
+## 速查
+
+| 写法 | 用途 |
+|:--|:--|
+| `x^2`、`x_i`、`x_{ij}` | 上标和下标 |
+| `\frac{a}{b}`、`\sqrt{x}`、`\sqrt[3]{x}` | 分数和根号 |
+| `\sum`、`\int`、`\prod`、`\lim_{x\to 0}` | 大型运算符 |
+| `x^^a`、`x__b` | 正上方、正下方 |
+| `\alpha \beta \pi \Delta \infty` | 希腊字母和符号 |
+| `\mathbf{v}`、`\mathbb{R}`、`\vec{F}`、`\hat{x}` | 字体和重音 |
+| `\leq \geq \neq \approx \to \Rightarrow` | 关系和箭头 |
+
+设置：*设置 → 模块 → Math*（公式字体、哪些公式编号、`$$` 别名）。
+
+**下一篇：** [[Chemistry]] · 返回 [[Board]] · [[Welcome]]

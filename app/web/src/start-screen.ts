@@ -26,7 +26,6 @@ export interface StartScreenOption {
 }
 
 /** The app's mark, with the squarer corners of this page. */
-const startLogo = logoMark.replace('rx="112"', 'rx="56"');
 
 const kindLabel: Readonly<Record<RecentEntry['kind'], string>> = { Folder: 'Vault', File: 'File', Browser: 'In this browser' };
 
@@ -68,7 +67,7 @@ export class StartScreen {
 		};
 		this.element.innerHTML =
 			'<div class="start">' +
-			`<div class="start-brand"><div class="start-logo" aria-hidden="true">${startLogo}</div><div class="start-name">Octaether Ink</div></div>` +
+			`<div class="start-brand"><div class="start-logo" aria-hidden="true">${logoMark}</div><div class="start-name">Octaether Ink</div></div>` +
 			'<h1>Notes you own.</h1><p class="start-lead">Plain text files, any kind of block, on every device.</p>' +
 			(message ? `<p class="start-message">${escapeHtml(message)}</p>` : '') +
 			`<nav class="start-list" aria-label="Start">${actionList.map(row).join('')}</nav>` +

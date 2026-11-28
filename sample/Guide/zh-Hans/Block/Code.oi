@@ -1,0 +1,71 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Code
+
+**Code** 模块以彩色显示代码。一个块以 `Code:` 和语言开头，代码写在下方缩进的行中。角落里的标签会显示语言的正式名称。
+
+## 动手试试
+
+1. 在空行输入三个反引号和 `Python`，然后按 `Enter`：一个代码块。输入 `print(2 + 2)`，按 `Esc`。
+2. 点进一个代码块：就在代码所在的位置输入，保持它自己的颜色和字体，像代码编辑器一样；什么都不会移动。`Tab` 缩进，`Enter` 保留这一行的缩进。在第一行按 `↑`（或点击角落里的语言）会显示它上面的那一行 `Code: Python`，用来更改语言或添加设置。
+3. 把指针移到代码块上：**#** 打开或关闭行号（它会写下 `LineNumber: True`；`LineNumber: 10` 从 10 开始编号），旁边的复制按钮会复制代码。`{Wrap: True}` 让长行自动换行。
+
+Code: Python
+	def rate(k, a, b):
+	    """Rate of a second-order reaction."""
+	    return k * a * b
+
+某个块的设置写在冒号前的花括号里，与所有块一样（`Math {Numbered: True}:`、`Callout {Kind: Tip}:`）：
+
+Code {LineNumber: True}: JavaScript
+	const square = (x) => x * x;
+	console.log([1, 2, 3].map(square));
+
+语言也是一项普通的设置，所以也可以写在花括号里。下面这个块与 `Code: Python` 完全相同，角落的标签无论哪种写法都会显示语言：
+
+Code {Language: Python}:
+	for k in [0.1, 0.2, 0.4]:
+	    print(rate(k, 1.0, 2.0))
+
+## Markdown 围栏
+
+Markdown 围栏同样有效：它是 `Code:` 的*别名*，所以从 Obsidian 或 GitHub 粘贴来的代码无需修改。语言紧跟在三个反引号之后，后面还可以跟花括号里的设置。
+
+```SQL
+SELECT name, grade FROM student WHERE grade > 90 ORDER BY grade DESC;
+```
+
+围栏（三个反引号，或 `~~~`）可以在“设置 → 模块 → Code”中关闭或修改。
+
+## 句中的代码
+
+反引号表示`行内代码`。带上语言时，`{Code {Language: Python}: len("ink")}` 也会着色：{Code {Language: Python}: len("ink")}。
+
+所有块的行号、自动换行、制表符宽度和复制按钮都在“设置 → 模块 → Code”中；块自己的 `LineNumber` 优先。
+
+代码的颜色来自主题：设置 → *外观* → 编辑器的*块*部分 → *Code* 可以修改。
+
+## 你自己的代码语言
+
+应用不认识的语言写的代码：设置 → 模块 → Code → *你自己的代码语言* → *新建代码语言*，写一个小文件，列出它的关键字、类型、内置名称、注释和字符串，保存在库的 `.oi/CodeLanguage/` 里（没打开库时保存在这个浏览器里）。之后 `Code: Kotlin`（或三个反引号后面的别名）就会着色。
+
+Code: OI
+	Kind: CodeLanguage
+	Name: Kotlin
+	Format: Oi 1
+	Alias: [kt, kts]
+	Keyword: [fun, val, var, when, object, class, if, else, return]
+	Type: [Int, String, Boolean]
+	LineComment: ["//"]
+	BlockComment: ["/*", "*/"]
+
+## 每种语言一种样子
+
+主题可以给某些语言单独的颜色和字体：在编辑器的*块*部分 → *Code* 里，规则一条条往下列，最上面是*所有语言*。**添加规则**时按代码块的写法写下它涵盖的名称（`Python, python, py`：区分大小写，所以你用到的每种写法都列上）；再设它的颜色，以及拉丁和中文字体（各自独立；*自动*沿用所有语言的）。*所有语言*设的就是代码字体本身，拉丁和中文各一种。Desk 和 Glass 就是这样：Python 和 JavaScript 各有自己的底色。
+
+**下一篇：** [[TikZ]] · 返回 [[Chemistry]] · [[Welcome]]

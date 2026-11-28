@@ -77,12 +77,73 @@ export function tr(partList: TemplateStringsArray, ...valueList: readonly (strin
 
 export type ThemeMode = 'Light' | 'Dark';
 
+/**
+ * A theme: how the app and every note look. A theme with `color` for both modes follows the
+ * Mode setting (System, Light, Dark); a theme with one set of colors is always its `mode`.
+ */
 export interface ThemeDefinition {
-	/** PascalCase, e.g. `Light`, `Dark`, `Midnight`. */
+	/** PascalCase, e.g. `Classic`, `Folio`, `Midnight`. */
 	name: string;
+	/** Its only mode, or the one it starts in when it has both. */
 	mode: ThemeMode;
-	/** Token path → CSS value, e.g. `Color.Text` → `#1f2328`. */
+	/** Token path → CSS value, e.g. `Color.Text` → `#1f2328`, `Font.Heading`, `Radius.Large`. Shared by both modes. */
 	token: Readonly<Record<string, string>>;
+	/** Colors for each mode it has (`Color.Text`, `Color.Chrome`, …), over `token`. */
+	color?: Partial<Record<ThemeMode, Readonly<Record<string, string>>>>;
+	/** How the app is laid out: `Ribbon`, `Sidebar`, `Tab`, `Tree`, `Page` (see the app's Appearance page). */
+	layout?: Readonly<Record<string, string>>;
+	/** The theme it builds on: what it leaves out comes from there (else from Classic). */
+	base?: string;
+	/** One line for the theme picker. */
+	explain?: string;
+	/** Where it comes from: built in, this device's library, or the vault's `.oi/Theme/`. */
+	origin?: 'BuiltIn' | 'Device' | 'Vault';
+	/**
+	 * Font files the theme brings (imported in the editor): a family name (PascalCase) → the file, in
+	 * base64. Its fonts name them (`Font.Body: 'InterVar', system-ui`), and so can any block (`Font: InterVar`).
+	 */
+	font?: Readonly<Record<string, string>>;
+	/**
+	 * A picture behind the window, per mode, in base64 (WebP, JPEG, or PNG): a mode without one shows the
+	 * other's. Only the app's theme draws it, under a frame and page made see-through by the `Glass.*`
+	 * tokens; `Wallpaper.Gradient` is one drawn in CSS instead.
+	 */
+	wallpaper?: Readonly<Partial<Record<ThemeMode, string>>>;
+	/**
+	 * The status bar's items it shows, left to right, by id (`App.Cursor`, `Text.WordCount`, `App.Save`);
+	 * an empty list shows none. Not given: its base theme's, else as Setting has them.
+	 */
+	status?: readonly string[];
+	/**
+	 * CSS of its own (the theme file's `CSS:` section), over the app's: made safe before it is used
+	 * (nothing loads from outside), in the layer after the app's. A base's CSS comes first.
+	 */
+	css?: string;
+	/** The ribbon's buttons, top to bottom, by command (`RibbonButton: [Note.Create, Search.Vault]`); a base's when absent. */
+	ribbon?: readonly string[];
+	/** The view header's buttons shown, by name (`HeaderButton: [Back, Forward, View, More]`). */
+	header?: readonly string[];
+	/** The theme editor's parts this theme shows (`Editor: [Color, Type, ThisTheme]`); every part when absent. */
+	editor?: readonly string[];
+	/** Controls of its own, shown in the editor's This theme part, read by its CSS (see ThemeOption). */
+	option?: Readonly<Record<string, ThemeOption>>;
+}
+
+/**
+ * A control a theme gives itself (`Option: {BannerHeight: {Title: Banner height, Kind: Length, Default: 160px}}`).
+ * Its value is on the page for the theme's CSS: `--oi-option-banner-height: 160px`, and for a Toggle or a
+ * Choice also `data-oi-option-banner-height` on the root (present when on; the choice as its value).
+ */
+export interface ThemeOption {
+	title: string | Readonly<Record<string, string>>;
+	kind: 'Toggle' | 'Choice' | 'Length' | 'Color' | 'Number' | 'Picture';
+	default?: string;
+	/** What you set it to (kept in the theme: a built-in one becomes your copy, as any change does). */
+	value?: string;
+	choice?: readonly string[];
+	min?: number;
+	max?: number;
+	explain?: string;
 }
 
 export interface ThemeContext {
@@ -91,8 +152,207 @@ export interface ThemeContext {
 	token: Readonly<Record<string, string>>;
 }
 
-/** A module token with a default for each mode (every module must support Light and Dark). */
-export type ModuleToken = Readonly<Record<string, { Light: string; Dark: string }>>;
+/** Every layout setting a theme can give, and its values (the first is Classic's). */
+export const themeLayoutChoice: Readonly<Record<string, readonly string[]>> = {
+	Ribbon: ['Left', 'Right', 'Top', 'Bottom', 'Dock', 'Hidden'],
+	Sidebar: ['Left', 'Right', 'Float', 'Overlay'],
+	Tab: ['Line', 'Underline', 'Pill', 'Section', 'Breadcrumb'],
+	Tree: ['Plain', 'Index', 'Notebook'],
+	Page: ['Flat', 'Sheet'],
+	Start: ['Plain', 'Index', 'Sheet', 'Tile', 'Notebook'],
+};
+
+/**
+ * The kinds of corner a theme rounds, smallest first: each a token (`Radius.Card`) and a CSS variable
+ * (`--oi-radius-card`). A block's `Radius` can name one too (`Text {Radius: Card}`).
+ */
+export const themeRadiusList = ['Inline', 'Control', 'Highlight', 'Block', 'Card', 'Menu', 'Window', 'Tag'] as const;
+
+/** A module's token as the theme editor offers it: its name, what it is called, and what it is in light and dark when a theme says nothing. */
+export interface ThemeBlockToken {
+	token: string;
+	/** What it colors, in English (shown through `t`): `Grid`, `Header`. */
+	title?: string;
+	Light: string;
+	Dark: string;
+}
+
+/** A kind of block with tokens of its own, as the theme editor's Block part shows it. */
+export interface ThemeBlockGroup {
+	/** The block type: `Plot`. */
+	module: string;
+	/** A small picture of the block in its tokens (`BlockTypeDefinition.tokenSample`). */
+	sample?: string;
+	tokenList: readonly ThemeBlockToken[];
+}
+
+export interface ThemeEditOption {
+	/** Every kind of block with tokens of its own (Plot, Table…), for the editor's Block part. */
+	blockGroupList?: readonly ThemeBlockGroup[];
+	/** The part it opens on (`Block`), and in the Block part the block type (`Plot`). */
+	part?: string;
+	block?: string;
+	/** A small picture of the app in a theme, as the theme cards show it. */
+	thumb?(name: string): string;
+	/** The status bar's items (the app's, every module's and plugin's), each on or off as Setting has it: the Layout part turns them on and off for the theme. */
+	statusItemList?: readonly { id: string; title: string; on: boolean }[];
+	/** The ribbon's buttons (the app's and the plugins'), by command: the Layout part orders them for the theme. */
+	ribbonItemList?: readonly { id: string; title: string; on: boolean }[];
+	/** The view header's buttons, by name (Back, Forward, Tabs, View, More). */
+	headerItemList?: readonly { id: string; title: string; on: boolean }[];
+	/** Rows the app adds at the top of a part, for every theme (the language, under `Type`): each fills the element it is given. */
+	slot?: Readonly<Partial<Record<string, (host: HTMLElement) => void>>>;
+}
+
+/** The name of the extension the app registers for its settings: `context.extension<SettingAccess>(settingExtension)`. */
+export const settingExtension = 'Setting';
+
+/** One setting as `SettingAccess.list` gives it: what it is, what it takes, what it is now. */
+export interface SettingEntry {
+	id: string;
+	title: string;
+	type: SettingDefinition['type'];
+	choiceList?: readonly string[];
+	explain: string;
+	value: PropertyValue | undefined;
+}
+
+/** Every setting, read and changed as Setting does it (the AI's set_setting, a plugin's own page). */
+export interface SettingAccess {
+	/** Every setting a value can be given (the app's, and every module's and plugin's that is on). */
+	list(): readonly SettingEntry[];
+	get(id: string): PropertyValue | undefined;
+	/** Sets one (undefined: back to its default); what is wrong when the value doesn't fit, else undefined. */
+	set(id: string, value: PropertyValue | undefined): string | undefined;
+}
+
+/** The name of the extension the app registers for its look beyond themes: `context.extension<LookAccess>(lookExtension)`. */
+export const lookExtension = 'Look';
+
+/** The app's CSS of your own and what a theme's CSS may name, and a picture of the window (the AI's). */
+export interface LookAccess {
+	/** What the CSS filter would take out of this CSS (nothing loads from outside), in sentences. */
+	checkCss(text: string): Promise<string[]>;
+	/** Reads the vault's snippets again (one was written). */
+	reloadSnippet(): Promise<void>;
+	/** The names a theme's CSS may use (Hook 1), as text. */
+	hookText(): string;
+	/** Problems in a code language file (`Kind: CodeLanguage`, how code blocks in it are colored), in sentences. */
+	checkCodeLanguage(text: string): Promise<string[]>;
+	/** A picture of the whole window as it is: private fields blanked. */
+	windowPicture(): Promise<Blob | undefined>;
+	/** What a theme file may name that comes from the app as it is: each kind of block's tokens, the status bar's items, the ribbon's and the header's buttons. */
+	themeReferenceText(): string;
+	/** Problems in a hotkey file (`.oi/Hotkey.oi`: keys and macros), in sentences. */
+	checkHotkey(text: string): string[];
+	/** Reads the vault's `.oi/Hotkey.oi` again (one was written). */
+	reloadHotkey(): Promise<void>;
+	/** The app's version (`1.2.0`). */
+	appVersion(): string;
+}
+
+/** The name of the extension the app registers for what plugins keep on the device: `context.extension<StorageAccess>(storageExtension)`. */
+export const storageExtension = 'Storage';
+
+/**
+ * Small things a plugin keeps on this device, never in a vault (a vault travels, and may sit in git):
+ * your palettes, your themes, the AI's connection. The app decides where: the browser's storage on the
+ * web, the app's own files in the desktop and phone apps. A secret (an AI key) goes apart, to the
+ * system's keychain where there is one; a web page has none, so there it is kept as the rest is.
+ * Reading is at once: an app whose keychain answers later reads it before plugins start.
+ */
+export interface StorageAccess {
+	read(key: string): string | undefined;
+	/** Keeps a value (undefined: removes it). False when it couldn't be kept (a private window, no room). */
+	write(key: string, value: string | undefined): boolean;
+	readSecret(name: string): string | undefined;
+	writeSecret(name: string, value: string | undefined): boolean;
+}
+
+/** In a browser: its localStorage (a secret as `OctaetherInk.Secret.<name>`); with none (tests), kept in memory. */
+export function browserStorage(): StorageAccess {
+	const memory = new Map<string, string>();
+	const local = (): Storage | undefined => {
+		try {
+			return typeof localStorage === 'undefined' ? undefined : localStorage;
+		} catch {
+			// a browser that refuses storage altogether
+			return undefined;
+		}
+	};
+	const read = (key: string): string | undefined => {
+		try {
+			const store = local();
+			return store ? (store.getItem(key) ?? undefined) : memory.get(key);
+		} catch {
+			return undefined;
+		}
+	};
+	const write = (key: string, value: string | undefined): boolean => {
+		try {
+			const store = local();
+			if (!store) {
+				if (value === undefined) memory.delete(key);
+				else memory.set(key, value);
+			} else if (value === undefined) store.removeItem(key);
+			else store.setItem(key, value);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	return { read, write, readSecret: (name) => read(`OctaetherInk.Secret.${name}`), writeSecret: (name, value) => write(`OctaetherInk.Secret.${name}`, value) };
+}
+
+/** The app's Storage, or the browser's when the app gives none (a plugin's own tests). */
+export function storageOf(context: Pick<HostContext, 'extension'> | undefined): StorageAccess {
+	return context?.extension<StorageAccess>(storageExtension) ?? (fallbackStorage ??= browserStorage());
+}
+let fallbackStorage: StorageAccess | undefined;
+
+/** A value kept as JSON, read back (the fallback when it is missing or not JSON). */
+export function readStoredJson<T>(storage: StorageAccess, key: string, fallback: T): T {
+	const text = storage.read(key);
+	if (text === undefined) return fallback;
+	try {
+		return JSON.parse(text) as T;
+	} catch {
+		return fallback;
+	}
+}
+
+/** The name of the extension the Theme plugin registers: `context.extension<ThemeLibrary>(themeLibraryExtension)`. */
+export const themeLibraryExtension = 'ThemeLibrary';
+
+/** Themes you make, import, and keep: on this device (every vault) or in a vault's `.oi/Theme/`. */
+export interface ThemeLibrary {
+	/**
+	 * Reads the vault's `.oi/Theme/` again (after a vault opened or closed). `source`: the vault being
+	 * opened, before it is the open one (null: no vault); without it, the open vault.
+	 */
+	reload(source?: { list(): readonly VaultFileEntry[]; read(path: string): Promise<string | undefined> } | null): Promise<void>;
+	/** A theme as the text of a theme file (`Kind: Theme`). */
+	format(theme: ThemeDefinition): string;
+	/** Reads a theme file: the theme, or what is wrong with it. */
+	parse(text: string): { theme: ThemeDefinition | undefined; problemList: string[] };
+	/** Keeps a theme (and shows it in every list): on this device, or in the vault's `.oi/Theme/`. */
+	save(theme: ThemeDefinition, where: 'Device' | 'Vault'): Promise<void>;
+	/** Takes a theme of yours away (from the device and the vault). */
+	remove(name: string): Promise<void>;
+	/** True for a theme you made or imported (one that can be changed). */
+	isOwn(name: string): boolean;
+	/** Where a theme of yours is kept: on this device, or in the vault (undefined for one not yours). */
+	whereOf(name: string): 'Device' | 'Vault' | undefined;
+	/** Your themes, in your order. */
+	ownList(): string[];
+	/** Puts your themes in this order (in every list of themes). */
+	order(nameList: readonly string[]): void;
+	/** Opens the theme editor in `container` for a theme of yours; `onChange` after each change. */
+	edit(container: HTMLElement, name: string, onChange: () => void, option?: ThemeEditOption): Promise<void>;
+}
+
+/** A module token with a default for each mode (every module must support Light and Dark), and what it colors (`title`, for the theme editor). */
+export type ModuleToken = Readonly<Record<string, { Light: string; Dark: string; title?: string }>>;
 
 // ---------------------------------------------------------------- render
 
@@ -121,6 +381,11 @@ export interface InlineContext {
 	renderInline(type: string, content: string, property: PropertyMap, offset: number): string | undefined;
 	/** A setting's value (or its default), e.g. a module's own `Code.LineNumber`. Changing a setting re-renders. */
 	setting(id: string): PropertyValue | undefined;
+	/**
+	 * A line of text as a paragraph draws it: **bold**, links, [[links to notes]], #tags, and inline blocks
+	 * (`{Math: x^2}`, `{Chem: H_2O}`). The Text module draws it (always on); escaped text without it.
+	 */
+	renderInlineText?(text: string, offset?: number): string;
 }
 
 export interface RenderContext extends InlineContext {
@@ -214,6 +479,15 @@ export type EditorKind = 'InlineText' | 'SourcePreview' | 'Structured' | 'Surfac
 
 export interface Editor {
 	kind: EditorKind;
+	/**
+	 * SourcePreview: typed where it is drawn, as a code editor does: the body alone, in the block's own font
+	 * and place (so nothing moves and the caret lands where you click), colored, with no second copy under it.
+	 * Gets the editor's text, the drawn block (hidden, kept up to date as you type), and whether the text is the
+	 * whole source (`Code: Python` and the body one tab deeper: ArrowUp from the first line, or a click on a
+	 * part marked `data-oi-edit-header`); gives the text back as HTML, each character once and in its place
+	 * (lines may be `<div>`s, a number on each). The drawn block's first element's style (its variables) goes along.
+	 */
+	colorSource?(text: string, drawn: HTMLElement, whole: boolean): string;
 }
 
 // ---------------------------------------------------------------- definition
@@ -244,6 +518,12 @@ export interface AliasDefinition {
 	repeat?: boolean;
 }
 
+/** A name a theme's CSS may use, and what it marks (see README, Theme CSS). */
+export interface HookEntry {
+	selector: string;
+	explain: string;
+}
+
 export interface BlockTypeDefinition {
 	/** PascalCase block type, e.g. `Math`. */
 	name: string;
@@ -269,8 +549,23 @@ export interface BlockTypeDefinition {
 	/** How the type renders inline inside text: `{Math: x^2}`, `{Chem: H_2O}`. */
 	inline?: InlineRenderer;
 	token?: ModuleToken;
+	/**
+	 * A small picture of this kind of block for the theme editor: SVG or HTML whose parts carry
+	 * `data-token="Plot.Grid"` and are painted with that token's variable (`var(--oi-plot-grid)`), so
+	 * each color can be pointed at and changed where it shows. Text that is no token's: `class="plain"`.
+	 */
+	tokenSample?(): string;
 	/** CSS for this block type; use `var(--oi-…)` tokens so it follows every theme. Installed while enabled. */
 	style?: string;
+	/**
+	 * Its parts a theme's CSS may name, kept from version to version (Hook 1): `.oi-code-keyword`,
+	 * `.oi-table-grid th`. Anything else inside the block can change without notice.
+	 */
+	hookList?: readonly HookEntry[];
+	/** The kind of text its lines are (Code): a script its `Font` property leaves out takes the theme's font for it. */
+	fontRole?: 'Body' | 'Code';
+	/** Draws a line of inline markup (the Text module's): what `renderInlineText` uses for every block. */
+	inlineMarkup?(text: string, option: { resolveColor(value: string): string | undefined; renderInline(type: string, content: string, property: PropertyMap, offset: number): string | undefined }, offset: number): string;
 	/** Extra classes on the block's frame (e.g. to space list items tightly). */
 	frameClassList?(block: ResolvedBlock): string[];
 	templateList?: readonly BlockTemplate[];
@@ -315,7 +610,9 @@ export interface SettingDefinition {
 	 * Color: a `#rrggbb` value you pick or type ('' = the default). Action: no value, a button that runs
 	 * `command`. Custom: no value of the app's; `mount` draws its own control across the row (the AI's connection).
 	 */
-	type: 'Choice' | 'Toggle' | 'Text' | 'Number' | 'Color' | 'Action' | 'Custom';
+	type: 'Choice' | 'Toggle' | 'Text' | 'Number' | 'Range' | 'Color' | 'Action' | 'Custom';
+	/** Range: a slider from `min` to `max`; its value is written with `unit` (`16px`). */
+	range?: { min: number; max: number; step?: number; unit?: string };
 	/** Custom: draws the control into `element`; returns what to do when the page goes. */
 	mount?(element: HTMLElement): (() => void) | void;
 	choiceList?: readonly string[];
@@ -336,6 +633,17 @@ export interface StatusContext {
 }
 
 /** An item in the status bar (bottom right); each one can be switched off in the settings. */
+/** A button a module or plugin adds: where it goes, what it runs, how it looks. */
+export interface ButtonDefinition {
+	/** The command it runs (one of its own, registered with registerCommand). */
+	command: string;
+	/** The ribbon (a theme orders it), or the note's ⋯ menu. */
+	place: 'Ribbon' | 'NoteMenu';
+	title: string;
+	/** An SVG of 18 px drawn with currentColor, or one character. */
+	icon: string;
+}
+
 export interface StatusItemDefinition {
 	/** `Module.Item`, e.g. `Text.WordCount`. */
 	id: string;
@@ -382,8 +690,21 @@ export interface HostContext {
 	extension<T>(name: string): T | undefined;
 	setting(id: string): PropertyValue | undefined;
 	theme(): ThemeContext;
-	/** Chooses the app's theme, as picking it in Setting → Appearance does (saved; `System` follows the device). */
-	applyTheme(name: string): void;
+	/**
+	 * Chooses the app's theme, as picking it in Setting → Appearance does (saved; `System` follows the
+	 * device). `history: false`: not a step of Setting's undo (the theme editor keeps its own).
+	 */
+	applyTheme(name: string, option?: { history?: boolean }): void;
+	/**
+	 * The app's Undo history, the one Ctrl+Z on the page takes back (in order with note edits and setting
+	 * changes): a step made elsewhere, such as a theme edited (`record`; another of the same key within a
+	 * moment joins it), a step taken back or made again, and whether there is one.
+	 */
+	history?: {
+		record(key: string, undo: () => void, redo: () => void): void;
+		step(kind: 'Undo' | 'Redo'): boolean;
+		can(kind: 'Undo' | 'Redo'): boolean;
+	};
 	/** Every theme registered by the app, plugins, and modules. */
 	themeList(): readonly ThemeDefinition[];
 }
@@ -400,6 +721,8 @@ interface DefinitionBase {
 	use?: readonly string[];
 	/** The module's or plugin's own settings, shown on its page in Setting. */
 	settingList?: readonly SettingDefinition[];
+	/** The Setting page its controls are on, when it is not its own (the Theme plugin's editor: `Appearance`): its own page links there. */
+	settingHome?: 'Editor' | 'File' | 'Appearance' | 'Hotkey';
 	/**
 	 * Its words in other languages, by language id (`zh-Hans`): each loads only when that language is
 	 * chosen and gives `'English text': 'translation'` for the texts it passes to `t()`, so a module
@@ -407,6 +730,11 @@ interface DefinitionBase {
 	 */
 	language?: Readonly<Record<string, () => Promise<Readonly<Record<string, string>>>>>;
 	statusItemList?: readonly StatusItemDefinition[];
+	/**
+	 * Buttons it adds where the app has room for them, each running one of its commands. The app draws
+	 * them as its own, so every theme styles them, and a theme can order or leave out the ribbon's.
+	 */
+	buttonList?: readonly ButtonDefinition[];
 }
 
 export interface ModuleDefinition extends DefinitionBase {
@@ -452,7 +780,17 @@ export interface ColorPicker {
 	 * Opens the picker at a point on screen (client px). `onPick` gets a theme color's name (`Accent`),
 	 * a hex code (`#c0392b`), or undefined for no color; closing it without a choice calls nothing.
 	 */
-	open(option: { x: number; y: number; current?: string; title?: string; /** False: no "No color" (a color must be chosen, as for a gradient's). */ none?: boolean; onPick(color: string | undefined): void }): void;
+	open(option: {
+		x: number;
+		y: number;
+		current?: string;
+		title?: string;
+		/** False: no "No color" (a color must be chosen, as for a gradient's). */
+		none?: boolean;
+		/** A button that leaves one color for a gradient (a bar line's colors by value): the picker closes and this opens. */
+		gradient?: { title?: string; open(): void };
+		onPick(color: string | undefined): void;
+	}): void;
 	close(): void;
 }
 
@@ -499,6 +837,37 @@ export function readGradient(list: readonly string[]): GradientStop[] {
 	return partList.map((part) => ({ color: part.color, at: part.at! })).sort((left, right) => left.at - right.at);
 }
 
+/**
+ * A CSS gradient (`linear-gradient(to right, #3d8a7a 0%, var(--oi-color-accent) 100%)`, as a theme keeps
+ * one) → its colors as written for `readGradient` (`["#3d8a7a 0%", "var(--oi-color-accent) 100%"]`), or
+ * undefined when it isn't a linear gradient of two or more colors.
+ */
+export function gradientListOfCss(css: string): string[] | undefined {
+	const match = /^\s*(?:repeating-)?linear-gradient\(([\s\S]*)\)\s*$/i.exec(css);
+	if (!match) return undefined;
+	const body = match[1]!;
+	const partList: string[] = [];
+	let depth = 0;
+	let from = 0;
+	for (let at = 0; at < body.length; at++) {
+		const char = body[at];
+		if (char === '(') depth++;
+		else if (char === ')') depth--;
+		else if (char === ',' && depth === 0) {
+			partList.push(body.slice(from, at).trim());
+			from = at + 1;
+		}
+	}
+	partList.push(body.slice(from).trim());
+	// its direction first (`to right`, `90deg`) is not a color
+	if (partList.length && /^(?:to\s|-?[\d.]+(?:deg|turn|rad|grad)$)/i.test(partList[0]!)) partList.shift();
+	const list = partList.filter(Boolean).map((part) => {
+		const place = /^(.*?)\s+(-?\d+(?:\.\d+)?)%$/.exec(part);
+		return place ? `${place[1]!.trim()} ${Number(place[2])}%` : part;
+	});
+	return list.length >= 2 ? list : undefined;
+}
+
 /** Stops → as written: a color alone where it sits evenly, `Teal 40%` where it doesn't. */
 export function writeGradient(stopList: readonly GradientStop[]): string[] {
 	const sorted = [...stopList].sort((left, right) => left.at - right.at);
@@ -529,7 +898,10 @@ export interface GradientPicker {
 		/** The two ends' names under the bar (default Low, High). */
 		lowTitle?: string;
 		highTitle?: string;
+		/** The None button's words; left out when `color` is given (then that button switches instead). */
 		noneTitle?: string;
+		/** A button that leaves the gradient for one color: the picker closes and this opens (the color picker, in its place). */
+		color?: { title?: string; open(): void };
 		/** Each change as it is made, to show it at once; Esc gives back `current` (undefined: none). */
 		onChange?(stopList: string[] | undefined): void;
 		onPick(stopList: string[] | undefined): void;
@@ -603,26 +975,182 @@ export function loadAssetImage(root: ParentNode, context: { extension<T>(name: s
 // ---------------------------------------------------------------- loading a renderer when it is first needed
 
 /** Adds a module's CSS to the page once (for CSS that loads with the module's code, not with the app). */
+// ---------------------------------------------------------------- dragging
+
+/** A copy of what is being dragged (a tag, a chip, a row), following the pointer. */
+export interface DragGhost {
+	move(x: number, y: number): void;
+	/** Glides to where it lands (`target`: the drop line), else back to where it came from, and goes. */
+	end(target?: Element | null): void;
+}
+
+const dragGhostStyle = `
+.oi-drag-ghost { position: fixed; left: 0; top: 0; z-index: 90; margin: 0 !important; pointer-events: none; will-change: transform; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1); transition: box-shadow 0.16s ease, scale 0.16s ease, opacity 0.16s ease; }
+.oi-drag-ghost.lifted { scale: 1.06; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2); }
+.oi-drag-ghost.settling { scale: 1; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), scale 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease; }
+`;
+
+/** An element's own background, else the nearest one behind it (a row has none of its own). */
+function backgroundBehind(element: HTMLElement): string {
+	for (let at: HTMLElement | null = element; at; at = at.parentElement) {
+		const color = getComputedStyle(at).backgroundColor;
+		if (color && color !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(color)) return color;
+	}
+	return 'Canvas';
+}
+
+/** How far a corner's handles reach (of its radius) to match CSS `corner-shape: superellipse(1.5)`. */
+const smoothHandle = (8 * 2 ** -(2 ** -1.5) - 4) / 3;
+
+/**
+ * An SVG path for a rectangle with the app's continuous corners (CSS `corner-shape` doesn't reach SVG).
+ * `radius` is one for every corner or [top left, top right, bottom right, bottom left]; each is kept
+ * within half the shorter side.
+ */
+export function smoothRectPath(x: number, y: number, width: number, height: number, radius: number | readonly [number, number, number, number]): string {
+	const most = Math.max(0, Math.min(width, height) / 2);
+	const [a, b, c, d] = (typeof radius === 'number' ? [radius, radius, radius, radius] : radius).map((value) => Math.max(0, Math.min(most, value))) as [number, number, number, number];
+	const n = (value: number): string => String(Math.round(value * 100) / 100);
+	const k = 1 - smoothHandle;
+	const right = x + width;
+	const bottom = y + height;
+	return (
+		`M${n(x + a)} ${n(y)}H${n(right - b)}` +
+		(b ? `C${n(right - b * k)} ${n(y)} ${n(right)} ${n(y + b * k)} ${n(right)} ${n(y + b)}` : '') +
+		`V${n(bottom - c)}` +
+		(c ? `C${n(right)} ${n(bottom - c * k)} ${n(right - c * k)} ${n(bottom)} ${n(right - c)} ${n(bottom)}` : '') +
+		`H${n(x + d)}` +
+		(d ? `C${n(x + d * k)} ${n(bottom)} ${n(x)} ${n(bottom - d * k)} ${n(x)} ${n(bottom - d)}` : '') +
+		`V${n(y + a)}` +
+		(a ? `C${n(x)} ${n(y + a * k)} ${n(x + a * k)} ${n(y)} ${n(x + a)} ${n(y)}` : '') +
+		'Z'
+	);
+}
+
+/** A theme's radius (`--oi-radius-control` and the like) on `element`, in pixels; `fallback` when unset. */
+export function radiusOf(element: Element, name: string, fallback: number): number {
+	const value = Number.parseFloat(getComputedStyle(element).getPropertyValue(name));
+	return Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Lifts a copy of `element` under the pointer (at `x`, `y`): it follows `move`, and `end` sets it down. The
+ * copy is drawn as the element was (its colors, font, and size, a note's own theme too) though it sits on
+ * the page's top layer; the element itself stays where it was, for the caller to dim.
+ */
+export function startDragGhost(element: HTMLElement, x: number, y: number): DragGhost {
+	installStyle('oi-drag-ghost', dragGhostStyle);
+	const rect = element.getBoundingClientRect();
+	const style = getComputedStyle(element);
+	const ghost = element.cloneNode(true) as HTMLElement;
+	for (const name of ['id', 'tabindex', 'data-dragging', 'draggable']) ghost.removeAttribute(name);
+	ghost.setAttribute('aria-hidden', 'true');
+	ghost.classList.add('oi-drag-ghost');
+	Object.assign(ghost.style, {
+		width: `${rect.width}px`,
+		height: `${rect.height}px`,
+		boxSizing: 'border-box',
+		padding: style.padding,
+		border: style.border,
+		borderRadius: style.borderRadius,
+		background: backgroundBehind(element),
+		color: style.color,
+		font: style.font,
+		opacity: '1',
+	});
+	// its corners' shape too (a round one stays round)
+	const cornerShape = style.getPropertyValue('corner-shape');
+	if (cornerShape) ghost.style.setProperty('corner-shape', cornerShape);
+	const offsetX = x - rect.left;
+	const offsetY = y - rect.top;
+	const place = (left: number, top: number): void => void (ghost.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`);
+	place(rect.left, rect.top);
+	document.body.append(ghost);
+	// lifted a moment later, so it grows from where it was
+	setTimeout(() => ghost.classList.add('lifted'), 0);
+	return {
+		move(pointerX, pointerY) {
+			place(pointerX - offsetX, pointerY - offsetY);
+		},
+		end(target) {
+			if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return ghost.remove();
+			const to = (target ?? element).getBoundingClientRect();
+			ghost.classList.remove('lifted');
+			ghost.classList.add('settling');
+			// onto the drop line (thin: its middle), or back where it came from; gone (drawn again): it fades
+			if (to.width || to.height) place(to.left, to.top + (to.height - rect.height) / 2);
+			else ghost.style.opacity = '0';
+			setTimeout(() => ghost.remove(), 170);
+		},
+	};
+}
+
 export function installStyle(id: string, css: string): void {
 	if (typeof document === 'undefined' || document.head.querySelector(`style[data-oi-style="${id}"]`)) return;
 	const element = document.createElement('style');
 	element.dataset.oiStyle = id;
-	element.textContent = css;
+	// in the layer of blocks' and plugins' styles (the app's order: base, app, module, layout, theme, snippet)
+	element.textContent = `@layer oi.module {
+${css}
+}`;
 	document.head.append(element);
 }
 
 // ---------------------------------------------------------------- loading a renderer when it is first needed
 
+/** Told when a module's code that loads on first use has arrived: the registry draws every block again. */
+export const codeLoaded: EventTarget = new EventTarget();
+
+/**
+ * A module's code that loads the first time it is wanted (`lazyCode(() => import('./view'))`): `now()`
+ * is it when it has arrived (else undefined, and it starts loading); `load()` waits for it. Once it is
+ * there, `codeLoaded` tells the app, which draws every block again, so what drew a placeholder before
+ * (an inline drawing) draws itself. `soon()` fetches it when the page is idle, so it is usually there
+ * by the time it is wanted.
+ */
+export function lazyCode<T>(load: () => Promise<T>): { now(): T | undefined; load(): Promise<T>; soon(): void } {
+	let value: T | undefined;
+	let loading: Promise<T> | undefined;
+	const start = (): Promise<T> =>
+		(loading ??= load().then(
+			(loaded) => {
+				value = loaded;
+				codeLoaded.dispatchEvent(new Event('loaded'));
+				return loaded;
+			},
+			(error: unknown) => {
+				loading = undefined;
+				throw error;
+			},
+		));
+	return {
+		now() {
+			if (value === undefined) void start().catch(() => undefined);
+			return value;
+		},
+		load: start,
+		soon() {
+			if (value !== undefined || loading) return;
+			const idle = (globalThis as { requestIdleCallback?: (run: () => void, option?: { timeout: number }) => void }).requestIdleCallback;
+			if (idle) idle(() => void start().catch(() => undefined), { timeout: 4000 });
+			else setTimeout(() => void start().catch(() => undefined), 1500);
+		},
+	};
+}
+
 /**
  * A renderer whose code loads the first time a block of its type is drawn (`import('./view')`), so a
  * module costs nothing until it is used. Until then the block shows a quiet placeholder; updates
- * that come meanwhile are kept, and the last one is drawn.
+ * that come meanwhile are kept, and the last one is drawn. `now` gives the renderer when its code
+ * has arrived already (a module's `lazyCode`), so a block drawn after that draws at once.
  */
-export function lazyRenderer(load: () => Promise<Renderer>, placeholderText = ''): Renderer {
+export function lazyRenderer(load: () => Promise<Renderer>, placeholderText = '', now?: () => Renderer | undefined): Renderer {
 	let loaded: Renderer | undefined;
 	let loading: Promise<Renderer> | undefined;
 	return {
 		mount(frame, block, context) {
+			// `now`: the code is here already (loaded for another reason): drawn at once, no placeholder
+			loaded ??= now?.();
 			if (loaded) return loaded.mount(frame, block, context);
 			loading ??= load().then((renderer) => (loaded = renderer));
 			const holder = document.createElement('div');
@@ -687,8 +1215,18 @@ export interface NoteIndex {
 	pathOf(note: NoteModel): string | undefined;
 	/** Called after any note changes, is added, or goes. */
 	subscribe(listener: () => void): () => void;
-	/** Sets (or, with undefined, removes) properties of a note, in its Property block; one undo step if it is open. */
+	/**
+	 * Sets (or, with undefined, removes) properties of a note, in its Property block. Like every write
+	 * here, it is a step of the app's Ctrl+Z: the writes an action starts together (a loop over cells)
+	 * are one step, and `change` makes a longer action one step too.
+	 */
 	setProperty(path: string, change: ReadonlyMap<string, PropertyValue | undefined>): Promise<void>;
+	/**
+	 * Runs an action whose writes (properties, files, new notes, changes to a note a block shows) are
+	 * taken back by one Ctrl+Z. `notice`: a message with Undo, for changes made where you can't see them
+	 * (`Cleared 12 values in 6 notes`).
+	 */
+	change<T>(run: () => Promise<T> | T, notice?: string): Promise<T>;
 	/** Writes a new note with a Property block and a body (OI text); a taken name gets a number. Resolves to its path. */
 	createNote(option: { folder: string; name: string; property: PropertyMap; body?: string }): Promise<string | undefined>;
 	/** Moves a note to the trash (with Undo); true when it went. */
@@ -713,6 +1251,72 @@ export interface NoteIndex {
 	/** Writes a new file in a folder under a free name (`Table 1.csv`); resolves to its path. */
 	createFile(folder: string, name: string, data: string | Blob): Promise<string | undefined>;
 }
+
+// ---------------------------------------------------------------- where a block's notes come from (Source)
+
+/** A block's `Source` as its parts: `tag:Exam`, `Class/`, `/` (any number, one or a list). */
+export function sourcePartList(value: PropertyValue | undefined): string[] {
+	const list = Array.isArray(value) ? value : value === undefined || value === null || value === '' ? [] : [value];
+	return list.map((item) => String(item).trim()).filter(Boolean);
+}
+
+/** The parts written back: one as itself, several as a list, none as nothing. */
+export function sourceValue(partList: readonly string[]): PropertyValue | undefined {
+	if (partList.length === 0) return undefined;
+	return partList.length === 1 ? partList[0]! : [...partList];
+}
+
+/** The folders and tags of the vault, as `Source` parts to pick from (each with how many notes it holds). */
+export function sourceChoiceList(noteList: readonly NoteSummary[], taken: readonly string[] = []): { part: string; title: string; count: number }[] {
+	const folderCount = new Map<string, number>();
+	const tagCount = new Map<string, number>();
+	for (const note of noteList) {
+		for (let folder = note.folder; folder; folder = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '') folderCount.set(folder, (folderCount.get(folder) ?? 0) + 1);
+		for (const tag of note.tagList) tagCount.set(tag, (tagCount.get(tag) ?? 0) + 1);
+	}
+	const takenSet = new Set(taken.map((part) => part.toLowerCase().replace(/\/+$/, '')));
+	const list = [
+		...[...tagCount].map(([tag, count]) => ({ part: `tag:${tag}`, title: `#${tag}`, count })),
+		...[...folderCount].map(([folder, count]) => ({ part: `${folder}/`, title: `${folder}/`, count })),
+	];
+	return list.filter((item) => !takenSet.has(item.part.toLowerCase().replace(/\/+$/, '')));
+}
+
+/**
+ * The chips of a block's `Source`, for its bar: each part with a × (`data-oi-source-remove` holds its
+ * place), then a + (`data-oi-source-add`). The block handles the clicks (see `sourceChoiceList`).
+ */
+export function sourceChipHtml(partList: readonly string[], option: { readOnly: boolean; label: string; keepOne?: boolean }): string {
+	const removable = !option.readOnly && (!option.keepOne || partList.length > 1);
+	const chip = (part: string, index: number): string => {
+		const tag = /^tag:\s*#?(.+)$/i.exec(part);
+		const text = tag ? `#${tag[1]!.trim()}` : part === '/' ? t('Every note') : part;
+		return (
+			`<span class="oi-source-chip" data-oi-source-part="${escapeHtml(part)}">${escapeHtml(text)}` +
+			(removable ? `<button type="button" class="oi-source-remove" data-oi-source-remove="${index}" aria-label="${escapeHtml(t('Remove'))}">×</button>` : '') +
+			'</span>'
+		);
+	};
+	return (
+		`<span class="oi-source" title="${escapeHtml(t('The notes it lists: their folders and tags'))}"><span class="oi-source-label">${escapeHtml(option.label)}</span>` +
+		partList.map(chip).join('') +
+		(option.readOnly ? '' : `<button type="button" class="oi-source-add" data-oi-source-add aria-label="${escapeHtml(t('Add a folder or tag'))}">+</button>`) +
+		'</span>'
+	);
+}
+
+/** Styles of the Source chips (installed by each block that shows them). */
+export const sourceChipStyle = `
+.oi-source { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.85em; }
+.oi-source-label { color: var(--oi-color-text-muted); margin-inline-end: 2px; }
+.oi-source-chip { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px 0 9px; border-radius: var(--oi-radius-tag, 999px); background: var(--oi-color-accent-soft); color: var(--oi-color-accent); white-space: nowrap; }
+.oi-source-chip:not(:has(.oi-source-remove)) { padding-inline-end: 9px; }
+.oi-source-remove, .oi-source-add { display: inline-grid; place-items: center; border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; line-height: 1; }
+.oi-source-remove { width: 16px; height: 16px; border-radius: 50%; corner-shape: round; opacity: 0.7; }
+.oi-source-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
+.oi-source-add { width: 22px; height: 22px; border-radius: 50%; corner-shape: round; border: 1px dashed var(--oi-color-border); color: var(--oi-color-text-muted); }
+.oi-source-add:hover { color: var(--oi-color-accent); border-color: var(--oi-color-accent); }
+`;
 
 // ---------------------------------------------------------------- a table's data (Plot, Calendar)
 
@@ -932,6 +1536,11 @@ export interface NoteEditor {
 /** The name of the extension the app registers for the open vault's files: `context.extension<VaultFile>(vaultFileExtension)`. */
 export const vaultFileExtension = 'VaultFile';
 
+/** The open vault when what is written there stays (a folder, notes in this browser); undefined with none, or with the guide (in memory). */
+export function lastingVault(vault: VaultFile | undefined): VaultFile | undefined {
+	return vault?.name() && vault.lasting?.() !== false ? vault : undefined;
+}
+
 export interface VaultFileEntry {
 	path: string;
 	kind: 'File' | 'Folder';
@@ -953,6 +1562,8 @@ export interface VaultChange {
 export interface VaultFile {
 	/** The open vault's name, or undefined when none is open. */
 	name(): string | undefined;
+	/** Whether what is written stays: false for one kept only in memory (the welcome guide), so nothing of yours is kept there. */
+	lasting?(): boolean;
 	/** Every file and folder in `folder` and under it ('' = all); `.oi/` only when it is the folder asked for. */
 	list(folder?: string): readonly VaultFileEntry[];
 	has(path: string): boolean;
@@ -971,8 +1582,12 @@ export interface VaultFile {
 	search(query: string, limit?: number): readonly { path: string; line: string }[];
 	/** Shows a note or file in a tab (in the background: a tab behind the one in front). */
 	open(path: string, option?: { background?: boolean }): void;
-	/** A picture of a note as the app draws it (PNG), without showing it; undefined when it can't. */
-	picture(path: string): Promise<Blob | undefined>;
+	/**
+	 * A picture of a note as the app draws it (PNG), without showing it, as *Save as picture* makes it; with
+	 * `block`, of one block only: its type (`Plot`, `Plot 2` for the second) or words from it. Undefined when it
+	 * can't (or no block matches).
+	 */
+	picture(path: string, block?: string): Promise<Blob | undefined>;
 	/** The note on screen, or (with a page such as the chat in front) the note shown last. */
 	currentPath(): string | undefined;
 }

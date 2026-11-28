@@ -2,6 +2,7 @@
 // size. Default color is currentColor (follows the theme). Every item carries its source span.
 
 import type { Diagram, DiagramNode, DiagramPath, PathCommand, Point, Style } from './tikz';
+import { escapeHtml as escapeXml } from '@octaether/core-sdk';
 
 export interface DiagramRenderOption {
 	/** Size factor (a module setting); 1 = 1 cm per 2.36 em. */
@@ -14,10 +15,6 @@ const baseEmPerCm = 2.36;
 
 function number(value: number): string {
 	return (Math.round(value * 1000) / 1000).toString();
-}
-
-function escapeXml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 export function renderDiagram(diagram: Diagram, option: DiagramRenderOption): string {

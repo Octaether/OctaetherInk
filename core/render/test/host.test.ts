@@ -2,19 +2,22 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { sourceOffset } from '@octaether/core-edit';
 import { NoteModel } from '@octaether/core-model';
 import type { ModuleDefinition } from '@octaether/core-sdk';
-import { chemModule } from '@octaether/module-chem';
+import { chemModule, chemReady } from '@octaether/module-chem';
 import { codeModule } from '@octaether/module-code';
-import { tikzModule } from '@octaether/module-tikz';
+import { tikzModule, tikzReady } from '@octaether/module-tikz';
 import { boardModule } from '@octaether/module-board';
 import { layoutModule } from '@octaether/module-layout';
 import { mathModule } from '@octaether/module-math';
 import { textModule } from '@octaether/module-text';
 import { themePlugin } from '@octaether/plugin-theme';
 import { type HostService, Registry, RenderHost, ThemeRegistry, resolveColor, sanitizeTokenValue, themeContext } from '../src';
+
+// Chem draws with code that loads on first use: here before the first block is drawn
+beforeAll(() => Promise.all([chemReady(), tikzReady()]));
 
 // happy-dom replaces the global URL, so resolve the sample through node:path
 const welcome = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../sample/Reference.oi'), 'utf8');
@@ -198,5 +201,13 @@ describe('theme safety', () => {
 		expect(resolveColor('red;x:y', known)).toBeUndefined();
 		expect(sanitizeTokenValue('Color.Text', 'url(https://x)')).toBeUndefined();
 		expect(sanitizeTokenValue('Font.Body', "'Inter', sans-serif")).toBe("'Inter', sans-serif");
+		// a Code rule's names, as blocks write them
+		expect(sanitizeTokenValue('Code.Cpp.Language', 'C++, cpp, c#')).toBe('C++, cpp, c#');
+		expect(sanitizeTokenValue('Code.Cpp.Language', 'C++; color: red')).toBeUndefined();
+		// a gradient a theme keeps: a linear gradient of colors and places, or another's variable; nothing that loads
+		expect(sanitizeTokenValue('Color.Gradient', 'linear-gradient(to right, #112233 0%, var(--oi-color-accent) 100%)')).toBe('linear-gradient(to right, #112233 0%, var(--oi-color-accent) 100%)');
+		expect(sanitizeTokenValue('Plot.Gradient', 'var(--oi-color-gradient)')).toBe('var(--oi-color-gradient)');
+		expect(sanitizeTokenValue('Plot.Gradient', 'linear-gradient(red, url(https://x))')).toBeUndefined();
+		expect(sanitizeTokenValue('Plot.Gradient', '#ff0000')).toBeUndefined();
 	});
 });

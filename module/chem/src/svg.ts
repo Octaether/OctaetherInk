@@ -5,6 +5,7 @@
 import type { FormulaPiece } from './formula';
 import { type Atom, type Bond, type ElectronGroup, type Molecule, edgeDistance } from './molecule';
 import type { CurveArrow, PlacedArrow, PlacedText, Point, Scene } from './scene';
+import { escapeHtml as escapeXml } from '@octaether/core-sdk';
 
 export interface RenderOption {
 	/** Renders a label's inline text (Markdown, math) to HTML; `offset` = its source offset. */
@@ -13,10 +14,6 @@ export interface RenderOption {
 }
 
 const stroke = 0.058;
-
-function escapeXml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-}
 
 function number(value: number): string {
 	return (Math.round(value * 1000) / 1000).toString();
@@ -84,8 +81,10 @@ class Painter {
 			const start = this.partList.length;
 			for (const group of atom.electronList) this.electron(atom, at, group);
 			if (atom.label !== '' && atom.pieceList.length > 0) {
+				// an atom of no color of its own takes the theme's, by its main element (OH: oxygen)
+				const own = color ? '' : ` oi-chem-plain" data-element="${escapeXml(mainElement(atom.label))}`;
 				this.partList.push(
-					`<text class="oi-chem-atom" x="${number(at.x - atom.anchor)}" y="${number(at.y + 0.36)}"${spanOf(atom.span.start, atom.span.end)}>${textPieces(atom.pieceList)}</text>`,
+					`<text class="oi-chem-atom${own}" x="${number(at.x - atom.anchor)}" y="${number(at.y + 0.36)}"${spanOf(atom.span.start, atom.span.end)}>${textPieces(atom.pieceList)}</text>`,
 				);
 			}
 			// a colored atom: its label and electrons in one group of that color
@@ -232,6 +231,12 @@ class Painter {
 		if (curve.head !== 'End') headList.push(this.head(from, control1, kind));
 		this.partList.push(`<g class="oi-chem-curve"${style}${spanOf(curve.span.start, curve.span.end)}>${path}${headList.join('')}</g>`);
 	}
+}
+
+/** The main element of an atom's label: its first symbol other than hydrogen (H_3C: C, OH: O), else H. */
+function mainElement(label: string): string {
+	const symbolList = label.replace(/\\[a-zA-Z]+\{[^}]*\}/g, '').match(/[A-Z][a-z]?/g) ?? [];
+	return symbolList.find((symbol) => symbol !== 'H') ?? symbolList[0] ?? '';
 }
 
 export function renderScene(scene: Scene, option: RenderOption): string {

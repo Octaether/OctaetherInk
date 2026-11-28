@@ -18,9 +18,9 @@ const htmlStyle = `
 .oi-html img { max-width: 100%; height: auto; }
 .oi-html table { border-collapse: collapse; }
 .oi-html th, .oi-html td { border: 1px solid var(--oi-color-border); padding: 0.3em 0.6em; }
-.oi-html kbd { font-family: var(--oi-font-code); font-size: 0.85em; padding: 0 0.4em; border: 1px solid var(--oi-color-border); border-bottom-width: 2px; border-radius: 4px; background: var(--oi-color-surface1); }
+.oi-html kbd { font-family: var(--oi-font-code); font-size: 0.85em; padding: 0 0.4em; border: 1px solid var(--oi-color-border); border-bottom-width: 2px; border-radius: var(--oi-radius-inline, 4px); background: var(--oi-color-surface1); }
 .oi-html code, .oi-html pre { font-family: var(--oi-font-code); font-size: 0.88em; }
-.oi-html pre { padding: 8px 12px; border-radius: 6px; background: var(--oi-color-surface1); overflow-x: auto; }
+.oi-html pre { padding: 8px 12px; border-radius: var(--oi-radius-block, 8px); background: var(--oi-color-surface1); overflow-x: auto; }
 .oi-html summary { cursor: pointer; }
 .oi-html-inline { display: inline-block; max-width: 100%; vertical-align: bottom; contain: content; }
 .oi-html-empty { color: var(--oi-color-text-muted); opacity: 0.7; }

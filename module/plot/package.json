@@ -5,6 +5,7 @@
 	"description": "OI Plot module: Desmos-like functions, implicit curves, sliders, table data with trends, and 3D surfaces (own sampler and WebGL renderer)",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

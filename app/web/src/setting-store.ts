@@ -73,9 +73,99 @@ export class SettingStore {
 		return this.definitionMap.get(id)?.default;
 	}
 
-	/** Sets a value (in the profile, and in the open vault's `.oi/Setting.oi`). */
-	set(id: string, value: PropertyValue | undefined): void {
-		if (valueEqual(this.get(id), value)) return;
+	/**
+	 * Setting changes, for Undo: each step one or more changes (a theme and its mode, chosen together;
+	 * a color dragged through many values is one step). `history: false` keeps a change out (it is
+	 * kept somewhere else, such as a note's own history).
+	 */
+	private undoList: { time: number; changeList: { id: string; before: PropertyValue | undefined; after: PropertyValue | undefined }[]; actionList?: { key: string; undo(): void; redo(): void }[] }[] = [];
+	private redoList: SettingStore['undoList'] = [];
+	private replaying = false;
+
+	set(id: string, value: PropertyValue | undefined, option: { history?: boolean } = {}): void {
+		const before = this.get(id);
+		if (valueEqual(before, value)) return;
+		if (option.history !== false && !this.replaying) this.remember(id, before, value);
+		this.write(id, value);
+	}
+
+	private remember(id: string, before: PropertyValue | undefined, after: PropertyValue | undefined): void {
+		const now = Date.now();
+		const last = this.undoList[this.undoList.length - 1];
+		const same = last?.changeList.find((change) => change.id === id);
+		// the same setting again within a moment while it is dragged (a color, a number), or another one at
+		// once (a theme and its mode); a choice made twice (Dark, then Light) is two steps
+		const dragged = typeof after === 'number' || (typeof after === 'string' && /^(?:#[0-9a-f]{3,8}|-?\d+(?:\.\d+)?(?:px|%|em)?)$/i.test(after));
+		if (last && ((same && dragged && now - last.time < 900) || now - last.time < 80)) {
+			if (same) same.after = after;
+			else last.changeList.push({ id, before, after });
+			last.time = now;
+		} else {
+			this.undoList.push({ time: now, changeList: [{ id, before, after }] });
+			if (this.undoList.length > 100) this.undoList.shift();
+		}
+		this.redoList.length = 0;
+	}
+
+	/**
+	 * A step of the same history made somewhere else (a theme edited in its editor): what takes it back and
+	 * what makes it again. Another of the same key within a moment joins it (a color dragged), keeping its
+	 * first Undo and its last Redo.
+	 */
+	recordStep(key: string, undo: () => void, redo: () => void): void {
+		if (this.replaying) return;
+		const now = Date.now();
+		const last = this.undoList[this.undoList.length - 1];
+		const same = last?.actionList?.find((action) => action.key === key);
+		if (last && same && now - last.time < 900) {
+			same.redo = redo;
+			last.time = now;
+		} else {
+			this.undoList.push({ time: now, changeList: [], actionList: [{ key, undo, redo }] });
+			if (this.undoList.length > 100) this.undoList.shift();
+		}
+		this.redoList.length = 0;
+	}
+
+	/** Takes a step out of the history: what it made went away by itself (a blank new note left), so it has nothing to take back. */
+	forgetStep(key: string): void {
+		for (const list of [this.undoList, this.redoList]) {
+			for (let index = list.length - 1; index >= 0; index--) {
+				const step = list[index]!;
+				if (!step.actionList?.some((action) => action.key === key)) continue;
+				step.actionList = step.actionList.filter((action) => action.key !== key);
+				if (step.actionList.length === 0 && step.changeList.length === 0) list.splice(index, 1);
+			}
+		}
+	}
+
+	/** When the setting change Undo would take back was made, or undefined. */
+	undoTime(): number | undefined {
+		return this.undoList[this.undoList.length - 1]?.time;
+	}
+
+	canRedo(): boolean {
+		return this.redoList.length > 0;
+	}
+
+	/** Takes back the last setting change (or, with Redo, makes it again); false when there is none. */
+	history(kind: 'Undo' | 'Redo'): boolean {
+		const step = (kind === 'Undo' ? this.undoList : this.redoList).pop();
+		if (!step) return false;
+		this.replaying = true;
+		try {
+			const list = kind === 'Undo' ? [...step.changeList].reverse() : step.changeList;
+			for (const change of list) this.write(change.id, kind === 'Undo' ? change.before : change.after);
+			const actionList = kind === 'Undo' ? [...(step.actionList ?? [])].reverse() : (step.actionList ?? []);
+			for (const action of actionList) (kind === 'Undo' ? action.undo : action.redo)();
+		} finally {
+			this.replaying = false;
+		}
+		(kind === 'Undo' ? this.redoList : this.undoList).push(step);
+		return true;
+	}
+
+	private write(id: string, value: PropertyValue | undefined): void {
 		const fallback = this.definitionMap.get(id)?.default;
 		if (value === undefined || valueEqual(value, fallback)) this.profile.delete(id);
 		else this.profile.set(id, value);
@@ -148,14 +238,34 @@ export class SettingStore {
 	}
 
 	setKeyList(command: string, keyList: string[] | undefined): void {
-		if (keyList === undefined) delete this.hotkey.binding[command];
-		else this.hotkey.binding[command] = [...new Set(keyList)];
-		this.saveHotkey();
+		this.changeHotkey(`Hotkey:${command}`, () => {
+			if (keyList === undefined) delete this.hotkey.binding[command];
+			else this.hotkey.binding[command] = [...new Set(keyList)];
+		});
 	}
 
 	resetAllKey(): void {
-		this.hotkey.binding = {};
+		this.changeHotkey('Hotkey:*', () => void (this.hotkey.binding = {}));
+	}
+
+	/** A change to your keys or macros, as one step of Ctrl+Z: the keys as they were come back whole. */
+	private changeHotkey(key: string, change: () => void): void {
+		const before = structuredClone(this.hotkey);
+		change();
+		const after = structuredClone(this.hotkey);
 		this.saveHotkey();
+		if (JSON.stringify(before) === JSON.stringify(after)) return;
+		this.recordStep(
+			key,
+			() => {
+				this.hotkey = structuredClone(before);
+				this.saveHotkey();
+			},
+			() => {
+				this.hotkey = structuredClone(after);
+				this.saveHotkey();
+			},
+		);
 	}
 
 	/** Every binding in effect: defaults, replaced command by command by yours, plus your macros' keys. */
@@ -179,16 +289,18 @@ export class SettingStore {
 	}
 
 	saveMacro(macro: Macro): void {
-		const index = this.hotkey.macro.findIndex((item) => item.id === macro.id);
-		if (index >= 0) this.hotkey.macro[index] = macro;
-		else this.hotkey.macro.push(macro);
-		this.saveHotkey();
+		this.changeHotkey(`Macro:${macro.id}`, () => {
+			const index = this.hotkey.macro.findIndex((item) => item.id === macro.id);
+			if (index >= 0) this.hotkey.macro[index] = macro;
+			else this.hotkey.macro.push(macro);
+		});
 	}
 
 	removeMacro(id: string): void {
-		this.hotkey.macro = this.hotkey.macro.filter((item) => item.id !== id);
-		delete this.hotkey.binding[id];
-		this.saveHotkey();
+		this.changeHotkey(`Macro:${id}:remove`, () => {
+			this.hotkey.macro = this.hotkey.macro.filter((item) => item.id !== id);
+			delete this.hotkey.binding[id];
+		});
 	}
 
 	/** The default keys changed (a module came or went): everything that shows keys catches up. */
@@ -261,10 +373,45 @@ export class SettingStore {
 		}
 	}
 
+	/** Reads the vault's `.oi/Hotkey.oi` again, after something else wrote it (the AI); what shows keys catches up. */
+	async reloadHotkey(): Promise<void> {
+		if (!this.vault) return;
+		try {
+			const document = parseDocument(await this.vault.fs.read(hotkeyFile));
+			if (document.kind !== 'Property') return;
+			this.hotkey = readHotkeyDocument(sectionToMap(document.section));
+			this.hotkeyFromVault = true;
+			writeJson(storageKey.Hotkey, this.hotkey);
+		} catch {
+			return;
+		}
+		for (const listener of this.hotkeyListenerSet) listener();
+	}
+
 	/** Whether the hotkeys came from the vault's `.oi/Hotkey.oi`. */
 	hotkeyInVault(): boolean {
 		return this.hotkeyFromVault;
 	}
+}
+
+/** What is wrong with a hotkey file's text (`Kind: Hotkey`, Binding and Macro lists), in sentences; none when it reads. */
+export function hotkeyProblemList(text: string): string[] {
+	const document = parseDocument(text);
+	if (document.kind !== 'Property') return ['a hotkey file starts with "Kind: Hotkey"'];
+	const problemList = document.problemList.map((problem) => `line ${problem.line + 1}: ${problem.message}`);
+	const map = sectionToMap(document.section);
+	if (map.get('Kind') !== 'Hotkey') problemList.push('Kind must be Hotkey');
+	const bindingList = map.get('Binding');
+	if (bindingList !== undefined && !Array.isArray(bindingList)) problemList.push('Binding is a list of {Command, Key}');
+	for (const item of Array.isArray(bindingList) ? bindingList : [])
+		if (!(item instanceof Map) || typeof item.get('Command') !== 'string') problemList.push('each Binding is {Command: Graph.Open, Key: Mod+G}');
+	const macroList = map.get('Macro');
+	if (macroList !== undefined && !Array.isArray(macroList)) problemList.push('Macro is a list of {Id, Title, Step}');
+	for (const item of Array.isArray(macroList) ? macroList : []) {
+		if (!(item instanceof Map) || typeof item.get('Id') !== 'string' || !Array.isArray(item.get('Step'))) problemList.push('each Macro is {Id: Macro.Name, Title: …, Step: [{Command, Argument}]}');
+		else if (!/^Macro\.[A-Z][A-Za-z0-9]*$/.test(item.get('Id') as string)) problemList.push(`a macro's Id is Macro.<Name> in PascalCase, not "${String(item.get('Id'))}"`);
+	}
+	return problemList;
 }
 
 function readHotkeyDocument(map: PropertyMap): HotkeyData {

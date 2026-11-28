@@ -1,0 +1,63 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Board
+
+The **Board** module holds blocks in one of two arrangements: **Free**, where each block sits at its own place with arrows between them (a whiteboard, a diagram, a mechanism), and **Masonry**, a wall of cards in columns, Pinterest style.
+
+## Try it
+
+1. **Move a block on the board below:** hold `Alt` and drag *Another idea* somewhere else. The arrow follows it.
+2. **Draw on it:** hover the board and click *Edit board*. Pick the arrow tool (`A`) and drag from one text to another; pick text (`T`) and click to write. `Enter` or *Done* puts it back in the note.
+3. **Reorder the wall:** `Alt` + drag a card of the Masonry wall before another.
+4. **Make a whole note a wall:** a note's ⋯ menu → *Page layout* → *Masonry*. Try it on this note, then back to *Document*.
+
+## Free: blocks where you put them
+
+Board:
+	Text {X: 0, Y: 10}: An idea
+	Text {X: 230, Y: 70}: Another idea
+	Text {X: 20, Y: 140, Color: Accent}: A third, in color
+	Arrow {X: 90, Y: 30, Length: 130}:
+		leads to {Side: Above}
+
+- Each block sits at its `X` and `Y` (pixels from the top left), or beside a named point (`Near: c, Side: Below`).
+- An **Arrow** goes from a point to another (`From`, `To`), or has a place and a length. Text inside an arrow sits above or below it (`Side`), anywhere along it (`At: 0.25`).
+- The board grows to hold everything and shrinks to fit its column.
+- *Edit board* opens the drawing tool: select and drag anything, draw arrows (bend one by its middle), write text, and color. With chemistry on it, the chemistry tools show too ([[Chemistry]]).
+
+## Masonry: a wall of cards
+
+Board {Arrange: Masonry, ColumnWidth: 12em}:
+	**Cards** of any block: text, math, code, pictures.
+
+	A short one.
+
+	$$E = mc^2$$
+
+	Code: Python
+		print("a card of code")
+
+	Each card goes under the shortest column, in order.
+
+	> A quote makes a card too.
+
+- Each block is a card; a blank line separates cards. Each list item is a block, so each would be a card of its own.
+- `ColumnWidth` (15em by default) and `Gap` (12px) set the columns; there are as many as fit.
+- Cards are edited right in the note, and `Alt` + drag reorders them.
+- A whole note can be a wall: `Layout: Board {Arrange: Masonry}` in its header, which *Page layout* writes for you. The page then uses the window's width.
+
+## Settings
+
+| Setting | What it does |
+|:--|:--|
+| `Arrange` | `Free` (the default) or `Masonry` |
+| `ColumnWidth`, `Gap` | Masonry's columns, such as `12em` and `16px` |
+| On a block inside: `X`, `Y`, `Near`, `Side` | Where it sits on a free board |
+| On an arrow: `From`, `To`, `Curve`, `Length` | Where it goes and how it bends |
+
+**Next:** [[Math]] · Back to [[Layout]] · [[Welcome]]

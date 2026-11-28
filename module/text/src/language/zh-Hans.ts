@@ -28,6 +28,18 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Collapse": "折叠",
 	"List item": "列表项",
 	"Type something, or press / for a block": "输入内容，或按 / 插入块",
+	"Heading": "标题",
+	"Link": "链接",
+	"Inline code": "行内代码",
+	"Behind inline code": "行内代码背景",
+	"Quote bar": "引用竖线",
+	"Bullet": "项目符号",
+	"A heading": "一个标题",
+	"A sentence with": "一句话，带有",
+	"a link": "一个链接",
+	"and": "和",
+	"A quote": "一段引用",
+	"An item in a list": "列表中的一项",
 };
 
 export default dictionary;

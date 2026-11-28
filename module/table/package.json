@@ -5,9 +5,9 @@
 	"description": "OI Table module: CSV tables you type into like a spreadsheet, with formulas, filters, groups, summaries, Board/Gallery/List layouts, and tables of notes",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts",
-		"./zip": "./src/zip.ts"
+		".": "./src/index.ts"
 	},
 	"dependencies": {
 		"@octaether/core-expression": "*",

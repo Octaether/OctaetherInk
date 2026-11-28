@@ -8,10 +8,11 @@
 // moved into it; a click in another pane gives that one the focus, and the parts move there.
 
 import type { NoteModel } from '@octaether/core-model';
-import { type Registry, RenderHost, type ThemeRegistry } from '@octaether/core-render';
+import { type Registry, RenderHost, type ThemeRegistry, applyThemeVariable, clearThemeVariable } from '@octaether/core-render';
 import { t } from '@octaether/core-sdk';
 import { icon } from './icon';
-import { TabBar, draggedTab, tabTitle } from './tab-bar';
+import { TabBar, setPaneDrop, tabTitle } from './tab-bar';
+import { markPage, pageMarkChanged } from './page-mark';
 import { escapeHtml } from './ui';
 import type { PaneLayout, PaneSide, Tab, Workspace } from './workspace';
 
@@ -33,6 +34,8 @@ export interface PaneHost {
 	tabMenu(tab: Tab, x: number, y: number): void;
 	/** Scrolling kept together while two panes show one note. */
 	syncScroll(): boolean;
+	/** The color of a tab (its folder's), as CSS. */
+	tabColor?(tab: Tab): string | undefined;
 }
 
 type Mode = 'Source' | 'Edit' | 'Read';
@@ -69,8 +72,10 @@ class PaneView {
 		this.head.className = 'pane-head';
 		this.content = document.createElement('div');
 		this.content.className = 'view-content pane-view';
+		this.content.dataset.oiPart = 'View';
 		this.page = document.createElement('div');
 		this.page.className = 'page readable pane-page';
+		this.page.dataset.oiPart = 'Page';
 		this.noteBox = document.createElement('div');
 		this.noteBox.className = 'pane-note';
 		this.noteRoot = document.createElement('div');
@@ -84,12 +89,20 @@ class PaneView {
 		this.element.append(bar, this.head, this.content);
 		this.renderHost = new RenderHost(this.noteRoot, host.registry, host.themeRegistry);
 		this.renderHost.setReadOnly(true);
+		// a note with a theme of its own shows its page in it (as in the pane with the focus)
+		this.renderHost.onTheme(() => {
+			const theme = this.renderHost.noteTheme();
+			if (theme) applyThemeVariable(this.content, theme, host.registry.moduleTokenList());
+			else clearThemeVariable(this.content);
+			this.content.classList.toggle('own-theme', theme !== undefined);
+		});
 		this.tabBar = new TabBar(bar, {
 			workspace: host.workspace,
 			pane: () => this.paneId,
 			newNote: () => host.newNote(),
 			closeTab: (id) => host.closeTab(id),
 			menu: (tab, x, y) => host.tabMenu(tab, x, y),
+			color: (tab) => host.tabColor?.(tab),
 			onDragStart: () => armDrop(host),
 		});
 		// a click anywhere in it gives it the focus; a view button also sets how it shows the note
@@ -130,8 +143,12 @@ class PaneView {
 			this.shownModel = model;
 			if (model) {
 				this.renderHost.mount(model);
-				this.unsubscribe = model.subscribe(() => this.scheduleSource());
+				this.unsubscribe = model.subscribe((change) => {
+					this.scheduleSource();
+					if (pageMarkChanged(change, model)) markPage(this.page, model, note?.path);
+				});
 			} else this.renderHost.unmount();
+			markPage(this.page, model, note?.path);
 			requestAnimationFrame(() => (this.content.scrollTop = tab?.scroll ?? 0));
 		}
 		this.page.hidden = !note;
@@ -172,6 +189,7 @@ class PaneView {
 		this.unsubscribe?.();
 		clearTimeout(this.sourceTimer);
 		this.renderHost.unmount();
+		this.tabBar.destroy();
 		this.element.remove();
 	}
 }
@@ -180,6 +198,12 @@ const viewMap = new Map<string, PaneView>();
 let focusSection: HTMLElement | undefined;
 
 /** Builds the panes as the workspace's layout says (or puts the app's parts back when there is one pane). */
+/** The next layout change glides (a tab dropped on a pane's side, Split right): set just before it. */
+let glideNext = false;
+export function glideLayout(): void {
+	glideNext = true;
+}
+
 export function layoutPane(host: PaneHost): void {
 	const workspace = host.workspace;
 	let paneRoot = host.root.querySelector<HTMLElement>(':scope > .pane-root');
@@ -231,8 +255,39 @@ export function layoutPane(host: PaneHost): void {
 		});
 		return split;
 	};
-	paneRoot.replaceChildren(build(workspace.layout));
-	refreshPane(host);
+	const root = paneRoot;
+	// only a change you just made glides; panes coming back with a vault are drawn at once
+	const glide = glideNext;
+	glideNext = false;
+	(glide ? morph : (_root: HTMLElement, change: () => void) => change())(root, () => {
+		root.replaceChildren(build(workspace.layout));
+		refreshPane(host);
+	});
+}
+
+/**
+ * Changes the panes with a short glide where the browser can (each pane is its own moving picture,
+ * so a new pane slides out of the side it was dropped on); elsewhere, or when the device asks for
+ * less motion, at once.
+ */
+function morph(root: HTMLElement, change: () => void): void {
+	const start = (document as Document & { startViewTransition?(update: () => void): unknown }).startViewTransition;
+	if (!start || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		change();
+		return;
+	}
+	const name = (): void => {
+		let index = 0;
+		for (const pane of root.querySelectorAll<HTMLElement>('.pane')) pane.style.setProperty('view-transition-name', `oi-pane-${pane.dataset.pane ?? index++}`);
+	};
+	name();
+	const transition = start.call(document, () => {
+		change();
+		name();
+	}) as { finished: Promise<void> };
+	void transition.finished.finally(() => {
+		for (const pane of root.querySelectorAll<HTMLElement>('.pane')) pane.style.removeProperty('view-transition-name');
+	});
 }
 
 /** Draws each pane without the focus again (its tabs, and its note if that changed). */
@@ -290,7 +345,6 @@ function splitterOf(host: PaneHost, split: Extract<PaneLayout, { kind: 'Split' }
 // ------------------------------------------------------------ a tab dropped on a pane
 
 let dropArmed = false;
-let dropMark: HTMLElement | undefined;
 
 /** Where on a pane a tab lands: within a quarter of a side, beside it; else into it. */
 function sideAt(rect: DOMRect, x: number, y: number): PaneSide {
@@ -303,43 +357,64 @@ function sideAt(rect: DOMRect, x: number, y: number): PaneSide {
 	return nearest === top ? 'Top' : 'Bottom';
 }
 
-/** From the first tab dragged on: a pane's view takes a tab, showing where it would go. */
+/**
+ * From the first tab dragged on: a pane's view takes a tab. A soft accent area shows where it would
+ * go (a side: a new pane there; the middle: into it); it fades in, glides between sides, fades out.
+ */
 export function armDrop(host: PaneHost): void {
 	if (dropArmed) return;
 	dropArmed = true;
-	const paneOf = (target: Element): { id: string; view: HTMLElement } | undefined => {
-		const view = target.closest<HTMLElement>('.view-content');
+	const mark = document.createElement('div');
+	mark.className = 'pane-drop';
+	mark.setAttribute('aria-hidden', 'true');
+	document.body.append(mark);
+	const paneAt = (x: number, y: number): { id: string; view: HTMLElement } | undefined => {
+		const view = document.elementFromPoint(x, y)?.closest<HTMLElement>('.view-content');
 		if (!view || !host.root.contains(view)) return undefined;
-		const id = view.closest<HTMLElement>('.pane')?.dataset.pane ?? host.workspace.paneId;
-		return { id, view };
+		return { id: view.closest<HTMLElement>('.pane')?.dataset.pane ?? host.workspace.paneId, view };
 	};
-	host.root.addEventListener('dragover', (event) => {
-		if (!draggedTab()) return;
-		const pane = paneOf(event.target as Element);
-		if (!pane) return;
-		event.preventDefault();
-		const rect = pane.view.getBoundingClientRect();
-		const side = sideAt(rect, event.clientX, event.clientY);
-		dropMark ??= Object.assign(document.createElement('div'), { className: 'pane-drop' });
-		document.body.append(dropMark);
-		const half = { Left: [0, 0, 0.5, 1], Right: [0.5, 0, 0.5, 1], Top: [0, 0, 1, 0.5], Bottom: [0, 0.5, 1, 0.5], Center: [0, 0, 1, 1] }[side];
-		Object.assign(dropMark.style, { left: `${rect.left + rect.width * half[0]!}px`, top: `${rect.top + rect.height * half[1]!}px`, width: `${rect.width * half[2]!}px`, height: `${rect.height * half[3]!}px` });
-	});
-	const clear = (): void => dropMark?.remove();
-	host.root.addEventListener('dragleave', (event) => {
-		if (!(event.relatedTarget instanceof Node) || !host.root.contains(event.relatedTarget)) clear();
-	});
-	document.addEventListener('dragend', clear);
-	host.root.addEventListener('drop', (event) => {
-		const id = draggedTab();
-		clear();
-		if (!id) return;
-		const pane = paneOf(event.target as Element);
-		if (!pane) return;
-		event.preventDefault();
-		const side = sideAt(pane.view.getBoundingClientRect(), event.clientX, event.clientY);
-		if (side === 'Center') host.workspace.moveTab(id, host.workspace.paneTabList(pane.id).length, pane.id);
-		else host.workspace.splitPane(side, { paneId: pane.id, tabId: id });
+	const place = (rect: DOMRect, side: PaneSide): Record<string, string> => {
+		const part = { Left: [0, 0, 0.5, 1], Right: [0.5, 0, 0.5, 1], Top: [0, 0, 1, 0.5], Bottom: [0, 0.5, 1, 0.5], Center: [0, 0, 1, 1] }[side];
+		const inset = 6;
+		return {
+			left: `${rect.left + rect.width * part[0]! + inset}px`,
+			top: `${rect.top + rect.height * part[1]! + inset}px`,
+			width: `${rect.width * part[2]! - inset * 2}px`,
+			height: `${rect.height * part[3]! - inset * 2}px`,
+		};
+	};
+	setPaneDrop({
+		over(x, y) {
+			const pane = paneAt(x, y);
+			if (!pane) {
+				mark.removeAttribute('data-shown');
+				return false;
+			}
+			const style = place(pane.view.getBoundingClientRect(), sideAt(pane.view.getBoundingClientRect(), x, y));
+			if (!mark.hasAttribute('data-shown')) {
+				// appears where it is (no glide from where it was last), then fades and grows in
+				mark.classList.add('still');
+				Object.assign(mark.style, style);
+				void mark.offsetWidth;
+				mark.classList.remove('still');
+				mark.setAttribute('data-shown', '');
+			} else Object.assign(mark.style, style);
+			return true;
+		},
+		drop(x, y, tabId) {
+			const pane = paneAt(x, y);
+			if (!pane) return false;
+			const side = sideAt(pane.view.getBoundingClientRect(), x, y);
+			if (side === 'Center') host.workspace.moveTab(tabId, host.workspace.paneTabList(pane.id).length, pane.id);
+			else {
+				glideLayout();
+				host.workspace.splitPane(side, { paneId: pane.id, tabId });
+			}
+			return true;
+		},
+		clear() {
+			mark.removeAttribute('data-shown');
+		},
 	});
 }
 

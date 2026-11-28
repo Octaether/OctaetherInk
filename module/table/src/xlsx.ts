@@ -4,7 +4,7 @@
 // sheets, charts, formulas you didn't touch) is copied as it was. Excel works formulas out again when
 // it opens the file. Dates are shown as 2026-11-04 and written back as Excel's day numbers.
 
-import { type ZipEntry, entryText, packEntry, readZip, writeZip } from './zip';
+import { type ZipEntry, entryText, packEntry, readZip, writeZip } from '@octaether/core-sdk/zip';
 
 export interface Sheet {
 	name: string;

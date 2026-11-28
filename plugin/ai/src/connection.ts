@@ -1,7 +1,9 @@
-// The AI you connected: a provider, your key for it, and a model. Kept in this browser only
-// (localStorage), apart from the settings: a key must never reach a vault's `.oi/Setting.oi`, which
-// travels with the vault and may sit in git. Each provider keeps its own key, so switching back needs
-// no typing.
+// The AI you connected: a provider, your key for it, and a model. Kept on this device only (the app's
+// Storage), apart from the settings: a key must never reach a vault's `.oi/Setting.oi`, which travels
+// with the vault and may sit in git. The key is a secret (the system's keychain in the desktop app).
+// Each provider keeps its own key, so switching back needs no typing.
+
+import { type StorageAccess, browserStorage, readStoredJson } from '@octaether/core-sdk';
 
 /** How a provider is spoken to: Anthropic's Messages API, or the Chat Completions shape nearly every other one takes. */
 export type Protocol = 'Anthropic' | 'OpenAI';
@@ -84,21 +86,27 @@ function emptyConnection(provider: Provider): Connection {
 	return { provider: provider.name, key: '', model: provider.model, baseUrl: provider.baseUrl };
 }
 
+/** Where the connection is kept: the app's Storage once the plugin starts (useStorage), the browser's before. */
+let storage: StorageAccess = browserStorage();
+
+export function useStorage(next: StorageAccess): void {
+	storage = next;
+}
+
+const keyName = (provider: string): string => `AI.Key.${provider}`;
+
 function readStored(): { current: string; map: Map<string, Connection> } {
-	let stored: Stored = {};
-	try {
-		stored = JSON.parse(localStorage.getItem(storageName) ?? '{}') as Stored;
-	} catch {
-		// nothing kept, or not ours
-	}
+	const stored = readStoredJson<Stored>(storage, storageName, {});
 	const map = new Map<string, Connection>();
+	// before 1.2.0 the keys were kept in the list with the rest: they move to the secrets (migration)
+	let moved = false;
 	if (Array.isArray(stored.list)) {
 		for (const item of stored.list as Partial<Connection>[]) {
 			if (!item || typeof item.provider !== 'string' || !providerList.some((provider) => provider.name === item.provider)) continue;
 			const provider = providerOf(item.provider);
 			map.set(provider.name, {
 				provider: provider.name,
-				key: typeof item.key === 'string' ? item.key : '',
+				key: storage.readSecret(keyName(provider.name)) ?? (typeof item.key === 'string' ? ((moved ||= item.key !== ''), item.key) : ''),
 				model: typeof item.model === 'string' ? item.model : provider.model,
 				baseUrl: (provider.local || provider.custom) && typeof item.baseUrl === 'string' ? item.baseUrl : provider.baseUrl,
 				...(typeof item.outputLimit === 'number' ? { outputLimit: item.outputLimit } : {}),
@@ -109,16 +117,18 @@ function readStored(): { current: string; map: Map<string, Connection> } {
 		}
 	}
 	const current = typeof stored.current === 'string' && map.has(stored.current) ? stored.current : '';
+	if (moved) writeStored(current, map);
 	return { current, map };
 }
 
+/** The connections without their keys, and each key as a secret of its own (a key forgotten: removed). */
 function writeStored(current: string, map: Map<string, Connection>): boolean {
-	try {
-		localStorage.setItem(storageName, JSON.stringify({ current, list: [...map.values()] }));
-		return true;
-	} catch {
-		return false;
-	}
+	const before = readStoredJson<Stored>(storage, storageName, {});
+	const beforeList = Array.isArray(before.list) ? (before.list as Partial<Connection>[]) : [];
+	let kept = true;
+	for (const item of beforeList) if (typeof item?.provider === 'string' && !map.has(item.provider)) kept = storage.writeSecret(keyName(item.provider), undefined) && kept;
+	for (const connection of map.values()) kept = storage.writeSecret(keyName(connection.provider), connection.key === '' ? undefined : connection.key) && kept;
+	return storage.write(storageName, JSON.stringify({ current, list: [...map.values()].map(({ key: _key, ...rest }) => rest) })) && kept;
 }
 
 /** What is kept for a provider (an empty connection when nothing is). */

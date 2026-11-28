@@ -1,0 +1,74 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Text
+
+The **Text** module draws your writing. It is Markdown: every paragraph, heading, list item, quote, and table is a block of its own, and you write them the way you would in any Markdown app.
+
+## Try it
+
+1. Click the end of this line and type `**bold**`, a space, and `==marked==`. Press `Esc`: they draw as **bold** and ==marked==.
+2. Select a few words in this sentence: the format bar appears. Its color button opens the color menu.
+3. Below the last list, type `- [ ] Buy milk` and press `Enter`: a to-do, and the next line continues the list.
+4. Type `[[Ma` in any paragraph: the note names come up. Pick *Math* for a link.
+
+## Styles
+
+**Bold**, *italic*, ~~strikethrough~~, ==highlight==, `inline code`, and [colored words]{Color: Accent}. A color is a theme color ([danger]{Color: Danger}, [success]{Color: Success}), which changes with the theme, or any hex code ([rust]{Color: #b5452c}).
+
+| Style | Write | Keys |
+|:--|:--|:--|
+| Bold, italic | `**bold**`, `*italic*` | `Ctrl+B`, `Ctrl+I` |
+| Strikethrough, highlight | `~~gone~~`, `==marked==` | `Ctrl+Shift+X`, `Ctrl+Shift+H` |
+| Code, math | `` `code` ``, `{Math: x^2}` | `Ctrl+Shift+C`, `Ctrl+Shift+M` |
+| Link | `[words](https://…)`, `[[Note]]` | `Ctrl+K` |
+| Color | `[words]{Color: Accent}` | the format bar |
+
+## Headings
+
+`#` to `######` at the start of a line make headings. A note's name is its title, so headings start at `##` for its parts.
+
+## Links and tags
+
+- A link to another note: [[Math]], or with your own words: [[Chemistry|the chemistry guide]].
+- A web link: [octaether.com](https://octaether.com). It opens in a new tab.
+- Tags: #Guide and #[Two Words]. In the Read view a click on a tag searches for it; a tag's color is the same everywhere.
+
+## Lists and to-dos
+
+1. Numbered lists count by themselves.
+2. `Enter` continues a list, and `Enter` on an empty item ends it.
+	- `Tab` nests an item, `Shift+Tab` brings it back.
+- [x] A to-do ticks when you click its box.
+- [ ] This one is still open.
+
+## Quotes and tables
+
+> A quote is a block too.
+> It can run over several lines.
+
+| Symbol | Name | Value |
+|:--|:--:|--:|
+| {Math: \pi} | pi | 3.14159 |
+| {Math: e} | Euler's number | 2.71828 |
+
+A Markdown table is fine for a few cells. For data you sort, sum, or plot, use a [[Table]] block.
+
+## Pictures in a line
+
+`![what it shows](Octahedron.svg)` as in Markdown, or `![[Octahedron.svg|28]]` as in Obsidian, where the number is a width: ![[Octahedron.svg|28]]. The [[Image]] note has more.
+
+## Anything in a sentence
+
+Any block fits in a line as `{Type: …}`: water is {Chem: H_2O}, a derivative is {Math: \frac{d}{dx} x^2 = 2x}, and code is {Code {Language: Python}: print("hi")}.
+
+> [!tip] Obsidian callouts
+> Notes pasted from Obsidian keep their callouts. The [[Layout]] note shows Octaether's own.
+
+Settings: *Setting → Module → Text* (ticking to-dos, tags as pills, spell check).
+
+**Next:** [[Layout]] · Back to [[Write]] · [[Welcome]]

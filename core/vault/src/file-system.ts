@@ -9,6 +9,12 @@ export interface Entry {
 	kind: EntryKind;
 }
 
+/** A file another app changed (a sync client, another editor, the file manager). */
+export interface FileChange {
+	kind: 'Changed' | 'Created' | 'Removed';
+	path: string;
+}
+
 export interface FileSystem {
 	/** Shown in the app: the folder's name. */
 	readonly name: string;
@@ -26,6 +32,12 @@ export interface FileSystem {
 	/** Renames or moves a file or a folder. */
 	move(from: string, to: string): Promise<void>;
 	makeFolder(path: string): Promise<void>;
+	/**
+	 * Tells of files changed by another app, as it happens, where the platform can (a folder in
+	 * Chromium, the desktop app); without it they show when a note is opened again. The app's own
+	 * writes may be told too: a change to what was just written is no change. Returns: stop.
+	 */
+	watch?(listener: (changeList: readonly FileChange[]) => void): () => void;
 }
 
 export class FileSystemError extends Error {}
@@ -132,6 +144,7 @@ export function nameProblem(name: string): string | undefined {
 export class MemoryFileSystem implements FileSystem {
 	private readonly fileMap = new Map<string, string | Blob>();
 	private readonly folderSet = new Set<string>();
+	private readonly watcherSet = new Set<(changeList: readonly FileChange[]) => void>();
 
 	constructor(
 		readonly name = 'Memory',
@@ -141,6 +154,23 @@ export class MemoryFileSystem implements FileSystem {
 			this.fileMap.set(path, content);
 			this.addParent(path);
 		}
+	}
+
+	watch(listener: (changeList: readonly FileChange[]) => void): () => void {
+		this.watcherSet.add(listener);
+		return () => this.watcherSet.delete(listener);
+	}
+
+	/** As another app would: a file written (or, with undefined, removed) and the change told (tests). */
+	changeOutside(path: string, text: string | undefined): void {
+		const existed = this.fileMap.has(path);
+		if (text === undefined) this.fileMap.delete(path);
+		else {
+			this.fileMap.set(path, text);
+			this.addParent(path);
+		}
+		const change: FileChange = { kind: text === undefined ? 'Removed' : existed ? 'Changed' : 'Created', path };
+		for (const listener of this.watcherSet) listener([change]);
 	}
 
 	async list(): Promise<Entry[]> {

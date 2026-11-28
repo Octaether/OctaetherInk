@@ -5,6 +5,7 @@
 	"description": "OI Code module: Jupyter-like code cells with own highlighter and theme tokens",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

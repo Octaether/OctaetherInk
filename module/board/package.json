@@ -5,6 +5,7 @@
 	"description": "OI Board module: blocks placed freely by X and Y, and Arrow blocks between named points",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

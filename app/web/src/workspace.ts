@@ -20,9 +20,9 @@
 //              one save, one undo, so both show every change at once.
 
 import { t, tr } from '@octaether/core-sdk';
-import { type FormatOption, type PropertyValue, createNoteId, formatName, walkNode } from '@octaether/core-format';
+import { type FormatOption, type PropertyValue, newNoteText, nowText, walkNode } from '@octaether/core-format';
 import { NoteModel } from '@octaether/core-model';
-import { type FileSystem, Vault, VaultError, type VaultSnapshot, baseName, extensionOf, isInside, isNote, joinPath, nameProblem, parentPath, stemOf } from '@octaether/core-vault';
+import { type FileChange, type FileSystem, Vault, VaultError, type VaultSnapshot, baseName, extensionOf, isInside, isNote, joinPath, nameProblem, parentPath, stemOf } from '@octaether/core-vault';
 import { downloadText, writeHandle } from './file-system';
 import { storage, storageKey } from './storage';
 
@@ -120,9 +120,28 @@ export interface WorkspaceOption {
 	 * app reads its settings first and draws its notes once.
 	 */
 	prepareVault?(vault: Vault | undefined, source: VaultSource | undefined): Promise<void>;
+	/** A file or folder moved or was renamed (what the app keeps by path follows it: folder colors). */
+	moved?(from: string, to: string): void;
+	/** A step of the app's own history, beside the notes' (a note or a folder made): what takes it back, what makes it again. */
+	record?(key: string, undo: () => void, redo: () => void): void;
+	/** That step taken out: what it made went away by itself (a blank new note left). */
+	forgetStep?(key: string): void;
+	/** A new note made again by Redo: the app readies it as it does one made (a paragraph to write in). */
+	madeAgain?(note: OpenNote): void;
 }
 
-const untitledPattern = /^Untitled(?: \d+)?\.oi$/;
+/** A new note's own name, "Untitled" (then "Untitled 1", …), in your language: 未命名. */
+function untitledName(): string {
+	return t('Untitled');
+}
+
+/** Whether a file is still called as a new note was: in English or in your language. */
+const untitledPattern = {
+	test(name: string): boolean {
+		const stem = name.replace(/(?: \d+)?\.oi$/, '');
+		return name.endsWith('.oi') && (stem === 'Untitled' || stem === untitledName());
+	},
+};
 const systemPropertySet = new Set(['Id', 'Format', 'Created']);
 
 /** No content: every block empty and no properties of your own (a blank note is never kept). */
@@ -136,20 +155,8 @@ export function isBlankNote(model: NoteModel): boolean {
 	return true;
 }
 
-function pad(value: number): string {
-	return String(value).padStart(2, '0');
-}
-
-/** `2026-09-30 14:05 -04:00` in local time, as note properties write dates. */
-export function nowText(date = new Date()): string {
-	const offset = -date.getTimezoneOffset();
-	const sign = offset >= 0 ? '+' : '-';
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())} ${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-}
-
-export function newNoteText(): string {
-	return `---\nCreated: ${nowText()}\nId: ${createNoteId()}\nFormat: ${formatName}\n---\n`;
-}
+// a new note's header and the time as notes write it live with the format (the AI writes notes too)
+export { newNoteText, nowText };
 
 /** A pane put beside `target`: in its row (or column) when the split goes that way, else the two in a new split where it was. */
 function insertBeside(layout: PaneLayout, target: string, pane: string, direction: 'Row' | 'Column', before: boolean): PaneLayout {
@@ -233,7 +240,7 @@ export class Workspace {
 	 * Runs `step` with the screen held: what it changes goes out as one round of events at the end,
 	 * so the screen goes straight from before to after (no empty or start screen between).
 	 */
-	private async hold<T>(step: () => Promise<T>): Promise<T> {
+	async hold<T>(step: () => Promise<T>): Promise<T> {
 		this.holdDepth++;
 		try {
 			return await step();
@@ -374,7 +381,51 @@ export class Workspace {
 
 	/** A note no tab holds any more stops being watched (a note in another pane still is). */
 	private letGo(note: OpenNote): void {
-		if (!this.tabList.some((tab) => tab.note === note)) this.forget(note);
+		if (this.tabList.some((tab) => tab.note === note)) return;
+		this.forget(note);
+		// a new note left (a blank one goes by itself, a written one stays): its making is no longer a step to take back
+		const key = this.madeStepMap.get(note);
+		if (key) {
+			this.madeStepMap.delete(note);
+			this.option.forgetStep?.(key);
+		}
+	}
+
+	/** The step that made a new note, while that note is still open (Ctrl+Z can take the making back). */
+	private readonly madeStepMap = new WeakMap<OpenNote, string>();
+	private madeCount = 0;
+
+	/** Making a note, as a step of Ctrl+Z: taken back while it is open and blank (its tab closes), made again by Redo. */
+	private recordMadeNote(first: OpenNote, folder: string | undefined): void {
+		if (!this.option.record) return;
+		const key = `New:Note:${++this.madeCount}`;
+		let made: OpenNote | undefined = first;
+		this.madeStepMap.set(first, key);
+		this.option.record(
+			key,
+			() => {
+				const note = made;
+				made = undefined;
+				if (note) void this.takeBackNote(note);
+			},
+			() =>
+				void this.newNote(folder, { history: false }).then((next) => {
+					if (!next) return;
+					made = next;
+					this.madeStepMap.set(next, key);
+					this.option.madeAgain?.(next);
+				}),
+		);
+	}
+
+	/** A new note's making taken back: still blank, its tab closes and its file, if written, goes for good. */
+	private async takeBackNote(note: OpenNote): Promise<void> {
+		this.madeStepMap.delete(note);
+		if (!isBlankNote(note.model)) return;
+		if (!note.external && note.savedText !== undefined && this.vault?.has(note.path)) await this.vault.deleteForever(note.path);
+		note.savedText = undefined;
+		for (const tab of this.tabList.filter((item) => item.note === note)) await this.dropTab(tab);
+		this.emit('Tree');
 	}
 
 	// ------------------------------------------------------------ vault
@@ -393,11 +444,47 @@ export class Workspace {
 			this.vault = vault;
 			this.source = source;
 			this.kind = 'Vault';
-			this.unsubscribeVault = vault.subscribe(() => this.emit('Tree'));
+			const stopTree = vault.subscribe(() => this.emit('Tree'));
+			// files another app changes (a sync client, another editor): what is open follows
+			const stopWatch = vault.watchOutside((changeList) => void this.changedOutside(changeList));
+			this.unsubscribeVault = () => {
+				stopTree();
+				stopWatch();
+			};
 			this.emit('Vault');
 			if (option.restore) await this.restoreTab();
 			return true;
 		});
+	}
+
+	/**
+	 * Notes open here that another app changed: one without changes of yours shows the file as it is
+	 * now (a step of its Ctrl+Z, so what it showed comes back); one with changes keeps yours, and a
+	 * message offers the file's. What the app itself just wrote is no change.
+	 */
+	private async changedOutside(changeList: readonly FileChange[]): Promise<void> {
+		const vault = this.vault;
+		if (!vault) return;
+		for (const change of changeList) {
+			if (change.kind !== 'Changed' || !isNote(change.path)) continue;
+			for (const note of this.openNoteList()) {
+				if (note.external || note.path !== change.path) continue;
+				let text: string;
+				try {
+					text = await vault.fs.read(change.path);
+				} catch {
+					continue;
+				}
+				if (this.vault !== vault || text === note.savedText || text === note.model.serialize()) continue;
+				const load = (): void => {
+					note.savedText = text;
+					note.model.setText(text);
+					this.setSaveState(note, 'Saved');
+				};
+				if (!this.isDirty(note)) load();
+				else this.option.notify(tr`“${stemOf(note.path)}” changed in another app while you were editing it. Yours is kept.`, { title: t('Show theirs'), run: load });
+			}
+		}
 	}
 
 	/** Leaves every tab (saving, or dropping blank Untitled notes) and closes the vault or files. */
@@ -706,17 +793,18 @@ export class Workspace {
 	 * A new note in a new tab: "Untitled.oi" in the vault (in the current folder or the root, a
 	 * setting), or an untitled note on its own. Nothing is written until it has content.
 	 */
-	async newNote(folder?: string): Promise<OpenNote | undefined> {
+	async newNote(folder?: string, option: { history?: boolean } = {}): Promise<OpenNote | undefined> {
 		const text = newNoteText();
 		let note: OpenNote;
 		if (this.vault) {
-			note = this.makeNote(this.freePath(folder ?? '', 'Untitled'), text, { savedText: undefined, autoNamed: true });
+			note = this.makeNote(this.freePath(folder ?? '', untitledName()), text, { savedText: undefined, autoNamed: true });
 		} else {
 			this.kind = 'File';
-			note = this.makeNote(this.freePath('', 'Untitled'), text, { savedText: undefined, autoNamed: true, external: true });
+			note = this.makeNote(this.freePath('', untitledName()), text, { savedText: undefined, autoNamed: true, external: true });
 		}
 		await this.place(note, true, true);
 		if (!this.vault) this.emit('Vault');
+		if (option.history !== false) this.recordMadeNote(note, folder);
 		return note;
 	}
 
@@ -892,15 +980,34 @@ export class Workspace {
 			this.option.notify(problem);
 			return undefined;
 		}
-		const oldName = stemOf(path);
+		const nameOf = (at: string): string => (isFolder ? baseName(at) : stemOf(at));
+		const oldName = nameOf(path);
 		const record = (next: string): void => {
-			if (!note || option.history === false || stemOf(next) === oldName) return;
-			// undo renames back (and redo again), in order with the note's edits
-			note.model.record({
-				label: 'Rename',
-				undo: () => void this.rename(note.path, oldName, { history: false }),
-				redo: () => void this.rename(note.path, stemOf(next), { history: false }),
-			});
+			const newName = nameOf(next);
+			if (option.history === false || newName === oldName) return;
+			// the note in front: a step of its history, in order with its edits
+			if (note && note === this.note) {
+				note.model.record({
+					label: 'Rename',
+					undo: () => void this.rename(note.path, oldName, { history: false }),
+					redo: () => void this.rename(note.path, newName, { history: false }),
+				});
+				return;
+			}
+			// a folder, a file, a note not in front: a step of the app's history
+			let after = next;
+			let before = path;
+			this.option.record?.(
+				`File:${++this.madeCount}`,
+				() =>
+					void this.rename(after, oldName, { history: false }).then((done) => {
+						if (done) before = done;
+					}),
+				() =>
+					void this.rename(before, newName, { history: false }).then((done) => {
+						if (done) after = done;
+					}),
+			);
 		};
 		// a note not written yet (or a single file) only changes its name here
 		if (note && (note.external || note.savedText === undefined)) {
@@ -939,14 +1046,22 @@ export class Workspace {
 	}
 
 	/** Moves a file or folder into another folder ('' = the vault root). */
-	async move(path: string, folder: string): Promise<void> {
+	async move(path: string, folder: string, option: { history?: boolean } = {}): Promise<void> {
 		const vault = this.vault;
-		if (!vault || parentPath(path) === folder) return;
+		const from = parentPath(path);
+		if (!vault || from === folder) return;
 		const name = path.split('/').pop()!;
 		try {
 			for (const note of this.openNoteList()) if (!note.external && isInside(note.path, path)) await this.save(false, note);
 			const result = await vault.rename(path, joinPath(folder, name), { updateLink: this.option.setting('File.UpdateLink') !== false });
 			this.afterMove(path, result.path);
+			// Ctrl+Z puts it back where it was; Ctrl+Shift+Z moves it again
+			if (option.history !== false)
+				this.option.record?.(
+					`File:${++this.madeCount}`,
+					() => void this.move(result.path, from, { history: false }),
+					() => void this.move(path, folder, { history: false }),
+				);
 		} catch (error) {
 			this.option.notify(error instanceof VaultError ? error.message : `Couldn’t move “${name}”.`);
 		}
@@ -967,6 +1082,7 @@ export class Workspace {
 			changed = true;
 		}
 		this.renamePlace(from, to);
+		this.option.moved?.(from, to);
 		if (changed) {
 			this.remember();
 			this.emit('Rename');
@@ -991,8 +1107,45 @@ export class Workspace {
 	 * Undo, which puts it back and shows the note again.
 	 */
 	async delete(path: string): Promise<boolean> {
+		const removed = await this.remove(path, true);
+		if (removed === undefined) return false;
+		if (removed === 'Blank') return true;
+		// Undo in its note, or Ctrl+Z: one step, taken back once (Ctrl+Shift+Z deletes it again, without asking)
+		const key = `File:${++this.madeCount}`;
+		let back = removed.bringBack;
+		const undo = (): void => {
+			const run = back;
+			back = undefined;
+			if (run) void run();
+		};
+		this.option.notify(removed.message, back ? { title: t('Undo'), run: () => (undo(), this.option.forgetStep?.(key)) } : undefined);
+		if (back)
+			this.option.record?.(key, undo, () => {
+				if (back) return;
+				void this.remove(path, false).then((again) => {
+					if (again && again !== 'Blank') back = again.bringBack;
+				});
+			});
+		return true;
+	}
+
+	/**
+	 * Deletes a file or folder (to the trash, or for good), asking first when `ask` and set to: what it
+	 * says, and what brings it back (none when it was too big to keep a copy of). 'Blank': a blank new note
+	 * that just went; undefined: nothing was deleted.
+	 */
+	/**
+	 * Takes away a file an action made (Ctrl+Z of a note a table made), as a delete does but without
+	 * asking or a message: the app's history has the step. Resolves to what brings it back.
+	 */
+	async takeBack(path: string): Promise<(() => Promise<void>) | undefined> {
+		const removed = await this.remove(path, false);
+		return removed && removed !== 'Blank' ? removed.bringBack : undefined;
+	}
+
+	private async remove(path: string, ask: boolean): Promise<'Blank' | { message: string; bringBack: (() => Promise<void>) | undefined } | undefined> {
 		const vault = this.vault;
-		if (!vault) return false;
+		if (!vault) return undefined;
 		const affected = this.tabList.filter((tab) => tab.note && !tab.note.external && isInside(tab.note.path, path));
 		const current = affected.find((tab) => tab.note!.path === path)?.note;
 		// a blank Untitled note that was never written just goes away
@@ -1000,15 +1153,15 @@ export class Workspace {
 			if (vault.has(path)) await vault.deleteForever(path);
 			for (const tab of affected) await this.dropTab(tab);
 			this.emit('Tree');
-			return true;
+			return 'Blank';
 		}
-		if (!vault.has(path)) return false;
+		if (!vault.has(path)) return undefined;
 		const browser = this.source?.kind === 'Browser';
 		const forGood = this.deletesForGood();
 		const folder = vault.kindOf(path) === 'Folder';
 		const name = `“${isNote(path) ? stemOf(path) : baseName(path)}”`;
 		const label = folder ? tr`the folder ${name}` : name;
-		if (browser || this.option.setting('File.ConfirmDelete') !== false) {
+		if (ask && (browser || this.option.setting('File.ConfirmDelete') !== false)) {
 			const what = folder ? tr`${label} and everything in it` : label;
 			const ok = await this.option.confirm(
 				browser
@@ -1019,7 +1172,7 @@ export class Workspace {
 				forGood ? t('Delete') : t('Move to trash'),
 				true,
 			);
-			if (!ok) return false;
+			if (!ok) return undefined;
 		}
 		// the note in front comes back with Undo
 		const reopen = this.note && !this.note.external && this.note.path === path ? path : undefined;
@@ -1044,15 +1197,13 @@ export class Workspace {
 			if (forGood) {
 				await vault.deleteForever(path);
 				const kept = snapshot;
-				this.option.notify(tr`Deleted ${label}.`, kept ? { title: t('Undo'), run: () => void this.undoDelete(vault, () => vault.putBack(kept), reopen) } : undefined);
-			} else {
-				const trashPath = await vault.trash(path);
-				this.option.notify(tr`Moved ${label} to the trash.`, { title: t('Undo'), run: () => void this.undoDelete(vault, () => vault.restore(trashPath), reopen) });
+				return { message: tr`Deleted ${label}.`, bringBack: kept ? () => this.undoDelete(vault, () => vault.putBack(kept), reopen) : undefined };
 			}
-			return true;
+			const trashPath = await vault.trash(path);
+			return { message: tr`Moved ${label} to the trash.`, bringBack: () => this.undoDelete(vault, () => vault.restore(trashPath), reopen) };
 		} catch {
 			this.option.notify(tr`Couldn’t delete ${label}.`);
-			return false;
+			return undefined;
 		}
 	}
 
@@ -1125,6 +1276,34 @@ export class Workspace {
 			this.option.notify(error instanceof VaultError ? error.message : 'Couldn’t make the folder.');
 			return undefined;
 		}
+	}
+
+	/**
+	 * A folder just made, once its name is given: named, it stays, its making one step of Ctrl+Z (taken
+	 * back while it is empty); left as it came (no name: Escape, or clicked away from Untitled), it goes,
+	 * as a blank new note does.
+	 */
+	async settleNewFolder(path: string, name: string | undefined): Promise<void> {
+		const vault = this.vault;
+		if (!vault || vault.kindOf(path) !== 'Folder') return;
+		const empty = (at: string): boolean => this.vault === vault && vault.kindOf(at) === 'Folder' && vault.childList(at).length === 0;
+		if (name === undefined) {
+			if (empty(path)) await vault.deleteForever(path);
+			return;
+		}
+		let at = name === baseName(path) ? path : ((await this.rename(path, name, { history: false })) ?? path);
+		const parent = parentPath(at);
+		const folderName = baseName(at);
+		this.option.record?.(
+			`New:Folder:${++this.madeCount}`,
+			() => {
+				if (empty(at)) void vault.deleteForever(at);
+			},
+			() => {
+				if (this.vault !== vault || vault.has(at)) return;
+				void vault.createFolder(parent, folderName).then((made) => (at = made));
+			},
+		);
 	}
 
 	// ------------------------------------------------------------ the graph and history, per tab

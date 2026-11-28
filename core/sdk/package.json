@@ -5,8 +5,11 @@
 	"description": "Public types for OI module and plugin authors",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./zip": "./src/zip.ts",
+		"./color": "./src/color.ts"
 	},
 	"dependencies": {
 		"@octaether/core-format": "*",

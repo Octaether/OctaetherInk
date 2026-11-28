@@ -1,4 +1,4 @@
-import type { BlockTypeDefinition, ModuleDefinition, RenderContext, ResolvedBlock } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ModuleDefinition, type RenderContext, type ResolvedBlock, escapeHtml } from '@octaether/core-sdk';
 import { type MacroScope, type MathProblem, defineMacro, expandMacro, tokenize } from './parse';
 import { Parser } from './parser';
 import { toMathML } from './mathml';
@@ -16,6 +16,8 @@ export interface RenderMathOption {
 	/** Added to every source span (inline math inside a paragraph). */
 	offset?: number;
 	macroScope?: MacroScope;
+	/** Where ^ and _ go (the block's Limit): Auto, Above, or Side. */
+	limit?: 'Auto' | 'Above' | 'Side';
 	resolveColor(value: string): string | undefined;
 }
 
@@ -30,21 +32,17 @@ export function renderMath(source: string, option: RenderMathOption): RenderMath
 	const scope: MacroScope = new Map(option.macroScope ?? builtInMacroScope);
 	const tokenList = expandMacro(tokenize(source, option.offset ?? 0), scope, problemList);
 	const root = new Parser(tokenList, problemList).parseDocument();
-	return { mathml: toMathML(root, { display: option.display, resolveColor: option.resolveColor }), problemList };
-}
-
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+	return { mathml: toMathML(root, { display: option.display, limit: option.limit, resolveColor: option.resolveColor }), problemList };
 }
 
 const mathStyle = `
 .oi-note { counter-reset: oi-equation; }
-.oi-math { font-family: var(--oi-font-math); }
+.oi-math { font-family: var(--oi-font-math); color: var(--oi-math-text, inherit); }
 /* the wrapper scrolls a wide equation: WebKit sizes <math display="block"> to its content */
 .oi-math-display { overflow-x: auto; overflow-y: hidden; padding: 0.1em 0; }
 .oi-math-display > math { margin: 0.2em 0; }
-.oi-math :is(mi, mn, mo, mtext)[data-oi-s] { border-radius: 2px; }
-.oi-frame:not([data-oi-editing]) .oi-math :is(mi, mn, mo, mtext)[data-oi-s]:hover { background: var(--oi-hover, color-mix(in srgb, var(--oi-color-accent) 30%, transparent)); border-radius: 2px; cursor: text; }
+.oi-math :is(mi, mn, mo, mtext)[data-oi-s] { border-radius: var(--oi-radius-inline, 4px); }
+.oi-frame:not([data-oi-editing]) .oi-math :is(mi, mn, mo, mtext)[data-oi-s]:hover { background: var(--oi-hover, color-mix(in srgb, var(--oi-color-accent) 30%, transparent)); border-radius: var(--oi-radius-inline, 4px); cursor: text; }
 .oi-read-only .oi-frame .oi-math :is(mi, mn, mo, mtext)[data-oi-s]:hover { background: none; cursor: auto; }
 .oi-math-error { color: var(--oi-color-danger); }
 .oi-math-problem { font-size: 0.8em; color: var(--oi-color-danger); margin-top: 2px; }
@@ -60,8 +58,13 @@ const fontMap: Readonly<Record<string, string>> = {
 	'Noto Sans Math': "'Noto Sans Math', math",
 };
 
+/** A block's `Limit` (Above, Side), Auto otherwise. */
+function limitOf(value: unknown): RenderMathOption['limit'] {
+	return value === 'Above' || value === 'Side' ? value : 'Auto';
+}
+
 function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext): void {
-	const { mathml, problemList } = renderMath(block.body, { display: true, resolveColor: context.resolveColor });
+	const { mathml, problemList } = renderMath(block.body, { display: true, limit: limitOf(block.property.get('Limit')), resolveColor: context.resolveColor });
 	const showError = context.setting('Math.ShowError') !== false;
 	const problemText =
 		problemList.length && showError
@@ -79,6 +82,9 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 
 const mathBlockType: BlockTypeDefinition = {
 	name: 'Math',
+	// a theme can color equations apart from the text around them
+	token: { 'Math.Text': { Light: 'inherit', Dark: 'inherit', title: 'Equation' } },
+	tokenSample: () => `<div data-token="Math.Text" style="font:italic 22px var(--oi-font-math);text-align:center;padding:14px;color:var(--oi-math-text, var(--oi-color-text))">e<sup style="font-size:0.6em">iπ</sup> + 1 = 0</div>`,
 	content: 'Raw',
 	guide: () => import('./guide').then((module) => module.mathGuide),
 	// $$x^2$$ on one line, or $$ … $$ around several, as in Obsidian
@@ -96,8 +102,8 @@ const mathBlockType: BlockTypeDefinition = {
 	},
 	edit: { kind: 'SourcePreview' },
 	inline: {
-		render(content, _property, context, offset) {
-			return renderMath(content, { display: false, offset, resolveColor: context.resolveColor }).mathml;
+		render(content, property, context, offset) {
+			return renderMath(content, { display: false, offset, limit: limitOf(property.get('Limit')), resolveColor: context.resolveColor }).mathml;
 		},
 	},
 	templateList: [{ title: 'Math', icon: '∑', source: 'Math:', keywordList: ['equation', 'latex', 'tex', 'formula'], explain: 'Display math in TeX; in a sentence write {Math: …}' }],

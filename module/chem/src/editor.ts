@@ -16,7 +16,8 @@
 //           Undo / Redo (your keys for them; Ctrl+Z, Ctrl+Shift+Z), Delete, Esc; Enter (Ctrl+Enter in the text) or Done puts it into the note
 
 import type { PropertyMap, PropertyValue } from '@octaether/core-format';
-import { type BoardItem, type ColorPicker, type HotkeyLookup, normalizeHex, t } from '@octaether/core-sdk';
+import { type BoardItem, type ColorPicker, type HotkeyLookup, escapeHtml as escapeXml, installStyle, normalizeHex, t } from '@octaether/core-sdk';
+import { drawingCommandList, setDrawingChoose } from './drawing-command';
 import { type ArrowCurve, type ArrowKind, arrowCurve, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, curveForOffset, nearestOnArrow, readAt, readHead, readKind, sampleCurve } from '@octaether/module-board';
 import { type BoardBlock, type BoardDrawing, type StructureDrawing, boardScale, cloneBoard, loadBoard, loadStructure, numberOf, readBoardText, syncBoard, syncStructure, writeBoard } from './drawing';
 import { characterWidth } from './formula';
@@ -119,42 +120,7 @@ interface ToolGroup {
 	chemistry?: boolean;
 }
 
-/**
- * The drawing tool's commands (`Drawing.<tool>`): a key picks a tool while the tool is open. They are
- * listed, and changed, in Setting → Hotkey; their context is `Drawing`, so they never act in the note.
- * Keys that act on what the pointer is over come first (an element letter on an atom, 1–3 on a bond).
- */
-export const drawingCommandList: readonly { tool: string; title: string; key: readonly string[] }[] = [
-	{ tool: 'Select', title: 'select and move', key: ['V'] },
-	{ tool: 'Erase', title: 'erase', key: ['E'] },
-	{ tool: 'Single', title: 'single bond', key: ['1'] },
-	{ tool: 'Double', title: 'double bond', key: ['2'] },
-	{ tool: 'Triple', title: 'triple bond', key: ['3'] },
-	{ tool: 'Wedge', title: 'wedge bond', key: ['W'] },
-	{ tool: 'Hash', title: 'hashed wedge bond', key: ['Shift+W'] },
-	{ tool: 'Benzene', title: 'benzene ring', key: ['R'] },
-	{ tool: 'Ring6', title: 'cyclohexane', key: ['6'] },
-	{ tool: 'Ring5', title: 'cyclopentane', key: ['5'] },
-	{ tool: 'Ring4', title: 'cyclobutane', key: ['4'] },
-	{ tool: 'Ring3', title: 'cyclopropane', key: [] },
-	{ tool: 'LonePair', title: 'lone pair', key: ['D'] },
-	{ tool: 'Radical', title: 'radical', key: ['Shift+D'] },
-	{ tool: 'Plus', title: 'positive charge', key: ['Plus', 'Shift+Plus'] },
-	{ tool: 'Minus', title: 'negative charge', key: ['-'] },
-	{ tool: 'Curved', title: 'curved arrow', key: ['A'] },
-	{ tool: 'Fishhook', title: 'fishhook arrow', key: ['Shift+A'] },
-	{ tool: 'Reaction', title: 'straight (reaction) arrow', key: ['Y'] },
-	{ tool: 'Equilibrium', title: 'equilibrium arrow', key: ['Shift+Y'] },
-	{ tool: 'Retro', title: 'retrosynthesis arrow', key: [] },
-	{ tool: 'Text', title: 'text', key: ['T'] },
-	{ tool: 'Color', title: 'color', key: ['G'] },
-];
-
-/** The open drawing tool picks a tool (a Drawing command run from a macro or the hotkey list). */
-let activeChoose: ((tool: string) => void) | undefined;
-export function chooseDrawingTool(tool: string): void {
-	activeChoose?.(tool);
-}
+export { chooseDrawingTool, drawingCommandList } from './drawing-command';
 
 /** A keydown as a key name like the defaults above (`V`, `Shift+W`, `1`, `+`), when no app gives its own lookup. */
 function defaultChord(event: KeyboardEvent): string {
@@ -248,30 +214,30 @@ const toolGroupList: readonly (ToolGroup | 'Separator')[] = [
 
 export const structureEditorStyle = `
 .oi-draw-backdrop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 12px; background: rgba(0, 0, 0, 0.4); }
-.oi-draw { width: min(1100px, 100%); height: min(720px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: var(--oi-color-background); color: var(--oi-color-text); border: 1px solid var(--oi-color-border); border-radius: 10px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); overflow: hidden; font-family: var(--oi-font-body); font-size: 14px; }
+.oi-draw { width: min(1100px, 100%); height: min(720px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: var(--oi-color-background); color: var(--oi-color-text); border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-block, 8px); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); overflow: hidden; font-family: var(--oi-font-body); font-size: 14px; }
 .oi-draw-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--oi-color-border); }
 .oi-draw-title { font-weight: 600; margin-inline-end: 4px; }
 .oi-draw-element { display: flex; gap: 2px; flex-wrap: wrap; }
 .oi-draw-space { flex: 1; }
 .oi-draw button, .oi-draw select { font: inherit; color: inherit; cursor: pointer; }
-.oi-draw-element button, .oi-draw-tool button, .oi-draw-small { min-width: 32px; height: 32px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; background: transparent; }
+.oi-draw-element button, .oi-draw-tool button, .oi-draw-small { min-width: 32px; height: 32px; padding: 0 7px; border: 1px solid transparent; border-radius: var(--oi-radius-control, 6px); background: transparent; }
 .oi-draw-element button:hover, .oi-draw-tool button:hover, .oi-draw-small:hover { background: var(--oi-color-surface2); }
 .oi-draw button.active { background: color-mix(in srgb, var(--oi-color-accent) 16%, transparent); border-color: color-mix(in srgb, var(--oi-color-accent) 55%, transparent); color: var(--oi-color-accent); }
-.oi-draw-primary { height: 32px; padding: 0 14px; border: none; border-radius: 6px; background: var(--oi-color-accent); color: var(--oi-color-background) !important; font-weight: 600; }
-.oi-draw-secondary { height: 32px; padding: 0 12px; border: 1px solid var(--oi-color-border); border-radius: 6px; background: transparent; }
+.oi-draw-primary { height: 32px; padding: 0 14px; border: none; border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-accent); color: var(--oi-color-background) !important; font-weight: 600; }
+.oi-draw-secondary { height: 32px; padding: 0 12px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: transparent; }
 .oi-draw-main { position: relative; display: flex; min-height: 0; }
 .oi-draw-group { position: relative; }
 .oi-draw-symbol { display: inline-block; min-width: 20px; font: 600 15px/1 var(--oi-font-body); text-align: center; }
 .oi-draw-group[data-group="Element"] { display: none; }
 .oi-draw-element[hidden] { display: none !important; }
 .oi-draw-group.has-more::after { content: ''; position: absolute; right: 3px; bottom: 3px; border: 3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; opacity: 0.55; }
-.oi-draw-flyout { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.oi-draw-flyout { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-menu, 8px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
 .oi-draw-flyout[hidden], .oi-draw-menu[hidden] { display: none; }
-.oi-draw-flyout button { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: start; white-space: nowrap; }
+.oi-draw-flyout button { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px 0 6px; border: 1px solid transparent; border-radius: var(--oi-radius-control, 6px); background: transparent; text-align: start; white-space: nowrap; }
 .oi-draw-flyout button:hover { background: var(--oi-color-surface2); }
 .oi-draw-flyout button span { font-size: 13px; }
-.oi-draw-menu { position: absolute; z-index: 6; min-width: 180px; padding: 4px; background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 13px; }
-.oi-draw-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 10px 0 6px; border: none; border-radius: 5px; background: transparent; text-align: start; }
+.oi-draw-menu { position: absolute; z-index: 6; min-width: 180px; padding: 4px; background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-menu, 8px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 13px; }
+.oi-draw-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 10px 0 6px; border: none; border-radius: var(--oi-radius-highlight, 6px); background: transparent; text-align: start; }
 .oi-draw-menu button:hover { background: var(--oi-color-surface2); }
 .oi-draw-menu .check { width: 14px; color: var(--oi-color-accent); }
 .oi-draw-menu hr { border: none; border-top: 1px solid var(--oi-color-border); margin: 4px 2px; }
@@ -282,12 +248,12 @@ export const structureEditorStyle = `
 .oi-draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; outline: none; }
 .oi-draw-canvas text { font-family: var(--oi-font-body); fill: currentColor; stroke: none; }
 .oi-draw-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.oi-draw-block { position: absolute; width: max-content; max-width: 28em; line-height: 1.6; font-family: var(--oi-font-body); border-radius: 4px; }
+.oi-draw-block { position: absolute; width: max-content; max-width: 28em; line-height: 1.6; font-family: var(--oi-font-body); border-radius: var(--oi-radius-inline, 4px); }
 .oi-draw-block p { margin: 0; }
 .oi-draw-block.oi-draw-label { max-width: 16em; line-height: 1.3; text-align: center; }
 .oi-draw-block.selected { outline: 2px solid color-mix(in srgb, var(--oi-color-accent) 60%, transparent); outline-offset: 2px; background: color-mix(in srgb, var(--oi-color-accent) 8%, transparent); }
 .oi-draw-block.oi-draw-source-text { font-family: var(--oi-font-code); font-size: 0.8em; color: var(--oi-color-text-muted); white-space: pre; }
-.oi-draw-inline { position: absolute; z-index: 3; box-sizing: content-box; min-width: 4em; margin: -3px 0 0 -5px; padding: 2px 4px; border: none; border-radius: 4px; outline: 1.5px dashed color-mix(in srgb, var(--oi-color-accent) 70%, transparent); outline-offset: 1px; background: color-mix(in srgb, var(--oi-color-background) 92%, transparent); color: inherit; font-family: var(--oi-font-body); line-height: 1.6; resize: none; overflow: hidden; white-space: pre; }
+.oi-draw-inline { position: absolute; z-index: 3; box-sizing: content-box; min-width: 4em; margin: -3px 0 0 -5px; padding: 2px 4px; border: none; border-radius: var(--oi-radius-inline, 4px); outline: 1.5px dashed color-mix(in srgb, var(--oi-color-accent) 70%, transparent); outline-offset: 1px; background: color-mix(in srgb, var(--oi-color-background) 92%, transparent); color: inherit; font-family: var(--oi-font-body); line-height: 1.6; resize: none; overflow: hidden; white-space: pre; }
 .oi-draw-block.editing { visibility: hidden; }
 @media (pointer: coarse) {
 	.oi-draw-element button, .oi-draw-tool button, .oi-draw-small { min-width: 40px; height: 40px; }
@@ -314,10 +280,6 @@ export const structureEditorStyle = `
 }
 `;
 
-function escapeXml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-}
-
 function number(value: number): string {
 	return (Math.round(value * 100) / 100).toString();
 }
@@ -333,6 +295,8 @@ const sideDirection: Readonly<Record<string, Point>> = { north: { x: 0, y: -1 },
 
 /** Opens the editor over the page; returns a function that closes it without saving. */
 export function openStructureEditor(option: StructureEditorOption): () => void {
+	// this file loads when the tool first opens: its look comes with it
+	installStyle('oi-chem-structure-editor', structureEditorStyle);
 	const sceneOption = option.scene ?? {};
 	const metric = { emPx: option.emPx ?? 16, option: sceneOption };
 	const boardMode = option.board !== undefined;
@@ -864,6 +828,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 
 	let problem = '';
 	const render = (): void => {
+		paintNew();
 		if (dirty && !press) sync();
 		const { width, height } = size();
 		svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -951,7 +916,36 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	// ------------------------------------------------------------ editing
 
 	/** Marks the drawing as changed; call it before changing anything (one undo step per gesture). */
+	/**
+	 * The color chosen with the Color tool is also the pen's: atoms, bonds, arrows, and text drawn after it
+	 * come in it, whatever tool draws them, until None is picked. `knownSet` is what was there before the
+	 * change at hand, so only new things take it.
+	 */
+	let penColor: string | undefined;
+	let knownSet: Set<string> | undefined;
+	const idSetOf = (): Set<string> => new Set([...graph.atomList.map((atom) => `a${atom.id}`), ...graph.bondList.map((bond) => `b${bond.id}`), ...(board?.blockList ?? []).map((block) => `k${block.id}`)]);
+	const paintNew = (): void => {
+		if (!penColor || !knownSet) return;
+		for (const atom of graph.atomList) {
+			if (knownSet.has(`a${atom.id}`)) continue;
+			knownSet.add(`a${atom.id}`);
+			atom.color ??= penColor;
+		}
+		for (const bond of graph.bondList) {
+			if (knownSet.has(`b${bond.id}`)) continue;
+			knownSet.add(`b${bond.id}`);
+			bond.color ??= penColor;
+		}
+		for (const block of board?.blockList ?? []) {
+			if (knownSet.has(`k${block.id}`)) continue;
+			knownSet.add(`k${block.id}`);
+			if (!block.property.has('Color')) block.property.set('Color', penColor);
+		}
+	};
+
 	const edit = (): void => {
+		paintNew();
+		knownSet = idSetOf();
 		if (!dirty) pending = snapshot();
 		dirty = true;
 		typing = false;
@@ -986,6 +980,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			board = cloneBoard(state.board);
 			graph = board.graph;
 		}
+		knownSet = idSetOf();
 		selection = new Set();
 		blockSelection = new Set();
 		hover = {};
@@ -1993,6 +1988,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			structure = loadStructure(source.value, sceneOption);
 			graph = structure.graph;
 		}
+		knownSet = idSetOf();
 		selection = new Set();
 		blockSelection = new Set();
 		hover = {};
@@ -2076,7 +2072,17 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			const button = dialog.querySelector<HTMLElement>('[data-group="Color"]');
 			const rect = button?.getBoundingClientRect();
 			pickColor({ x: rect ? rect.right + 6 : 80, y: rect ? rect.top : 80 }, tool.kind === 'Color' && tool.color.startsWith('#') ? tool.color : undefined, (color) => {
-				if (!color) return;
+				// None: the pen draws in the text color again
+				if (!color) {
+					penColor = undefined;
+					const member = groupOf('Color')?.memberList[0];
+					if (button && member) {
+						button.innerHTML = member.icon;
+						button.title = member.title;
+					}
+					return;
+				}
+				penColor = color;
 				choose('Color', { kind: 'Color', color }, draw);
 			});
 			return;
@@ -2092,7 +2098,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				// a color of your own shows as itself
 				const own = next.kind === 'Color' && next.color !== '' ? (option.resolveColor?.(next.color) ?? normalizeHex(next.color)) : undefined;
 				button.innerHTML = own ? swatch(own) : member.icon;
-				button.title = own && next.kind === 'Color' ? `${next.color}: click an atom, a bond, an arrow, or text to color it; right-click takes the color away` : member.title;
+				button.title = own && next.kind === 'Color' ? `${next.color}: what you draw next is in it; click an atom, a bond, an arrow, or text to color it; right-click takes the color away; None stops it` : member.title;
 			}
 		}
 		if (next.kind !== 'Select') {
@@ -2118,7 +2124,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		closeInline(save);
 		if (save && dirty) sync();
 		closed = true;
-		activeChoose = undefined;
+		setDrawingChoose(undefined);
 		document.removeEventListener('keydown', onKey, true);
 		resizeObserver?.disconnect();
 		backdrop.remove();
@@ -2162,9 +2168,9 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		choose(member.id, member.tool);
 		return true;
 	};
-	activeChoose = (tool) => {
+	setDrawingChoose((tool) => {
 		if (pickTool(tool)) render();
-	};
+	});
 
 	const onKey = (event: KeyboardEvent): void => {
 		const target = event.target as HTMLElement;

@@ -5,6 +5,7 @@
 	"description": "OI TikZ module: own TikZ-subset parser and renderer (draw, fill, node, foreach, plot)",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

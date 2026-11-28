@@ -3,7 +3,7 @@
 
 export const columnGuide = String.raw`One column of a Grid; written only inside a Grid (see Grid).`;
 
-export const calloutGuide = String.raw`A titled, colored box around blocks. Kind is Note, Info, Tip, Success, Question, Warning, Danger, Bug, Example, or Quote; the title after the colon is optional.
+export const calloutGuide = String.raw`A titled, colored box around blocks. Kind is Note, Info, Tip, Success, Question, Warning, Danger, Bug, Example, or Quote; the title after the colon is optional; Collapsed: True folds it to its title (the reader opens it).
 
 <example>
 Callout {Kind: Warning}: Check the units

@@ -1,0 +1,76 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Basic]
+
+Everything in a note is a **block**: this paragraph, each list item below, an equation, a table. You write blocks, move them, and put blocks inside blocks. This note shows how, step by step.
+
+## Try it
+
+1. **Click anywhere in this sentence.** The paragraph turns into its own source exactly where you clicked, with the caret on that character. Type a word, then press `Esc` to leave.
+2. **Make a block.** Click at the end of the last line of this note, press `Enter`, and type `/`. A menu lists every kind of block; type `math` and press `Enter`. Write `a^2 + b^2 = c^2` and press `Esc`.
+3. **Change a block's type.** Click the equation you made: its source starts with `Math:`. That header is the block's type, and the text after the colon is its content.
+4. **Move it.** Hold `Alt` (`Option` on a Mac) and drag the equation by any part of it. A line shows where it will land; drop it above this list.
+5. **Put two blocks side by side.** `Alt` + drag a block onto the right edge of another: they become two columns.
+6. **Undo.** `Ctrl+Z` takes back each step, the move and the columns included.
+
+## The three views
+
+| View | What you see | Keys |
+|:--|:--|:--|
+| **Edit** | Blocks drawn as they look; a click turns one block into its source | `Ctrl+E` switches with Read |
+| **Read** | Blocks drawn, and nothing changes by accident; links, to-dos, and tags still work | `Ctrl+E` |
+| **Source** | The whole file as text, like a code editor | `Ctrl+Shift+E` |
+
+The buttons at the top right of a note switch them too. Two panes can show the same note in two views at once (see [[Organize]]).
+
+## Writing
+
+- `Enter` at the end of a line starts a new block; `Backspace` at the start of one joins it to the block above.
+- `Tab` puts a block inside the one above it, and `Shift+Tab` brings it back out:
+	- A block inside a block can be anything, such as an equation:
+		Math: e^{i\pi} + 1 = 0
+- **Select text** for the format bar: bold, italic, strikethrough, highlight, code, math, link, and color.
+- **Any block fits in a sentence** as `{Type: …}`: water is {Chem: H_2O}, and {Math: \frac{d}{dx}x^2 = 2x}.
+- A header typed alone in a paragraph, such as `Code: Python`, then `Enter`, turns the paragraph into that block. So does a Markdown symbol: three backticks for code, `$$` for math.
+
+## Moving and selecting
+
+- **Hold `Alt` and drag** any block from anywhere on it. While `Alt` is held, the block under the pointer is outlined with its type, and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back in.
+- **Where it lands:** a line shows the spot. Over the middle of a block it goes inside; on the left or right edge of a block the two go **side by side** in columns. An emptied column goes away.
+- **`Esc`** while writing selects the whole block, and `Esc` again the block around it. A selected block drags from anywhere, and `Delete` removes it.
+- **On a touch screen**, hold a block, then drag it; let go without moving for its menu.
+- Prefer a handle? *Setting → Editor → Show the block handle* puts `⋮⋮` and `+` beside the block under the mouse.
+
+## A block's menu
+
+Right-click a block (long-press on touch) for its menu:
+
+| Item | What it does |
+|:--|:--|
+| *Turn into* | Makes it another kind of block, keeping its text |
+| *Add block below* | The same list as `/` |
+| *Full width* | A block at the top of the note wider than the text (good for a calendar or a big table) |
+| *Theme* | This block in a theme of its own (see [[Theme]]) |
+| *Save as picture* | A PNG of the block |
+| *Duplicate*, *Move up*, *Move down* | `Ctrl+D`, `Alt+↑`, `Alt+↓` |
+| *Copy as OI text* | Its text, to paste anywhere |
+| *Ask AI* | About this block (see [[AI]]) |
+
+## The file behind a block
+
+Callout {Kind: Info}: One rule for every block
+	A block is its type, settings in braces, a colon, and its content: `Math {Numbered: True}: E = mc^2`. Longer content goes on the indented lines below. Text is Markdown, and needs no header. The **Source** view shows it all, and you can edit there as in any text editor.
+
+Settings in braces work the same on every block: `Color`, `Background`, `Font`, `Size`, `Width`, `Align`, `Border`, `Radius`, `Padding`, `Theme`, and each block's own (a plot's `X: [-6, 6]`, a callout's `Kind: Tip`).
+
+Text {Background: AccentSoft, Padding: 10px, Radius: 8px}: This paragraph has a background and padding of its own: `Text {Background: AccentSoft, Padding: 10px, Radius: 8px}:`.
+
+## When something can't be drawn
+
+Nothing is lost. A block that can't be drawn keeps its text, in a dashed box: amber when its module is off (*Setting → Module* turns it back on), red when its text has a mistake, which the box explains.
+
+**Next:** [[Organize]] · [[Text]] · Back to [[Welcome]]

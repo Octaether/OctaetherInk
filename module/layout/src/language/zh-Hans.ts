@@ -14,6 +14,16 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Blocks side by side; stacks on phones": "块并排排列；在手机上堆叠",
 	"Expand": "展开",
 	"Collapse": "折叠",
+	"Note": "笔记",
+	"Info": "信息",
+	"Tip": "提示",
+	"Success": "成功",
+	"Question": "问题",
+	"Warning": "警告",
+	"Danger": "危险",
+	"Bug": "缺陷",
+	"Example": "示例",
+	"Quote": "引用",
 };
 
 export default dictionary;

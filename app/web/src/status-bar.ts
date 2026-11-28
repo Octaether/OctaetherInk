@@ -1,6 +1,7 @@
 // The status bar (bottom right, as in Obsidian). The app shows whether the note is saved and,
 // in the Source view, where the cursor is; modules and plugins add their own items (the Text
-// module adds word and character counts). Every item can be switched off in Setting → Appearance.
+// module adds word and character counts). Every item can be switched off: by the theme in use (the
+// theme editor's Layout part), else in Setting → Appearance.
 
 import type { Registry } from '@octaether/core-render';
 import type { StatusItemDefinition } from '@octaether/core-sdk';
@@ -16,6 +17,8 @@ export interface StatusBarOption {
 	selection(): string;
 	cursor(): { line: number; column: number } | undefined;
 	save(): void;
+	/** The items the theme in use shows, in its order (undefined: as Setting has them). */
+	themeStatus?(): readonly string[] | undefined;
 }
 
 /** The app's own items; module and plugin items come from the registry. */
@@ -65,6 +68,7 @@ export function appStatusItemList(option: Pick<StatusBarOption, 'workspace' | 'c
 /** Items that start switched off. */
 const offByDefault = new Set(['App.BlockCount']);
 
+/** Whether the bar shows an item as Setting has it (a theme with a list of its own decides instead), else its default. */
 export function isStatusItemOn(setting: SettingStore, id: string): boolean {
 	const value = setting.get(`Status.${id}`);
 	return value === undefined ? !offByDefault.has(id) : value === true;
@@ -87,6 +91,15 @@ export class StatusBar {
 		return [...appStatusItemList(this.option), ...this.option.registry.statusItemList()].sort((left, right) => (left.order ?? 50) - (right.order ?? 50));
 	}
 
+	/** What the bar shows, left to right: the theme's list (an item whose module is off left out), else as Setting has them. */
+	shownList(): StatusItemDefinition[] {
+		const all = this.itemList();
+		const order = this.option.themeStatus?.();
+		if (!order) return all.filter((item) => isStatusItemOn(this.option.setting, item.id));
+		const byId = new Map(all.map((item) => [item.id, item]));
+		return order.map((id) => byId.get(id)).filter((item): item is StatusItemDefinition => item !== undefined);
+	}
+
 	schedule(): void {
 		if (this.frame) return;
 		this.frame = requestAnimationFrame(() => {
@@ -103,8 +116,7 @@ export class StatusBar {
 		}
 		const context = { note: note.model, selection: this.option.selection() };
 		const partList: string[] = [];
-		for (const item of this.itemList()) {
-			if (!isStatusItemOn(this.option.setting, item.id)) continue;
+		for (const item of this.shownList()) {
 			let text: string | undefined;
 			try {
 				text = item.text(context);

@@ -51,6 +51,36 @@ export function assignBlockId(document: NoteDocument, node: BlockNode): string {
 	return node.id;
 }
 
+function pad(value: number): string {
+	return String(value).padStart(2, '0');
+}
+
+/** `2026-09-30 14:05 -04:00` in local time, as note properties write dates. */
+export function nowText(date = new Date()): string {
+	const offset = -date.getTimezoneOffset();
+	const sign = offset >= 0 ? '+' : '-';
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())} ${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+}
+
+/** The header of a new note: when it was made, its ID, and the format. */
+export function newNoteText(date = new Date()): string {
+	return `---\nCreated: ${nowText(date)}\nId: ${createNoteId(date.getTime())}\nFormat: ${formatName}\n---\n`;
+}
+
+/**
+ * A new note's text with the header every note has: the app's own (`Created`, `Id`, `Format`) added
+ * on top when there is none, or the keys it lacks added to the header it has (`Theme:`, `Layout:`
+ * and the rest kept as written).
+ */
+export function withNoteHeader(text: string, date = new Date()): string {
+	const match = /^---\r?\n([\s\S]*?)(?:^|\r?\n)---[ \t]*(?:\r?\n|$)/.exec(text);
+	if (!match) return `${newNoteText(date)}${text.startsWith('\n') || text === '' ? '' : '\n'}${text}`;
+	const lineList = match[1] === '' ? [] : match[1]!.split(/\r?\n/);
+	const has = (key: string): boolean => lineList.some((line) => line.startsWith(`${key}:`));
+	const head = [...(has('Created') ? [] : [`Created: ${nowText(date)}`]), ...lineList, ...(has('Id') ? [] : [`Id: ${createNoteId(date.getTime())}`]), ...(has('Format') ? [] : [`Format: ${formatName}`])];
+	return `---\n${head.join('\n')}\n---\n${text.slice(match[0].length)}`;
+}
+
 /** Ensures the note has `Id` and `Format` properties (added at the end, system fields last). */
 export function ensureNoteProperty(document: NoteDocument): boolean {
 	const section: PropertySection = document.front ?? { level: 0, entryList: [], problemList: [] };

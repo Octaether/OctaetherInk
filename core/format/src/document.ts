@@ -51,6 +51,11 @@ export interface BlockNode {
 	/** Optional persistent ID (`^id`), written only when something links to the block. */
 	id: string | undefined;
 	property: PropertyMap;
+	/**
+	 * The `{…}` after the type as typed, when it doesn't read as properties (`{Source: tag:Guide, Basic}`):
+	 * kept and written back unchanged, so a slip never erases what was typed. `property` is then empty.
+	 */
+	propertyText?: string;
 	/** Raw blocks: the verbatim body. Item blocks: their own text (Text: Markdown; containers: usually ''). */
 	body: string;
 	/** Child blocks (Item blocks only). */
@@ -456,12 +461,14 @@ class NoteParser {
 
 	block(index: number, end: number, level: number, header: HeaderMatch): { node: BlockNode; next: number } {
 		let property: PropertyMap = new Map();
+		let propertyText: string | undefined;
 		if (header.propLineList) {
 			property = parseBlockMap(header.propLineList, level + 1, header.propLineIndex, this.problemList);
 		} else if (header.propText !== undefined) {
 			const result = parseFlowMapText(header.propText);
 			if (result.problem) this.problemList.push({ line: index, message: `block properties: ${result.problem}` });
 			property = result.value;
+			if (result.problem) propertyText = header.propText.trim();
 		}
 		const content = this.option.contentKind(header.type);
 		const argumentKey = this.option.argumentKey(header.type);
@@ -479,6 +486,7 @@ class NoteParser {
 			version: header.version,
 			id: header.id,
 			property,
+			...(propertyText !== undefined ? { propertyText } : {}),
 			body: '',
 			childList: [],
 			content,
@@ -787,7 +795,7 @@ function blockHeadLineList(node: BlockNode, option: ResolvedOption): string[] {
 	const bodyLineList = (): string[] => (node.body === '' ? [] : node.body.split('\n').map((line) => (line === '' ? '' : bodyIndent + line)));
 	// `Type {Props}:` on one line, or the props on lines of their own when that line is long
 	const headOf = (property: PropertyMap, suffix: string): string[] => {
-		const propText = property.size > 0 ? ` ${formatInline(property, true)}` : '';
+		const propText = property.size > 0 ? ` ${formatInline(property, true)}` : node.propertyText !== undefined ? ` ${node.propertyText}` : '';
 		const oneLine = `${indent}${head}${propText}`;
 		if (propText === '' || oneLine.length <= maxInlineWidth) return [oneLine + suffix];
 		return [`${indent}${head} {`, ...[...property].flatMap(([key, value]) => formatPairLineList(key, value, node.level + 1)), `${indent}}${suffix}`];
@@ -825,7 +833,7 @@ function withArgument(property: PropertyMap, argumentKey: string, value: string 
 /** The block written with its alias (```Python … ```, $$ … $$), or undefined when the alias is off or can't hold it. */
 function aliasLineList(node: BlockNode, option: ResolvedOption): string[] | undefined {
 	const used = node.alias;
-	if (used === undefined || node.content !== 'Raw' || node.version > 1) return undefined;
+	if (used === undefined || node.content !== 'Raw' || node.version > 1 || node.propertyText !== undefined) return undefined;
 	const candidateList = option.aliasList.filter((alias) => alias.type === node.type);
 	// the alias it was written with; when its symbols were changed in the settings, another of its type
 	const alias =

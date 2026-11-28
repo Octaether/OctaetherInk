@@ -9,7 +9,7 @@
 //   	Done: False
 
 import { type PropertyValue, tagListOf, tagWord } from '@octaether/core-format';
-import { type BlockTypeDefinition, type ModuleDefinition, type NoteIndex, type PopupMenu, type RenderContext, type ResolvedBlock, comboField, escapeHtml, menuExtension, noteIndexExtension, t, tr } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type DragGhost, type ModuleDefinition, type NoteIndex, type PopupMenu, type RenderContext, type ResolvedBlock, comboField, escapeHtml, menuExtension, noteIndexExtension, startDragGhost, t, tr } from '@octaether/core-sdk';
 import {
 	type PropertyKind,
 	convert,
@@ -36,8 +36,8 @@ export * from './body';
 const addPropertyEvent = 'oi-property-add';
 
 /** × and + for buttons, drawn so they sit in the middle (text marks sit low in most fonts). */
-const crossMark = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
-const plusMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const crossMark = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+const plusMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
 
 /** Opens the "add property" form of the Property block in this frame (the app's Add property command). */
 export function openPropertyForm(frame: HTMLElement | undefined): boolean {
@@ -84,6 +84,8 @@ interface DragState {
 	startY: number;
 	moving: boolean;
 	target: number;
+	/** The copy following the pointer once it moves. */
+	ghost?: DragGhost;
 }
 
 class PropertyView {
@@ -239,7 +241,7 @@ class PropertyView {
 					return `<input class="oi-pill-input" data-field="pill:${escapeHtml(key)}:${index}" value="${escapeHtml(shown)}" size="${Math.max(4, shown.length + 1)}" aria-label="${escapeHtml(tr`Edit ${text}`)}" spellcheck="false" autocomplete="off">`;
 				}
 				const tagAttribute = tag ? ` data-oi-tag="${escapeHtml(text)}"` : '';
-				return `<span class="oi-pill${tag ? ' oi-pill-tag' : ''}" data-index="${index}"${tagAttribute}${readOnly ? '' : ` tabindex="0" role="button" title="${t('Click to edit, drag to move')}"`}>${escapeHtml(hash + text)}${readOnly ? '' : `<button type="button" class="oi-pill-remove" data-action="PillRemove" data-index="${index}" tabindex="-1" aria-label="${escapeHtml(tr`Remove ${text}`)}">${crossMark}</button>`}</span>`;
+				return `<span class="oi-pill${tag ? ' oi-pill-tag' : ''}" data-index="${index}"${tagAttribute}${readOnly ? '' : ` tabindex="0" role="button" title="${t('Click to edit, drag to move')}"`}><span class="oi-pill-text">${escapeHtml(hash + text)}</span>${readOnly ? '' : `<button type="button" class="oi-pill-remove" data-action="PillRemove" data-index="${index}" tabindex="-1" aria-label="${escapeHtml(tr`Remove ${text}`)}">${crossMark}</button>`}</span>`;
 			})
 			.join('');
 		let add = '';
@@ -611,6 +613,7 @@ class PropertyView {
 		if (!drag.moving) {
 			if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
 			drag.moving = true;
+			drag.ghost = startDragGhost(drag.element, drag.startX, drag.startY);
 			drag.element.setAttribute('data-dragging', '');
 			try {
 				this.root.setPointerCapture(event.pointerId);
@@ -620,6 +623,7 @@ class PropertyView {
 			this.closeMenu();
 		}
 		event.preventDefault();
+		drag.ghost?.move(event.clientX, event.clientY);
 		for (const marker of this.root.querySelectorAll('.oi-property-drop')) marker.remove();
 		const marker = document.createElement('span');
 		marker.className = 'oi-property-drop';
@@ -670,6 +674,8 @@ class PropertyView {
 		const drag = this.drag;
 		this.drag = undefined;
 		if (!drag) return;
+		// set down on the drop line (or back where it was, cancelled)
+		drag.ghost?.end(apply ? this.root.querySelector('.oi-property-drop') : null);
 		drag.element.removeAttribute('data-dragging');
 		for (const marker of this.root.querySelectorAll('.oi-property-drop')) marker.remove();
 		if (!apply || !drag.moving) return;
@@ -689,47 +695,51 @@ class PropertyView {
 const propertyStyle = `
 .oi-property { position: relative; display: flex; flex-direction: column; gap: 1px; font-size: 0.9em; }
 .oi-read-only .oi-property[data-empty] { display: none; }
-.oi-property-row { display: grid; grid-template-columns: minmax(110px, 30%) minmax(0, 1fr) 26px; align-items: center; gap: 6px; min-height: 32px; padding: 1px 4px; border-radius: 6px; }
+.oi-property-row { display: grid; grid-template-columns: minmax(110px, 30%) minmax(0, 1fr) 26px; align-items: center; gap: 6px; min-height: 32px; padding: 1px 4px; border-radius: var(--oi-radius-highlight, 6px); }
 .oi-read-only .oi-property-row { grid-template-columns: minmax(110px, 30%) minmax(0, 1fr); }
 .oi-property-row:hover, .oi-property-row:focus-within { background: var(--oi-color-surface1); }
 .oi-property-row[data-dragging] { opacity: 0.45; }
 .oi-property-name { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--oi-color-text-muted); }
-.oi-property-kind { flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: none; border-radius: 5px; background: none; color: var(--oi-color-text-muted); cursor: pointer; touch-action: none; }
+.oi-property-kind { flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: none; border-radius: var(--oi-radius-control, 6px); background: none; color: var(--oi-color-text-muted); cursor: pointer; touch-action: none; }
 button.oi-property-kind:hover { background: var(--oi-color-surface2); color: var(--oi-color-text); }
-.oi-property-key, .oi-property-input { width: 100%; min-width: 0; padding: 3px 6px; border: none; border-radius: 4px; background: transparent; color: inherit; font: inherit; outline: none; }
+.oi-property-key, .oi-property-input { width: 100%; min-width: 0; padding: 3px 6px; border: none; border-radius: var(--oi-radius-control, 6px); background: transparent; color: inherit; font: inherit; outline: none; }
 .oi-property-input { color: var(--oi-color-text); }
 .oi-property-key:focus, .oi-property-input:focus { background: var(--oi-color-background); color: var(--oi-color-text); box-shadow: inset 0 0 0 1px var(--oi-color-accent); }
 .oi-property-input::placeholder { color: var(--oi-color-text-muted); opacity: 0.6; }
 .oi-property-key-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 6px; }
 .oi-property-text { padding: 3px 6px; overflow-wrap: anywhere; }
 .oi-property-check { width: 16px; height: 16px; margin: 0 6px; accent-color: var(--oi-color-accent); }
-.oi-property-remove { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--oi-color-text-muted); font-size: 15px; opacity: 0; cursor: pointer; }
+.oi-property-remove { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: none; border-radius: var(--oi-radius-control, 6px); background: none; color: var(--oi-color-text-muted); opacity: 0; cursor: pointer; }
 .oi-property-row:hover .oi-property-remove, .oi-property-remove:focus-visible { opacity: 1; }
 .oi-property-remove:hover { background: var(--oi-color-surface2); color: var(--oi-color-danger); }
 .oi-property-pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 2px; }
-.oi-pill { display: inline-flex; align-items: center; padding: 1px 3px 1px 9px; border-radius: 999px; background: var(--oi-tag-back, var(--oi-color-accent-soft)); color: var(--oi-tag-text, var(--oi-color-accent)); line-height: 1.55; cursor: text; user-select: none; -webkit-user-select: none; touch-action: none; }
-.oi-read-only .oi-pill { padding-inline-end: 9px; cursor: default; }
+.oi-pill { box-sizing: border-box; display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 5px 0 10px; border-radius: var(--oi-radius-tag, 999px); background: var(--oi-tag-back, var(--oi-color-accent-soft)); color: var(--oi-tag-text, var(--oi-color-accent)); line-height: 1; white-space: nowrap; cursor: text; user-select: none; -webkit-user-select: none; touch-action: none; transition: background-color 0.15s, color 0.15s; }
+.oi-pill-text { display: block; padding-block: 1px 0; }
+@supports (text-box: trim-both cap alphabetic) { .oi-pill-text { padding: 0; text-box: trim-both cap alphabetic; } }
+.oi-read-only .oi-pill { padding-inline-end: 10px; cursor: default; }
 .oi-read-only .oi-pill-tag { cursor: pointer; }
 .oi-pill[data-dragging] { opacity: 0.4; }
 .oi-pill:focus-visible { outline: 2px solid var(--oi-color-accent); outline-offset: 1px; }
-.oi-pill-remove { width: 18px; height: 18px; margin-inline-start: 2px; display: inline-grid; place-items: center; vertical-align: middle; padding: 0; border: none; border-radius: 50%; background: none; color: inherit; opacity: 0.55; cursor: pointer; }
-.oi-pill-remove:hover { opacity: 1; }
-.oi-pill-input { min-width: 4ch; padding: 1px 8px; border: 1px solid var(--oi-color-accent); border-radius: 999px; background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; line-height: 1.5; outline: none; }
-.oi-pill-add { width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0; border: 1px dashed var(--oi-color-border); border-radius: 999px; background: none; color: var(--oi-color-text-muted); font: inherit; line-height: 1; cursor: pointer; }
-.oi-pill-add:hover { border-color: var(--oi-color-accent); color: var(--oi-color-accent); }
+.oi-pill-remove { flex: none; box-sizing: border-box; width: 16px; height: 16px; display: grid; place-items: center; padding: 0; border: none; border-radius: 50%; corner-shape: round; background: none; color: inherit; opacity: 0.55; cursor: pointer; transition: opacity 0.12s, background-color 0.12s; }
+.oi-pill-remove svg { display: block; width: 8px; height: 8px; }
+.oi-pill-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
+.oi-pill-input { box-sizing: border-box; height: 24px; min-width: 4ch; padding: 0 9px; border: 1px solid var(--oi-color-accent); border-radius: var(--oi-radius-tag, 999px); background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; line-height: 1; outline: none; }
+.oi-pill-add { flex: none; box-sizing: border-box; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px dashed var(--oi-color-border); border-radius: 50%; corner-shape: round; background: none; color: var(--oi-color-text-muted); line-height: 0; cursor: pointer; transition: border-color 0.15s, color 0.15s, background-color 0.15s; }
+.oi-pill-add svg { display: block; width: 10px; height: 10px; }
+.oi-pill-add:hover { border-style: solid; border-color: var(--oi-color-accent); color: var(--oi-color-accent); background: var(--oi-color-accent-soft); }
 .oi-property-drop { display: inline-block; width: 2px; height: 22px; border-radius: 1px; background: var(--oi-color-accent); }
 .oi-property-drop.oi-property-drop-row { display: block; width: 100%; height: 2px; }
-.oi-property-add { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 2px 0 0; padding: 4px 8px; border: none; border-radius: 5px; background: none; color: var(--oi-color-text-muted); font: inherit; cursor: pointer; }
+.oi-property-add { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 2px 0 0; padding: 4px 8px; border: none; border-radius: var(--oi-radius-control, 6px); background: none; color: var(--oi-color-text-muted); font: inherit; cursor: pointer; }
 .oi-property-add:hover, .oi-property-add:focus-visible { background: var(--oi-color-surface1); color: var(--oi-color-text); }
 .oi-property-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 4px; }
-.oi-property-new { flex: 1; min-width: 140px; padding: 4px 8px; border: 1px solid var(--oi-color-border); border-radius: 6px; background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; outline: none; }
+.oi-property-new { flex: 1; min-width: 140px; padding: 4px 8px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; outline: none; }
 .oi-property-new:focus, .oi-property-new-kind:focus { border-color: var(--oi-color-accent); }
-.oi-property-new-kind { padding: 4px 6px; border: 1px solid var(--oi-color-border); border-radius: 6px; background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; }
-.oi-property-button { padding: 4px 10px; border: 1px solid var(--oi-color-border); border-radius: 6px; background: var(--oi-color-surface1); color: var(--oi-color-text); font: inherit; cursor: pointer; }
+.oi-property-new-kind { padding: 4px 6px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; }
+.oi-property-button { padding: 4px 10px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-surface1); color: var(--oi-color-text); font: inherit; cursor: pointer; }
 .oi-property-button.primary { border-color: var(--oi-color-accent); background: var(--oi-color-accent); color: var(--oi-color-background); }
 .oi-property-hint { flex-basis: 100%; padding: 0 2px; color: var(--oi-color-text-muted); font-family: var(--oi-font-code); font-size: 0.85em; }
-.oi-property-menu { position: absolute; z-index: 5; min-width: 150px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--oi-color-border); border-radius: 8px; background: var(--oi-color-background); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
-.oi-property-menu-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: none; border-radius: 5px; background: none; color: var(--oi-color-text); font: inherit; text-align: start; cursor: pointer; }
+.oi-property-menu { position: absolute; z-index: 5; min-width: 150px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-menu, 8px); background: var(--oi-color-background); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
+.oi-property-menu-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: none; border-radius: var(--oi-radius-highlight, 6px); background: none; color: var(--oi-color-text); font: inherit; text-align: start; cursor: pointer; }
 .oi-property-menu-item:hover, .oi-property-menu-item:focus-visible { background: var(--oi-color-surface2); outline: none; }
 .oi-property-menu-item.active { color: var(--oi-color-accent); }
 `;

@@ -44,8 +44,15 @@ function prefetchLazyChunk(): Plugin {
 	};
 }
 
+/**
+ * `OI_SINGLE=1`: the whole app in one script and one stylesheet (no chunks loaded later), for
+ * script/single-file.mjs to put into one HTML file that opens from a folder, with no server.
+ */
+const single = process.env.OI_SINGLE === '1';
+
 export default defineConfig({
-	plugins: [noteNoReload(), prefetchLazyChunk()],
+	plugins: [noteNoReload(), ...(single ? [] : [prefetchLazyChunk()])],
+	...(single ? { base: './' } : {}),
 	server: {
 		port: 5173,
 		// the sample vault lives at the repository root
@@ -53,6 +60,7 @@ export default defineConfig({
 	},
 	build: {
 		target: 'es2022',
-		outDir: 'dist',
+		outDir: single ? 'dist-single' : 'dist',
+		...(single ? { assetsInlineLimit: Number.MAX_SAFE_INTEGER, cssCodeSplit: false, copyPublicDir: false, modulePreload: false, rolldownOptions: { output: { codeSplitting: false } } } : {}),
 	},
 });

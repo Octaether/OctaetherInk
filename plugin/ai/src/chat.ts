@@ -16,9 +16,15 @@ import {
 	type NoteIndex,
 	type PanelTab,
 	type PopupMenu,
+	type SettingAccess,
+	type ThemeLibrary,
 	type VaultChange,
 	type VaultFile,
 	blockGuideExtension,
+	settingExtension,
+	themeLibraryExtension,
+	type LookAccess,
+	lookExtension,
 	commandExtension,
 	escapeHtml,
 	installStyle,
@@ -34,6 +40,7 @@ import { type Attachment, attachmentBlock, attachmentKindTitle, attachmentLabel,
 import { closeModelMenu, mark, modelButtonText, openConnectionSetting, openModelMenu } from './composer';
 import { currentConnection, hostOf, providerOf } from './connection';
 import { chatHub } from './hub';
+import { blobOf, keepPictureInVault, pictureData } from './picture';
 import { agentGuide } from './prompt';
 import { ProviderError } from './provider';
 import { type Chat, type ChatSummary, type Mode, archiveChat, chatList, deleteChat, isArchived, memoryPath, modeList, newChatId, readChat, readMemory, renameChat, titleOf, writeChat } from './store';
@@ -56,7 +63,7 @@ const modeNote: Readonly<Record<Mode, string>> = {
 
 interface Approval {
 	call: ToolCall;
-	prepared: Extract<PreparedTool, { kind: 'Change' }>;
+	prepared: Extract<PreparedTool, { kind: 'Change' | 'Show' }>;
 	resolve(answer: { allow: boolean; reason?: string }): void;
 }
 
@@ -72,6 +79,13 @@ function resultOf(turnList: readonly Turn[], id: string): Block | undefined {
 
 const resultText = (block: Block | undefined): string => ((block?.content as Block[] | undefined) ?? []).filter((part) => part.type === 'text').map((part) => String(part.text ?? '')).join('\n');
 
+/** A picture a tool took (the window, a note as drawn): as sent to the model, or kept for the chat alone. */
+const resultPicture = (block: Block | undefined): string | undefined => {
+	const image = ((block?.content as Block[] | undefined) ?? []).find((part) => part.type === 'image');
+	const data = (image?.source as { data?: unknown } | undefined)?.data ?? block?.oiShot;
+	return typeof data === 'string' && data !== '' ? data : undefined;
+};
+
 /** What the user wrote, without what the app added to it. */
 const userText = (text: string): string => text.replace(/\n*<context>[\s\S]*?<\/context>/g, '').replace(/\n*<mode>[\s\S]*?<\/mode>/g, '').replace(/^<request>\n?([\s\S]*?)\n?<\/request>[\s\S]*$/, '$1').trim();
 
@@ -85,6 +99,8 @@ export async function openMemory(context: HostContext): Promise<boolean> {
 }
 
 function diffHtml(preview: ChangePreview): string {
+	// a picture that would be sent: shown as it is, before you allow it
+	if (preview.picture) return `<img class="oi-chat-shot" alt="${escapeHtml(preview.title)}" src="data:image/png;base64,${preview.picture}">`;
 	if (preview.before === undefined || preview.after === undefined) return '';
 	const lineList = lineDiff(preview.before, preview.after);
 	if (lineList.length === 0) return `<div class="oi-chat-diff-none">${escapeHtml(t('No change to the text.'))}</div>`;
@@ -193,7 +209,11 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 		const snapshot = chat;
 		saveTimer = setTimeout(() => {
 			saveTimer = undefined;
-			void writeChat(target, snapshot).catch(() => undefined);
+			// a picture the AI made is kept beside the chat, as an attached one is
+			void keepPictureInVault(target, snapshot.id, snapshot.turnList)
+				.catch(() => false)
+				.then(() => writeChat(target, snapshot))
+				.catch(() => undefined);
 		}, 300);
 	};
 
@@ -250,7 +270,10 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 		const undo = change && !undoneSet.has(id) ? `<button type="button" class="oi-chat-small" data-undo="${escapeHtml(id)}">${escapeHtml(t('Undo'))}</button>` : undoneSet.has(id) ? `<span class="oi-chat-tag">${escapeHtml(t('Undone'))}</span>` : '';
 		const label = state === 'Declined' ? t('Declined') : state === 'Failed' ? t('Failed') : state === 'Running' ? t('Working') : state === 'Waiting' ? t('Waiting for you') : state === 'Stopped' ? t('Stopped') : '';
 		const detail = kind === 'Change' && preview && state !== 'Waiting' ? `<details class="oi-chat-detail"><summary>${escapeHtml(t('What changed'))}</summary>${diffHtml(preview)}</details>` : state === 'Failed' ? `<div class="oi-chat-fail">${escapeHtml(text)}</div>` : '';
-		return `<div class="oi-chat-tool" data-kind="${kind}" data-state="${state}"><div class="oi-chat-tool-line"><span class="oi-chat-dot"></span><span class="oi-chat-tool-title">${escapeHtml(describe(name, input))}</span>${label ? `<span class="oi-chat-tag">${escapeHtml(label)}</span>` : ''}${undo}</div>${detail}</div>`;
+		// every picture the AI takes shows here, as it saw it
+		const shot = resultPicture(result);
+		const picture = shot ? `<img class="oi-chat-shot" alt="${escapeHtml(describe(name, input))}" src="data:image/png;base64,${shot}">` : '';
+		return `<div class="oi-chat-tool" data-kind="${kind}" data-state="${state}"><div class="oi-chat-tool-line"><span class="oi-chat-dot"></span><span class="oi-chat-tool-title">${escapeHtml(describe(name, input))}</span>${label ? `<span class="oi-chat-tag">${escapeHtml(label)}</span>` : ''}${undo}</div>${detail}${picture}</div>`;
 	};
 
 	const webCard = (block: Block): string => {
@@ -302,7 +325,8 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 					const key = `${turnIndex}:${blockIndex}`;
 					keepList.add(key);
 					partList.push(`<div class="oi-chat-answer-slot" data-key="${key}"></div>`);
-				} else if (block.type === 'tool_use') partList.push(toolCard(block));
+				} else if (block.type === 'oi_image') partList.push(pictureCard(block, `${turnIndex}:${blockIndex}`));
+				else if (block.type === 'tool_use') partList.push(toolCard(block));
 				else if (block.type === 'server_tool_use') partList.push(webCard(block));
 				else if (block.type === 'web_search_tool_result') partList.push(sourceCard(block));
 			});
@@ -360,6 +384,68 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 			slot.replaceWith(item.element);
 		}
 		if (atBottom || controller) listElement.scrollTop = listElement.scrollHeight;
+	};
+
+	/** A picture's data URL once read (from the vault, for a chat opened again). */
+	const pictureUrlMap = new Map<string, string>();
+
+	/** A picture the AI made: shown, with Save to vault and Insert in note. */
+	const pictureCard = (block: Block, key: string): string => {
+		const name = String(block.name ?? 'Picture.png');
+		const mediaType = String(block.mediaType ?? 'image/png');
+		const cacheKey = String(block.path ?? key);
+		let url = typeof block.data === 'string' ? `data:${mediaType};base64,${block.data}` : pictureUrlMap.get(cacheKey);
+		if (!url && typeof block.path === 'string') {
+			void pictureData(block, vault()).then((data) => {
+				if (!data) return;
+				pictureUrlMap.set(cacheKey, `data:${mediaType};base64,${data}`);
+				drawSoon();
+			});
+		}
+		if (url) pictureUrlMap.set(cacheKey, url);
+		url ??= '';
+		const saved = typeof block.savedPath === 'string' ? block.savedPath : '';
+		return (
+			`<figure class="oi-chat-picture">${url ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}">` : `<div class="oi-chat-picture-wait">${escapeHtml(t('Loading the picture'))}</div>`}` +
+			`<figcaption><span>${escapeHtml(name)}${saved ? ` · ${escapeHtml(saved)}` : ''}</span>` +
+			`<button type="button" class="oi-chat-button" data-picture="Save" data-key="${key}">${escapeHtml(saved ? t('Saved') : t('Save to vault'))}</button>` +
+			`<button type="button" class="oi-chat-button" data-picture="Insert" data-key="${key}">${escapeHtml(t('Insert in note'))}</button></figcaption></figure>`
+		);
+	};
+
+	/** Saves a picture into the vault's attachment folder (once); its path there. */
+	const savePicture = async (block: Block): Promise<string | undefined> => {
+		if (typeof block.savedPath === 'string' && vault()?.has(block.savedPath)) return block.savedPath;
+		const index = context.extension<NoteIndex>(noteIndexExtension);
+		const data = await pictureData(block, vault());
+		if (!index || !data || !vault()?.name()) {
+			problem = t('Open a vault to keep the picture in it.');
+			draw();
+			return undefined;
+		}
+		const folder = String(context.setting('File.AttachmentFolder') ?? 'Attachment');
+		const path = await index.createFile(folder, String(block.name ?? 'Picture.png'), blobOf(String(block.mediaType ?? 'image/png'), data));
+		if (path) {
+			block.savedPath = path;
+			save();
+		}
+		return path;
+	};
+
+	/** The picture saved, then shown in the note on screen (an Image block at its end). */
+	const insertPicture = async (block: Block): Promise<void> => {
+		const path = await savePicture(block);
+		const files = vault();
+		const note = files?.currentPath();
+		if (!path || !files) return;
+		if (!note) {
+			problem = t('Open a note to put the picture in.');
+			draw();
+			return;
+		}
+		const text = (await files.read(note)) ?? '';
+		await files.write(note, `${text.replace(/\s*$/, '')}\n\nImage: ${path}\n`);
+		files.open(note);
 	};
 
 	/** While an answer streams, the list is drawn at most every 120 ms. */
@@ -540,10 +626,39 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 	// ---------------------------------------------------------------- running
 
 	const runTool = async (call: ToolCall, signal: AbortSignal): Promise<ToolOutput> => {
-		const prepared = await prepareTool(call.name, call.input, { vault: vault(), command: context.extension<CommandAccess>(commandExtension), guide: context.extension<BlockGuide>(blockGuideExtension) });
+		const prepared = await prepareTool(call.name, call.input, {
+			vault: vault(),
+			command: context.extension<CommandAccess>(commandExtension),
+			guide: context.extension<BlockGuide>(blockGuideExtension),
+			setting: context.extension<SettingAccess>(settingExtension),
+			theme: context.extension<ThemeLibrary>(themeLibraryExtension),
+			look: context.extension<LookAccess>(lookExtension),
+			noteIndex: context.extension<NoteIndex>(noteIndexExtension),
+			picture: async (name) => {
+				const block = chat.turnList.flatMap((turn) => turn.content).find((item) => item.type === 'oi_image' && String(item.name).toLowerCase() === name.trim().toLowerCase());
+				const data = block ? await pictureData(block, vault()) : undefined;
+				return block && data ? { mediaType: String(block.mediaType ?? 'image/png'), data } : undefined;
+			},
+		});
 		if (prepared.kind === 'Error') return prepared.output;
 		if (prepared.kind === 'Read') return prepared.run();
 		previewMap.set(call.id, prepared.preview);
+		// a look that sends a picture of the window: in Manual mode you see the picture and allow it first
+		if (prepared.kind === 'Show') {
+			if (chat.mode === 'Manual') {
+				const answer = await new Promise<{ allow: boolean; reason?: string }>((resolve, reject) => {
+					approval = { call, prepared, resolve };
+					signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
+					status = '';
+					draw();
+					listElement.querySelector<HTMLButtonElement>('[data-approve="Allow"]')?.focus({ preventScroll: true });
+				}).finally(() => {
+					approval = undefined;
+				});
+				if (!answer.allow) return { text: `The user didn’t send the picture.${answer.reason ? ` They said: ${answer.reason}` : ''}`, isError: true };
+			}
+			return prepared.run();
+		}
 		if (chat.mode === 'Plan') return { text: 'Plan mode: nothing may be changed. Propose this change in the plan instead.', isError: true };
 		if (chat.mode === 'Manual') {
 			const answer = await new Promise<{ allow: boolean; reason?: string }>((resolve, reject) => {
@@ -703,6 +818,16 @@ export function mountChat(context: HostContext, element: HTMLElement, state: str
 		if (carry) {
 			chat.mode = carry;
 			void send(t('Carry out the plan.'));
+			return;
+		}
+		const pictureButton = target.closest<HTMLElement>('[data-picture]');
+		if (pictureButton) {
+			const [turnIndex, blockIndex] = (pictureButton.dataset.key ?? '').split(':').map(Number) as [number, number];
+			const block = chat.turnList[turnIndex]?.content[blockIndex];
+			if (block?.type === 'oi_image') {
+				if (pictureButton.dataset.picture === 'Save') void savePicture(block).then(() => draw());
+				else void insertPicture(block).then(() => draw());
+			}
 			return;
 		}
 		const undo = target.closest<HTMLElement>('[data-undo]')?.dataset.undo;

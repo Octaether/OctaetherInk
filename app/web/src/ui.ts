@@ -1,7 +1,7 @@
 // Popup menu and modal. Everything floats above the page (nothing pushes the note down).
 // Popups are marked data-oi-keep-editor so using them doesn't close the block editor.
 
-import { lookup, t } from '@octaether/core-sdk';
+import { escapeHtml, lookup, t } from '@octaether/core-sdk';
 import { icon } from './icon';
 
 export interface MenuItem {
@@ -34,10 +34,6 @@ export interface MenuOption {
 	free?: boolean;
 	emptyText?: string;
 	onClose?(): void;
-}
-
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 function layer(): HTMLElement {
@@ -77,6 +73,7 @@ export class Menu {
 		if (!parent) closeAllMenu();
 		this.element = document.createElement('div');
 		this.element.className = 'menu';
+		this.element.dataset.oiPart = 'Menu';
 		this.element.setAttribute('role', 'menu');
 		this.element.dataset.oiKeepEditor = '';
 		if (option.search) {
@@ -275,6 +272,7 @@ export function openModal(className: string, build: (body: HTMLElement, close: (
 	backdrop.className = 'modal-backdrop';
 	const modal = document.createElement('div');
 	modal.className = `modal ${className}`;
+	modal.dataset.oiPart = 'Modal';
 	modal.setAttribute('role', 'dialog');
 	modal.setAttribute('aria-modal', 'true');
 	modal.dataset.oiKeepEditor = '';
@@ -358,7 +356,8 @@ export interface ToastAction {
 
 /**
  * A short message at the bottom of the window that fades away (after 3.2 s, or 8 s with an
- * action). An action is a button in it; the toast stays while the pointer is over it.
+ * action). An action is a button in it; the toast stays while the pointer is over it. Only its
+ * buttons take clicks: a click anywhere else on it goes to what is under it, and × closes it.
  */
 export function toast(message: string, time?: number, action?: ToastAction): void {
 	// messages stack at the bottom instead of covering each other
@@ -389,11 +388,24 @@ export function toast(message: string, time?: number, action?: ToastAction): voi
 			action.run();
 		});
 		element.append(button);
-		element.addEventListener('pointerenter', () => {
+		const close = document.createElement('button');
+		close.type = 'button';
+		close.className = 'toast-close';
+		close.setAttribute('aria-label', t('Close'));
+		close.title = t('Close');
+		close.textContent = '×';
+		close.addEventListener('click', () => {
 			for (const timer of timerList) clearTimeout(timer);
-			element.classList.remove('toast-out');
+			element.remove();
 		});
-		element.addEventListener('pointerleave', () => fade(2500));
+		element.append(close);
+		for (const target of [button, close]) {
+			target.addEventListener('pointerenter', () => {
+				for (const timer of timerList) clearTimeout(timer);
+				element.classList.remove('toast-out');
+			});
+			target.addEventListener('pointerleave', () => fade(2500));
+		}
 	}
 	stack.append(element);
 	fade(time ?? (action ? 8000 : 3200));

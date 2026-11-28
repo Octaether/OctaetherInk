@@ -2,7 +2,7 @@
 // the longest fills its cell), colored by its length along a gradient of your own (`Gradient`).
 
 import type { PropertyValue } from '@octaether/core-format';
-import { type GradientStop, readGradient } from '@octaether/core-sdk';
+import { type GradientStop, gradientListOfCss, readGradient } from '@octaether/core-sdk';
 import { type PlotItem, niceStep } from './parse';
 import { type Evaluated, localScope, toNumber } from './program';
 
@@ -21,8 +21,11 @@ export function densityOf(item: PlotItem): number {
 	return Math.max(0.25, Math.min(4, numberOf(item.style.get('Density')) ?? 1));
 }
 
-/** The field at each place given, with each arrow's strength among them. Places it can't work out are left out. */
-export function arrowList(item: PlotItem, evaluated: Evaluated, placeList: readonly number[][]): Arrow[] {
+/**
+ * The field at each place given, with each arrow's strength among them (or, with `reference`, against
+ * that length). Places it can't work out are left out.
+ */
+export function arrowList(item: PlotItem, evaluated: Evaluated, placeList: readonly number[][], reference?: number): Arrow[] {
 	const runList = (item.partList ?? []).map((part) => evaluated.compiled(part));
 	const { scope, variable } = localScope(evaluated.scope);
 	const list: Arrow[] = [];
@@ -42,8 +45,61 @@ export function arrowList(item: PlotItem, evaluated: Evaluated, placeList: reado
 		longest = Math.max(longest, length);
 		list.push({ at, vector, strength: length });
 	}
-	for (const arrow of list) arrow.strength = longest > 0 ? arrow.strength / longest : 0;
+	const scale = Math.max(longest, reference ?? 0);
+	for (const arrow of list) arrow.strength = scale > 0 ? arrow.strength / scale : 0;
 	return list;
+}
+
+const referenceCache = new WeakMap<PlotItem, Map<string, number | undefined>>();
+
+/** `sliderReference`, kept per line and grid: a slider playing redraws every frame on the same grid. */
+export function cachedSliderReference(item: PlotItem, evaluated: Evaluated, placeList: readonly number[][]): number | undefined {
+	if (!evaluated.sliderList.length) return undefined;
+	const key = `${placeList.length}|${placeList[0]?.join()}|${placeList.at(-1)?.join()}`;
+	let map = referenceCache.get(item);
+	if (!map) referenceCache.set(item, (map = new Map()));
+	if (map.has(key)) return map.get(key);
+	if (map.size > 32) map.clear();
+	const value = sliderReference(item, evaluated, placeList);
+	map.set(key, value);
+	return value;
+}
+
+/** How many values of a slider a field is tried at for its strongest arrow (its ends and between). */
+const referenceSampleCount = 5;
+
+/**
+ * The longest arrow a field has at these places over its plot's sliders' ranges (each slider at a few
+ * values, the others as written): arrows are measured against it, so a slider that only makes the field
+ * stronger or weaker grows and shrinks them as it moves. Without sliders: undefined (the longest in view).
+ */
+export function sliderReference(item: PlotItem, evaluated: Evaluated, placeList: readonly number[][]): number | undefined {
+	if (!evaluated.sliderList.length) return undefined;
+	const longestOf = (at: Evaluated): number => {
+		let longest = 0;
+		const runList = (item.partList ?? []).map((part) => at.compiled(part));
+		const { scope, variable } = localScope(at.scope);
+		for (const place of placeList) {
+			variable.x = place[0];
+			variable.y = place[1];
+			variable.z = place[2] ?? 0;
+			try {
+				const length = Math.hypot(...runList.map((run) => toNumber(run(scope))));
+				if (Number.isFinite(length)) longest = Math.max(longest, length);
+			} catch {
+				// a place it can't work out: left out
+			}
+		}
+		return longest;
+	};
+	let reference = longestOf(evaluated.withValue(new Map()));
+	for (const slider of evaluated.sliderList) {
+		for (let index = 0; index < referenceSampleCount; index++) {
+			const value = slider.min + ((slider.max - slider.min) * index) / (referenceSampleCount - 1);
+			reference = Math.max(reference, longestOf(evaluated.withValue(new Map([[slider.name, value]]))));
+		}
+	}
+	return reference > 0 ? reference : undefined;
 }
 
 export interface FieldAxis {
@@ -60,7 +116,7 @@ export interface FieldAxis {
  * a cell. `rest` is added to each place (the z of a 2D field drawn in space). Gives the arrows in
  * view and the step on each axis.
  */
-export function gridArrowList(item: PlotItem, evaluated: Evaluated, axisList: readonly FieldAxis[], rest: readonly number[] = []): { arrowList: Arrow[]; stepList: number[] } {
+export function gridArrowList(item: PlotItem, evaluated: Evaluated, axisList: readonly FieldAxis[], rest: readonly number[] = [], reference?: (placeList: readonly number[][]) => number | undefined): { arrowList: Arrow[]; stepList: number[] } {
 	const stepList = axisList.map((axis) => niceStep(Math.max(1e-12, axis.range[1] - axis.range[0]) / Math.max(1, axis.count)));
 	let placeList: number[][] = [[]];
 	axisList.forEach((axis, index) => {
@@ -70,7 +126,8 @@ export function gridArrowList(item: PlotItem, evaluated: Evaluated, axisList: re
 		const valueList = Array.from({ length: Math.max(0, Math.min(400, last - first + 1)) }, (_, at) => (first + at) * step);
 		placeList = placeList.flatMap((place) => valueList.map((value) => [...place, value]));
 	});
-	return { arrowList: arrowList(item, evaluated, rest.length ? placeList.map((place) => [...place, ...rest]) : placeList), stepList };
+	const fullList = rest.length ? placeList.map((place) => [...place, ...rest]) : placeList;
+	return { arrowList: arrowList(item, evaluated, fullList, reference?.(fullList)), stepList };
 }
 
 /** A gradient's stops, colors made CSS by `resolve` (a theme color's name → what it is now). */
@@ -84,6 +141,29 @@ export function gradientOf(item: PlotItem): string[] | undefined {
 	const value = item.style.get('Gradient');
 	const list = (Array.isArray(value) ? value : []).map(String).filter(Boolean);
 	return list.length >= 2 ? list : undefined;
+}
+
+/** `Gradient: None`: one color, though the line would take the theme's gradient (a field, a surface). */
+export function gradientOff(item: PlotItem): boolean {
+	// None reads as no value (null); a quoted "None" too
+	const value = item.style.get('Gradient');
+	return value === null || value === 'None';
+}
+
+/** The theme's gradient for plots (`--oi-plot-gradient`, as the browser computes it on `element`): its stops, CSS colors. */
+export function themeGradientStop(element: Element): GradientStop[] | undefined {
+	const list = gradientListOfCss(getComputedStyle(element).getPropertyValue('--oi-plot-gradient'));
+	return list ? readGradient(list) : undefined;
+}
+
+/**
+ * The stops a line is drawn along: its own `Gradient`, else for a line that takes one by default (a
+ * field's arrows, a surface) the theme's, unless it has one `Color` or says `Gradient: None`.
+ */
+export function lineGradientStop(item: PlotItem, resolve: (color: string) => string, byDefault: boolean, theme: () => GradientStop[] | undefined): GradientStop[] | undefined {
+	const own = gradientStopOf(item, resolve);
+	if (own) return own;
+	return byDefault && !item.style.has('Color') && !gradientOff(item) ? theme() : undefined;
 }
 
 /** How many colors a gradient is drawn in: arrows are grouped by them. */
@@ -106,7 +186,9 @@ function segmentOf<T extends { at: number }>(stopList: readonly T[], at: number)
 /** The CSS color at a place (0…1) of a gradient whose stops are CSS colors at their places: a mix of the two around it. */
 export function gradientCss(stopList: readonly GradientStop[], at: number): string {
 	const { low, high, part } = segmentOf(stopList, at);
-	return low === high ? low.color : `color-mix(in oklab, ${low.color} ${((1 - part) * 100).toFixed(1)}%, ${high.color})`;
+	if (low === high || part <= 0) return low.color;
+	if (part >= 1) return high.color;
+	return `color-mix(in oklab, ${low.color} ${((1 - part) * 100).toFixed(1)}%, ${high.color})`;
 }
 
 export type Rgb = [number, number, number];

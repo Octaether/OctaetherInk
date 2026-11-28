@@ -1,0 +1,79 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Kinetics]
+	Course: Chemistry 102
+	Date: 2026-11-04
+	Reviewed: False
+
+A **lecture note** on reaction rates, the way a student might keep one: definitions in callouts, numbered equations, a reaction, a graph to play with, two ideas side by side, and a quiz with folded answers.
+
+## Try it
+
+1. **Play with the graph:** drag the slider `k` under the plot. A bigger rate constant empties the reactant faster.
+2. **Quiz yourself:** read each question, then click its arrow for the answer.
+3. **Mark it reviewed:** tick *Reviewed* in the properties. A [[Table]] of your lecture notes could list which are left (`Table {Source: "tag:Kinetics"}`).
+4. **Ask about it:** with the [[AI]] connected, `Ctrl+J` → "make five more quiz questions as folded callouts".
+
+## Rate laws
+
+Callout {Kind: Note}: Definition
+	The **rate** of a reaction is how fast a reactant is used up or a product made, in mol L⁻¹ s⁻¹.
+
+Math {Numbered: True}: \text{rate} = k\,[\mathrm{A}]^m\,[\mathrm{B}]^n
+
+The orders {Math: m} and {Math: n} come from experiment, not from the balanced equation.
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		**First order** ({Math: m = 1})
+
+		Math: [\mathrm{A}] = [\mathrm{A}]_0\,e^{-kt}
+
+		The half-life doesn't depend on how much there is.
+	Column {Width: 50%}:
+		**Second order** ({Math: m = 2})
+
+		Math: \frac{1}{[\mathrm{A}]} = \frac{1}{[\mathrm{A}]_0} + kt
+
+		The half-life grows as the reactant runs out.
+
+## A first-order reaction
+
+The decomposition of dinitrogen pentoxide is first order in {Chem: N_2O_5}:
+
+Chem: 2N_2O_5 -> 4NO_2 + O_2
+
+Plot {X: [0, 10], Y: [0, 1.1]}:
+	y = exp(-k x)
+	k = 0.4 {Slider: [0.1, 2, 0.1]}
+	y = 0.5 {Style: Dashed}
+
+The dashed line is half the start: where the curve crosses it is the half-life, {Math: t_{1/2} = \frac{\ln 2}{k}}.
+
+## Temperature
+
+Callout {Kind: Tip}: Arrhenius
+	Math: k = A\,e^{-E_a / RT}
+	A higher temperature, or a lower activation energy {Math: E_a}, makes {Math: k} bigger.
+
+## Quiz
+
+Callout {Kind: Question, Collapsed: True}: Doubling [A] doubles the rate. What is the order in A?
+	First order: the rate goes as {Math: [\mathrm{A}]^1}.
+
+Callout {Kind: Question, Collapsed: True}: A first-order reaction has k = 0.1 s⁻¹. What is its half-life?
+	{Math: t_{1/2} = \ln 2 / 0.1 \approx 6.9} seconds.
+
+Callout {Kind: Question, Collapsed: True}: Does a catalyst change the equilibrium constant?
+	No. It lowers {Math: E_a} for both directions, so equilibrium comes sooner, at the same place.
+
+## To do
+
+- [ ] Problems 14.3 to 14.9
+- [ ] Read the section on reaction mechanisms ([[Chemistry]] draws them)
+
+**Next:** [[Lab]] · Back to [[Budget]] · [[Welcome]]

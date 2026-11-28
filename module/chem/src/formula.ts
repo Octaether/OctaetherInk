@@ -2,6 +2,8 @@
 // Digits right after an element or a closing bracket are subscripts; leading digits are
 // coefficients; a trailing + or - is a charge. Used inline ({Chem: …}) and for scheme text.
 
+import { escapeHtml } from '@octaether/core-sdk';
+
 export type FormulaPieceKind = 'Normal' | 'Sub' | 'Sup' | 'Operator';
 
 export interface FormulaPiece {
@@ -97,10 +99,6 @@ export function parseFormula(text: string): FormulaPiece[] {
 		index++;
 	}
 	return pieceList;
-}
-
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 /** HTML for an inline formula; every piece carries its source span (+ offset). */

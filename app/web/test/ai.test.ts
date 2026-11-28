@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BlockNode, parseNote, walkNode } from '@octaether/core-format';
-import { type BlockGuide, type NoteEditor, blockGuideExtension, noteEditorExtension } from '@octaether/core-sdk';
+import { type BlockGuide, type HostContext, type LookAccess, type NoteEditor, type SettingAccess, blockGuideExtension, lookExtension, noteEditorExtension, settingExtension } from '@octaether/core-sdk';
+import { choiceTokenMap, classicTheme } from '@octaether/core-render';
+import { themeGuide } from '../../../plugin/ai/src/tool';
+import { buildSkill, skillInputOf, toolNamePattern } from '../../../plugin/ai/src/skill';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -41,6 +44,71 @@ beforeAll(async () => {
 });
 
 describe('AI in the app', () => {
+	it('knows every token a theme can set and the ids a theme orders, from the app as it is', () => {
+		const look = app.registry.extension<LookAccess>(lookExtension)!;
+		const guide = themeGuide(look.themeReferenceText());
+		// each kind of block's tokens by name, made from the modules that are on
+		const blockTokenList = app.registry.tokenBlockList().flatMap((blockType) => Object.keys(blockType.token ?? {}));
+		expect(blockTokenList).toContain('Plot.Gradient');
+		for (const token of blockTokenList) expect(guide, token).toContain(token);
+		// every token of the app's own and every control of the theme editor: a new one the guide doesn't name fails here
+		const editorSource = readFileSync(resolve(here, '../../../plugin/theme/src/editor.ts'), 'utf8');
+		const tokenSet = new Set([
+			...Object.keys(classicTheme.token),
+			...Object.keys(classicTheme.color?.Light ?? {}),
+			...Object.keys(choiceTokenMap),
+			...[...editorSource.matchAll(/(?:stepRow|choiceRow)\('[^']*', '([A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z0-9]*)*)'/g)].map((match) => match[1]!),
+			...[...editorSource.matchAll(/data-token="([A-Z][A-Za-z]*\.[A-Z][A-Za-z0-9.]*)"/g)].map((match) => match[1]!),
+		]);
+		expect(tokenSet.has('Text.LineHeight') && tokenSet.has('Color.Gradient')).toBe(true);
+		for (const token of tokenSet) expect(guide, token).toMatch(new RegExp(`\\b${token.split('.').at(-1)}\\b`));
+		for (const level of ['H1', 'Size', 'Weight']) expect(guide).toContain(level);
+		// what a theme orders, by id
+		expect(guide).toMatch(/Status:[^\n]*\n[^\n]*App\.Save/);
+		expect(guide).toMatch(/HeaderButton:[^\n]*\n[^\n]*Forward/);
+	});
+
+	it('exports a skill for other AI apps made from what the chat reads: every block type, every guide, no tool of the chat', async () => {
+		const context = { extension: (name: string) => app.registry.extension(name) } as unknown as HostContext;
+		const input = await skillInputOf(context);
+		const fileList = buildSkill(input);
+		const pathSet = new Set(fileList.map((file) => file.path));
+		const skill = fileList.find((file) => file.path === 'octaether-ink/SKILL.md')!.text;
+		// what an AI app reads first: its name and when to use it (Agent Skills: a name of lowercase and hyphens, a short description)
+		const front = /^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/.exec(skill);
+		expect(front?.[1]).toBe('octaether-ink');
+		expect(front![2]!.length).toBeLessThanOrEqual(1024);
+		expect(skill).toContain(`Octaether Ink ${input.version}`);
+		// every block type that is on has its guide, and every link of SKILL.md reaches a file
+		for (const entry of input.guideList) expect(pathSet.has(`octaether-ink/reference/Block/${entry.type}.md`), entry.type).toBe(true);
+		expect(input.guideList.map((entry) => entry.type)).toContain('Plot');
+		for (const [, link] of skill.matchAll(/\]\((reference\/[^)]+)\)/g)) expect(pathSet.has(`octaether-ink/${link}`), link).toBe(true);
+		for (const file of fileList) {
+			// the chat's tools aren't there outside the app: a guide that names a new one fails here until outsideText knows it
+			expect(file.text, file.path).not.toMatch(toolNamePattern);
+			// what a reference names is a file of the skill
+			for (const [, name] of file.text.matchAll(/reference\/((?:Block\/)?[A-Za-z]+)\.md/g)) expect(pathSet.has(`octaether-ink/reference/${name}.md`), `${file.path}: ${name}`).toBe(true);
+		}
+		// the theme's guide with the app's reference, the settings without anyone's values or the AI's connection
+		expect(fileList.find((file) => file.path.endsWith('/Theme.md'))!.text).toContain('Plot.Gradient');
+		const setting = fileList.find((file) => file.path.endsWith('/Setting.md'))!.text;
+		expect(setting).toContain('Theme.Active');
+		expect(setting).not.toContain('AI.Connection');
+	});
+
+	it('sets the lists the app keeps elsewhere: the snippets that are on, and folder, note, and tag colors', () => {
+		const access = app.registry.extension<SettingAccess>(settingExtension)!;
+		const idList = access.list().map((item) => item.id);
+		for (const id of ['Appearance.Snippet', 'Folder.Color', 'Note.Color', 'Tag.Color']) expect(idList).toContain(id);
+		expect(access.set('Appearance.Snippet', '[Exam, Wide]')).toBeUndefined();
+		expect(access.get('Appearance.Snippet')).toEqual(['Exam', 'Wide']);
+		expect(access.set('Tag.Color', '["Exam: Danger", "Lab: #3d8a7a"]')).toBeUndefined();
+		expect(access.get('Tag.Color')).toEqual(['Exam: Danger', 'Lab: #3d8a7a']);
+		expect(access.set('Folder.Color', '[Biology: not a color]')).toMatch(/name: color/);
+		access.set('Appearance.Snippet', undefined);
+		access.set('Tag.Color', undefined);
+	});
+
 	it('learns every block type from its module, and every example in a guide is valid OI text', async () => {
 		const list = await app.registry.extension<BlockGuide>(blockGuideExtension)!.list();
 		expect(list.map((entry) => entry.type).sort()).toEqual(['Arrow', 'Board', 'Calendar', 'Callout', 'Chem', 'Code', 'Column', 'Event', 'Grid', 'HTML', 'Image', 'Markdown', 'Math', 'Plot', 'Property', 'Table', 'Text', 'TikZ', 'Video']);
@@ -170,7 +238,7 @@ describe('AI in the app', () => {
 		// the whole note, from the Read view too
 		app.setView('Read');
 		expect(editor().capture()!.apply('```oi-not-a-fence\n# Clean\n\nAll new.', 'Replace')).toBe(true);
-		expect(app.view()).toBe('Edit');
+		expect(app.viewMode).toBe('Edit');
 		expect(noteText()).toBe('---\nCreated: 2026-11-10 09:00\nFormat: Oi 1\n---\n\n```oi-not-a-fence\n# Clean\n\nAll new.\n');
 		app.session.history('Undo');
 		expect(noteText().endsWith('Last.\n\nThe end.\n')).toBe(true);
@@ -179,7 +247,7 @@ describe('AI in the app', () => {
 	it('works on the selection of the Source view', async () => {
 		await openNote('Callout {Kind: Tip}: Rate\n\tx squared\n\nAfter.\n');
 		app.setView('Source');
-		const area = app.sourceEditor()!.textarea;
+		const area = app.sourceEditor!.textarea;
 		const start = area.value.indexOf('x squared');
 		area.setSelectionRange(start, start + 9);
 		const target = editor().capture()!;

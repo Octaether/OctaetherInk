@@ -156,6 +156,9 @@ describe('the Table block', () => {
 		const cell = root.querySelector('td[data-row="0"][data-column="1"]')!;
 		pointer(cell, 'pointerdown');
 		pointer(cell, 'pointerup');
+		// a click picks the cell; a second one types in it
+		pointer(cell, 'pointerdown');
+		pointer(cell, 'pointerup');
 		const input = root.querySelector<HTMLInputElement>('input[data-field="cell"]')!;
 		input.value = '42';
 		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -188,6 +191,9 @@ describe('the Table block', () => {
 
 	it('opens a column menu that sorts', async () => {
 		const { model, root, menuList } = await mount('Table:\n\tName,Number\n\ta,1\n\tb,2\n');
+		// a click picks the column, a second one opens its menu
+		(root.querySelector('[data-action="Header"][data-column="1"]') as HTMLElement).click();
+		expect(menuList).toHaveLength(0);
 		(root.querySelector('[data-action="Header"][data-column="1"]') as HTMLElement).click();
 		const sort = menuList[0]!.find((item) => item.title === 'Sort descending')!;
 		sort.run!();
@@ -199,8 +205,71 @@ describe('the Table block', () => {
 	it('duplicates a row with the same name (no "(1)")', async () => {
 		const { model, root, menuList } = await mount('Table:\n\tName,Number\n\tRun,1\n');
 		(root.querySelector('[data-action="RowHandle"]') as HTMLElement).click();
-		menuList[0]!.find((item) => item.title === 'Duplicate')!.run!();
+		(root.querySelector('[data-action="RowHandle"]') as HTMLElement).click();
+		menuList[0]!.find((item) => item.title === 'Duplicate the row')!.run!();
 		expect(model.document.itemList[0]!.body).toBe('Name,Number\nRun,1\nRun,1');
+	});
+
+	it('picks a cell with a click, and a click on it again types there, the caret where it was clicked', async () => {
+		const { root } = await mount('Table:\n\tName,Number\n\tapple,1\n');
+		const cell = (): HTMLElement => document.querySelector<HTMLElement>('.oi-table td[data-row="0"][data-column="0"]')!;
+		pointer(cell(), 'pointerdown');
+		pointer(cell(), 'pointerup');
+		expect(root.querySelector('input[data-field="cell"]')).toBeNull();
+		expect(cell().classList.contains('oi-table-active')).toBe(true);
+		// its text lights as it is pointed at (the app's character highlight), and says where a click lands
+		expect(cell().hasAttribute('data-oi-text')).toBe(true);
+		const text = cell().querySelector('.oi-table-text')!.firstChild!;
+		const withRange = document as unknown as { caretRangeFromPoint?: () => { startContainer: Node; startOffset: number } };
+		withRange.caretRangeFromPoint = () => ({ startContainer: text, startOffset: 3 });
+		try {
+			pointer(cell(), 'pointerdown');
+			pointer(cell(), 'pointerup');
+		} finally {
+			delete withRange.caretRangeFromPoint;
+		}
+		const input = document.querySelector<HTMLInputElement>('.oi-table input[data-field="cell"]')!;
+		expect(input.value).toBe('apple');
+		expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3]);
+	});
+
+	it('picks whole rows by their handles and whole columns by their headers; Delete takes them out, one undo step each', async () => {
+		const { model, root } = await mount('Table:\n\tName,Number,Note\n\ta,1,x\n\tb,2,y\n\tc,3,z\n');
+		const body = (): string => model.document.itemList[0]!.body;
+		const handle = (row: number): HTMLElement => document.querySelector<HTMLElement>(`.oi-table [data-action="RowHandle"][data-row="${row}"]`)!;
+		handle(0).click();
+		handle(1).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		expect([...document.querySelectorAll('.oi-table tbody tr.oi-table-line-selected')].map((row) => row.getAttribute('data-row'))).toEqual(['0', '1']);
+		expect(document.querySelector('.oi-table-status')!.textContent).toContain('2 rows');
+		root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+		expect(body()).toBe('Name,Number,Note\nc,3,z');
+		model.undo();
+		expect(body()).toBe('Name,Number,Note\na,1,x\nb,2,y\nc,3,z');
+		const head = (column: number): HTMLElement => document.querySelector<HTMLElement>(`.oi-table [data-action="Header"][data-column="${column}"]`)!;
+		head(1).click();
+		head(2).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		expect([...document.querySelectorAll('.oi-table thead th.oi-table-line-selected')].map((cell) => cell.getAttribute('data-column'))).toEqual(['1', '2']);
+		document.querySelector('.oi-table')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+		expect(body()).toBe('Name\na\nb\nc');
+		model.undo();
+		// a range of cells is emptied, not taken out
+		const cell = document.querySelector('.oi-table td[data-row="1"][data-column="1"]')!;
+		pointer(cell, 'pointerdown');
+		pointer(cell, 'pointerup');
+		document.querySelector('.oi-table')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+		expect(body()).toBe('Name,Number,Note\na,1,x\nb,,y\nc,3,z');
+	});
+
+	it('opens the menu for what is picked on a right-click: rows to insert, copy, or take out', async () => {
+		const { model, menuList } = await mount('Table:\n\tName,Number\n\ta,1\n\tb,2\n\tc,3\n');
+		const handle = (row: number): HTMLElement => document.querySelector<HTMLElement>(`.oi-table [data-action="RowHandle"][data-row="${row}"]`)!;
+		handle(1).click();
+		handle(2).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		document.querySelector('.oi-table td[data-row="2"][data-column="0"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+		const titleList = menuList.at(-1)!.map((item) => item.title);
+		expect(titleList).toEqual(expect.arrayContaining(['Clear 4 cells', 'Insert 2 rows above', 'Insert 2 rows below', 'Duplicate 2 rows', 'Delete 2 rows', 'Delete 2 columns']));
+		menuList.at(-1)!.find((item) => item.title === 'Insert 2 rows above')!.run!();
+		expect(model.document.itemList[0]!.body).toBe('Name,Number\na,1\n,\n,\nb,2\nc,3');
 	});
 
 	it('shows a Board with lanes by a Choice column, and the view choice is saved', async () => {
@@ -256,11 +325,14 @@ describe('tables in files and in other notes', () => {
 		const host = new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry());
 		host.mount(model);
 		for (let tries = 0; tries < 80 && !document.querySelector('.oi-table-grid'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
-		return { model, menuList, written, root: document.querySelector<HTMLElement>('.oi-table')! };
+		return { model, menuList, written, registry, root: document.querySelector<HTMLElement>('.oi-table')! };
 	}
 
 	const typeInto = (root: HTMLElement, row: number, column: number, value: string): void => {
 		const cell = root.querySelector(`td[data-row="${row}"][data-column="${column}"]`)!;
+		cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
+		cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+		// a click picks the cell; a second one types in it
 		cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
 		cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
 		const input = root.querySelector<HTMLInputElement>('input[data-field="cell"]')!;
@@ -300,6 +372,17 @@ describe('tables in files and in other notes', () => {
 		expect(other.document.itemList[0]!.body).toBe('Name,Number\na,5');
 		expect(model.document.itemList[0]!.body).toBe('');
 	});
+
+	it('gives a plot the rows of a table that shows a file, or of the file named', async () => {
+		const { registry, model } = await mountWith('Table {Title: Spending, Sort: {Amount: Down}}: Expense.csv\n', { 'Expense.csv': 'Date,Amount\r\n2026-11-01,54.2\r\n2026-11-03,4.5\r\n2026-11-05,30\r\n' });
+		const data = registry.extension<TableData>(tableDataExtension)!;
+		const context = { note: model, extension: (name: string) => registry.extension(name) } as never;
+		// the table's own settings (its sort) on the file's rows
+		expect((await data.read(context, 'Spending'))?.columnList[1]!.valueList).toEqual([54.2, 30, 4.5]);
+		// the file by its name, as it is
+		expect((await data.read(context, 'Expense.csv'))?.columnList[1]!.valueList).toEqual([54.2, 4.5, 30]);
+		expect(await data.read(context, 'Missing.csv')).toBeUndefined();
+	});
 });
 
 describe('titles, choices, and plotting a table', () => {
@@ -334,9 +417,14 @@ describe('titles, choices, and plotting a table', () => {
 		// Choice (and List) written before read as Tag
 		const { model, menuList } = await mountMenu('Table {Column: {Who: {Type: Choice, Choice: [Lab]}}}:\n\tTask,Who\n\tWash,Lab\n');
 		const open = (): HTMLInputElement => {
-			const cell = document.querySelector('.oi-table td[data-row="0"][data-column="1"]')!;
-			cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
-			cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+			const press = (): void => {
+				const cell = document.querySelector('.oi-table td[data-row="0"][data-column="1"]')!;
+				cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
+				cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+			};
+			// a click picks the cell (when it isn't yet); a click on the cell picked types in it
+			press();
+			if (!document.querySelector('.oi-table input[data-tag]')) press();
 			return document.querySelector<HTMLInputElement>('.oi-table input[data-tag]')!;
 		};
 		const key = (input: HTMLInputElement, name: string): void => void input.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
@@ -390,6 +478,9 @@ describe('titles, choices, and plotting a table', () => {
 		let pick: ((color: string | undefined) => void) | undefined;
 		registry.registerExtension(colorPickerExtension, { open: ({ onPick }: { onPick(color: string | undefined): void }) => void (pick = onPick), close: () => undefined });
 		const cell = document.querySelector('.oi-table td[data-row="0"][data-column="1"]')!;
+		cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
+		cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+		// a click picks the cell; a second one types in it
 		cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
 		cell.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
 		document.querySelector<HTMLElement>('.oi-table [data-tag-menu]')!.click();
@@ -462,5 +553,26 @@ describe('titles, choices, and plotting a table', () => {
 		expect(plot.type).toBe('Plot');
 		expect(plot.property.get('Data')).toBe('Gym log');
 		expect(plot.body).toBe('(Date, Weight) {Kind: Line}');
+	});
+});
+
+describe('a table of notes in an order of its own', () => {
+	it('lists the notes Order gives first, the rest after in path order', async () => {
+		const { orderNoteList } = await import('../src/table');
+		const note = (path: string): NoteSummary => ({ path, name: path, folder: '', property: new Map(), tagList: [] });
+		const list = [note('Reading/Alpha.oi'), note('Reading/Beta.oi'), note('Reading/Gamma.oi')];
+		const ordered = orderNoteList(list, ['[[Reading/Gamma]]', '[[Reading/Alpha]]']);
+		expect(ordered.map((item) => item.path)).toEqual(['Reading/Gamma.oi', 'Reading/Alpha.oi', 'Reading/Beta.oi']);
+		expect(orderNoteList(list, undefined).map((item) => item.path)).toEqual(list.map((item) => item.path));
+	});
+});
+
+describe('column types for kinds of content', () => {
+	it('starts a data file’s text columns as Plain, a note’s as Text; Width takes steps', () => {
+		const fromFile = readTable(property('{File: "Expense.csv"}') as never, 'Item,Cost\n*Lunch*,12\n');
+		expect(fromFile.columnList.map((column) => column.type)).toEqual(['Plain', 'Number']);
+		const inNote = readTable(property('{Column: {Item: {Width: Wide}, Formula: {Type: Math}}}') as never, 'Item,Formula\n*Lunch*,x^2\n');
+		expect(inNote.columnList.map((column) => column.type)).toEqual(['Text', 'Math']);
+		expect(inNote.columnList[0]!.width).toBe(280);
 	});
 });

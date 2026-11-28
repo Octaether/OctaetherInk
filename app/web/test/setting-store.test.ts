@@ -32,6 +32,34 @@ afterEach(() => {
 });
 
 describe('SettingStore', () => {
+	it('takes back a change to your keys or macros with Ctrl+Z, and makes it again', async () => {
+		const { store } = await open();
+		store.setKeyList('Graph.Open', ['Mod+Shift+G']);
+		store.saveMacro({ id: 'Macro.Dark', title: 'Dark', stepList: [{ command: 'Theme.Switch', argument: 'Dark' }] });
+		expect(store.keyListOf('Graph.Open')).toEqual(['Mod+Shift+G']);
+		store.history('Undo');
+		expect(store.macroList()).toEqual([]);
+		store.history('Undo');
+		expect(store.keyListOf('Graph.Open')).toEqual(['Mod+G']);
+		store.history('Redo');
+		expect(store.keyListOf('Graph.Open')).toEqual(['Mod+Shift+G']);
+		store.removeMacro('Macro.Dark');
+		// nothing changed: no step
+		const before = store.undoTime();
+		store.setKeyList('Graph.Open', ['Mod+Shift+G']);
+		expect(store.undoTime()).toBe(before);
+	});
+
+	it('takes a step out of the history when what it made went away by itself', async () => {
+		const { store } = await open();
+		store.recordStep('New:Note:1', () => undefined, () => undefined);
+		store.set('Code.LineNumber', true);
+		store.forgetStep('New:Note:1');
+		expect(store.history('Undo')).toBe(true);
+		expect(store.get('Code.LineNumber')).toBe(false);
+		expect(store.history('Undo')).toBe(false);
+	});
+
 	it('writes only what differs from the default, as flat lines', async () => {
 		const { fs, store } = await open();
 		expect(store.get('Editor.ClickToEdit')).toBe('SingleClick');
@@ -80,5 +108,75 @@ describe('SettingStore', () => {
 		// a key removed on purpose stays removed
 		again.store.setKeyList('Graph.Open', []);
 		expect(again.store.keyListOf('Graph.Open')).toEqual([]);
+	});
+
+	it('takes setting changes back with Undo, a moment of changes as one step, and makes them again with Redo', async () => {
+		const { store } = await open();
+		const now = vi.spyOn(Date, 'now');
+		now.mockReturnValue(1000);
+		store.set('Code.LineNumber', true);
+		// a theme and its mode, chosen at once: one step
+		now.mockReturnValue(5000);
+		store.set('Theme.Active', 'Dark');
+		now.mockReturnValue(5020);
+		store.set('Editor.ClickToEdit', 'DoubleClick');
+		// kept somewhere else (a note's own history): not here
+		store.set('Editor.ClickToEdit', 'HotkeyOnly', { history: false });
+		expect(store.undoTime()).toBe(5020);
+		expect(store.history('Undo')).toBe(true);
+		expect(store.get('Theme.Active')).toBe('System');
+		expect(store.get('Editor.ClickToEdit')).toBe('SingleClick');
+		expect(store.get('Code.LineNumber')).toBe(true);
+		expect(store.history('Redo')).toBe(true);
+		expect(store.get('Theme.Active')).toBe('Dark');
+		expect(store.get('Editor.ClickToEdit')).toBe('DoubleClick');
+		store.history('Undo');
+		store.history('Undo');
+		expect(store.get('Code.LineNumber')).toBe(false);
+		expect(store.history('Undo')).toBe(false);
+		now.mockRestore();
+	});
+
+	it('keeps a choice made twice in a moment as two steps, and a color dragged as one', async () => {
+		const { store } = await open();
+		const now = vi.spyOn(Date, 'now');
+		now.mockReturnValue(1000);
+		store.set('Theme.Active', 'Dark');
+		now.mockReturnValue(1400);
+		store.set('Theme.Active', 'Light');
+		store.history('Undo');
+		expect(store.get('Theme.Active')).toBe('Dark');
+		store.history('Undo');
+		expect(store.get('Theme.Active')).toBe('System');
+		now.mockReturnValue(9000);
+		store.set('Theme.Active', '#123456');
+		now.mockReturnValue(9300);
+		store.set('Theme.Active', '#654321');
+		store.history('Undo');
+		expect(store.get('Theme.Active')).toBe('System');
+		now.mockRestore();
+	});
+
+	it('holds steps made elsewhere (a theme edited) in the same history, a moment of one kind as one step', async () => {
+		const { store } = await open();
+		const now = vi.spyOn(Date, 'now');
+		const log: string[] = [];
+		now.mockReturnValue(1000);
+		store.set('Code.LineNumber', true);
+		now.mockReturnValue(3000);
+		store.recordStep('Theme:Mine:color', () => log.push('undo A'), () => log.push('redo A'));
+		// the same color dragged on: one step, its first Undo and its last Redo
+		now.mockReturnValue(3300);
+		store.recordStep('Theme:Mine:color', () => log.push('undo B'), () => log.push('redo B'));
+		expect(store.undoTime()).toBe(3300);
+		expect(store.history('Undo')).toBe(true);
+		expect(log).toEqual(['undo A']);
+		expect(store.get('Code.LineNumber')).toBe(true);
+		expect(store.history('Redo')).toBe(true);
+		expect(log).toEqual(['undo A', 'redo B']);
+		store.history('Undo');
+		store.history('Undo');
+		expect(store.get('Code.LineNumber')).toBe(false);
+		now.mockRestore();
 	});
 });

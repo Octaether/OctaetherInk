@@ -1,0 +1,61 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Layout
+
+**Layout** 模块负责排列块：**标注**给块加上一个带标题的框，**网格**把块并排放成几栏。两者都可以容纳任何块，所以标注里可以放公式，分栏里可以放表格。
+
+## 动手试试
+
+1. **新建标注：** 在空行输入 `/callout` 并按 `Enter`。在冒号后输入标题，然后按 `Enter` 和 `Tab` 写入它里面的一行。
+2. **改变它的种类：** 点击它，把头部的 `Kind: Note` 改成 `Kind: Warning`。
+3. **分栏：** 按住 `Alt`，把下面*右栏*的块拖到*左栏*的块的左边缘，或者右键点击一个块 → *在右侧添加分栏*。
+4. **折叠：** 在标注的大括号里加上 `Collapsed: True`；点击它的箭头即可展开。
+
+## 标注
+
+Callout {Kind: Note}: 一条注释
+	标注可以容纳任何块。它的标题是冒号后面的文字。
+
+Callout {Kind: Tip}: 带公式的提示
+	Math: \sum_{k=1}^{n} k = \frac{n(n+1)}{2}
+
+Callout {Kind: Warning}: 十种类型
+	Note、Info、Tip、Success、Question、Warning、Danger、Bug、Example 和 Quote。Obsidian 的名称，如 hint、caution 和 faq，也可以使用。
+
+Callout {Kind: Example, Collapsed: True}: 一个折叠的示例（点击箭头）
+	在你打开之前它一直隐藏：很适合放测验的答案。
+
+Obsidian 的 `> [!tip] 标题` 也是标注，所以粘贴来的笔记会保留它们的标注。
+
+## 分栏
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		**左栏。** 在窄屏幕上，分栏会上下堆叠（*设置 → 模块 → Layout*）。
+	Column {Width: 50%}:
+		**右栏。** 这里可以放任何块：
+		```Python
+		print("side by side")
+		```
+
+- 按住 `Alt` 把一个块拖到另一个块的左边缘或右边缘，两者会并排放置；拖到分栏的边缘则新增一栏。
+- 清空的分栏会自动消失，只剩一栏的网格会重新变回其中的块。
+- `Alt` + 滚轮可以选中整栏（或整个网格）来移动。
+- 每栏的宽度是它大括号里的 `Width`。
+
+## 设置
+
+| 块 | 设置 |
+|:--|:--|
+| `Callout` | `Kind`（Note、Info、Tip、Success、Question、Warning、Danger、Bug、Example、Quote）、`Collapsed: True`；冒号后是标题 |
+| `Grid` | `Gap`（分栏之间的间距，如 `16px`） |
+| `Column` | `Width`（`50%`、`240px`） |
+
+需要自由摆放的块或卡片墙，请看 [[Board]]。
+
+**下一篇：** [[Board]] · 返回 [[Text]] · [[Welcome]]

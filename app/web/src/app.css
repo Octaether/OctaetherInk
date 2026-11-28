@@ -1,3 +1,5 @@
+/* Everything here is in the layer oi.app (the order is in index.html): a theme's own CSS and your snippets come after it. */
+@layer oi.app {
 /* App chrome in the spirit of Obsidian: a ribbon, a file sidebar, a quiet view header, the note
    in a readable column, and a small status bar. Every color is a theme token (set on :root by
    the theme), so Light, Dark, and custom themes restyle the whole app. */
@@ -12,6 +14,12 @@
 	display: none !important;
 }
 
+/* motion shared by the whole app: quick out, soft landing */
+:root {
+	--oi-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--oi-ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+
 html,
 body {
 	margin: 0;
@@ -19,7 +27,7 @@ body {
 	overflow: hidden;
 	background: var(--oi-color-background, #ffffff);
 	color: var(--oi-color-text, #1f2328);
-	font-family: var(--oi-font-body, system-ui, sans-serif);
+	font-family: var(--oi-font-ui, var(--oi-font-body, system-ui, sans-serif));
 	-webkit-text-size-adjust: 100%;
 }
 
@@ -31,8 +39,23 @@ textarea {
 	color: inherit;
 }
 
+/*
+ * Continuous corners on every rounded shape, in every theme, where the browser draws them: a superellipse eases
+ * from the straight edge into the curve, where a circle's arc meets a straight line with a jump in curvature the eye
+ * reads as a kink. superellipse(1.5) is barely tighter than a circle at the same radius, so the themes' radii hold.
+ * Circles and pills (border-radius 50%, 999px) keep corner-shape: round beside their radius; a theme's or snippet's
+ * CSS may set corner-shape too.
+ */
+@supports (corner-shape: squircle) {
+	*,
+	::before,
+	::after {
+		corner-shape: superellipse(1.5);
+	}
+}
+
 :focus-visible {
-	outline: 2px solid var(--oi-color-accent);
+	outline: 2px solid var(--oi-color-focus, var(--oi-color-accent));
 	outline-offset: 1px;
 }
 
@@ -49,7 +72,7 @@ kbd {
 	background: var(--oi-color-surface1);
 	border: 1px solid var(--oi-color-border);
 	border-bottom-width: 2px;
-	border-radius: 4px;
+	border-radius: var(--oi-radius-inline, 4px);
 	padding: 0 5px;
 	white-space: nowrap;
 }
@@ -66,10 +89,101 @@ code {
 .macro-step select,
 .macro-step input,
 .setting-control select,
-.setting-control input:not([type='checkbox']) {
+.snippet-where select {
 	padding: 5px 9px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
+	background: var(--oi-color-surface1);
+	color: var(--oi-color-text);
+	font-size: 13.5px;
+	outline: none;
+}
+
+.setting-control select,
+.macro-step select,
+.snippet-where select {
+	padding-inline-end: 28px;
+	appearance: none;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 8px center;
+	background-size: 12px;
+	cursor: pointer;
+}
+
+/*
+ * A list that drops down, opened as the app's menus are drawn (where the browser lets a page draw it:
+ * appearance base-select; elsewhere the browser's own list). The arrow is the field's own picture.
+ */
+@supports (appearance: base-select) {
+	.setting-control select,
+	.macro-step select,
+	.snippet-where select,
+	.theme-editor select,
+	.oi-language-where select {
+		appearance: base-select;
+	}
+	.setting-control select::picker-icon,
+	.macro-step select::picker-icon,
+	.snippet-where select::picker-icon {
+		display: none;
+	}
+	::picker(select) {
+		appearance: base-select;
+		margin-block: 4px;
+		padding: 4px;
+		border: 1px solid var(--oi-color-border);
+		border-radius: var(--oi-radius-menu, 8px);
+		background: var(--oi-color-background);
+		color: var(--oi-color-text);
+		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+	}
+	select option {
+		padding: 5px 8px;
+		border-radius: var(--oi-radius-highlight, 6px);
+		font-size: 13.5px;
+		cursor: pointer;
+	}
+	select option::checkmark {
+		display: none;
+	}
+	select option:hover,
+	select option:focus-visible {
+		background: var(--oi-color-surface2);
+		outline: none;
+	}
+	select option:checked {
+		background: color-mix(in srgb, var(--oi-color-accent) 14%, transparent);
+		font-weight: 500;
+	}
+}
+
+/* a setting that is a slider: its value beside it */
+.setting-range {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.setting-range input[type='range'] {
+	width: 180px;
+	padding: 0;
+	border: none;
+	background: none;
+	accent-color: var(--oi-color-accent);
+}
+
+.setting-range output {
+	min-width: 3em;
+	color: var(--oi-color-text-muted);
+	font: 12px var(--oi-font-code);
+	text-align: end;
+}
+
+.setting-control input:not([type='checkbox'], [type='range']) {
+	padding: 5px 9px;
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	font-size: 13.5px;
@@ -82,6 +196,7 @@ code {
 .macro-step select:focus,
 .macro-step input:focus,
 .setting-control select:focus,
+.snippet-where select:focus,
 .setting-control input:focus {
 	border-color: var(--oi-color-accent);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--oi-color-accent) 20%, transparent);
@@ -103,7 +218,7 @@ code {
 	align-items: center;
 	gap: 2px;
 	padding: 8px 0 10px;
-	background: var(--oi-color-surface1);
+	background: var(--oi-color-chrome, var(--oi-color-surface1));
 	border-inline-end: 1px solid var(--oi-color-border);
 }
 
@@ -124,7 +239,7 @@ body:not(.in-vault) .vault-only {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 4px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -132,8 +247,12 @@ body:not(.in-vault) .vault-only {
 
 .ribbon-button svg,
 .icon-button svg {
-	width: 18px;
-	height: 18px;
+	width: var(--oi-icon-size, 18px);
+	height: var(--oi-icon-size, 18px);
+}
+/* the theme's line for icons, only when it gives one (an icon keeps its own otherwise) */
+:root[data-oi-icon-stroke] :is(.ribbon-button, .icon-button, .tab, .view-header) svg {
+	stroke-width: var(--oi-icon-stroke);
 }
 
 .ribbon-button:hover,
@@ -156,12 +275,12 @@ body:not(.in-vault) .vault-only {
 .sidebar {
 	position: relative;
 	flex: none;
-	width: 260px;
+	width: var(--oi-size-sidebar, 260px);
 	min-width: 180px;
 	max-width: 520px;
 	display: flex;
 	flex-direction: column;
-	background: var(--oi-color-surface1);
+	background: var(--oi-color-sidebar, var(--oi-color-chrome, var(--oi-color-surface1)));
 	border-inline-end: 1px solid var(--oi-color-border);
 	font-size: 13.5px;
 }
@@ -183,7 +302,7 @@ body:not(.in-vault) .vault-only {
 	display: grid;
 	place-items: center;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -235,18 +354,32 @@ body:not(.in-vault) .vault-only {
 	outline: none;
 }
 
+/* the length a scroll box keeps when what it holds got shorter (scroll-hold.ts); never what the browser keeps
+   in place when the content changes (scroll anchoring), or a folder opened above it would pull the view to it */
+.scroll-hold::after {
+	content: '';
+	display: block;
+	height: var(--oi-scroll-hold, 0px);
+	pointer-events: none;
+	overflow-anchor: none;
+}
+
 .file-tree.drop-target {
 	background: color-mix(in srgb, var(--oi-color-accent) 7%, transparent);
 }
 
+/* a row starts at its own indent, just past its folder's guide line, so what lights it (the pointer, the
+   open file, a theme's bar) stays inside its folder */
 .tree-item {
+	--tree-indent: max(0px, calc(var(--depth, 0) * 17px - 3px));
 	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 2px;
 	min-height: 28px;
-	padding: 3px 8px 3px calc(var(--depth, 0) * 17px + 2px);
-	border-radius: 5px;
+	margin-inline-start: var(--tree-indent);
+	padding: 3px 8px 3px calc(var(--depth, 0) * 17px + 2px - var(--tree-indent));
+	border-radius: var(--oi-radius-highlight, 6px);
 	color: var(--oi-color-text-muted);
 	white-space: nowrap;
 	cursor: pointer;
@@ -254,13 +387,13 @@ body:not(.in-vault) .vault-only {
 	-webkit-user-select: none;
 }
 
-/* indentation guides, as in Obsidian */
+/* indentation guides, as in Obsidian: drawn to the row's left, in its folders' indents */
 .tree-item::before {
 	content: '';
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 10px;
+	left: calc(10px - var(--tree-indent));
 	width: calc(var(--depth, 0) * 17px);
 	background: repeating-linear-gradient(to right, color-mix(in srgb, var(--oi-color-border) 80%, transparent) 0 1px, transparent 1px 17px);
 	pointer-events: none;
@@ -320,7 +453,7 @@ body:not(.in-vault) .vault-only {
 	min-width: 0;
 	padding: 1px 5px;
 	border: 1px solid var(--oi-color-accent);
-	border-radius: 4px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-background);
 	color: var(--oi-color-text);
 	outline: none;
@@ -341,7 +474,7 @@ body:not(.in-vault) .vault-only {
 	margin: 8px 8px 4px;
 	padding: 0 4px 0 9px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-background);
 }
 
@@ -364,7 +497,7 @@ body:not(.in-vault) .vault-only {
 	height: 22px;
 	padding: 0 3px;
 	border: none;
-	border-radius: 4px;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 2px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	font: 600 12px/1 var(--oi-font-code);
@@ -407,7 +540,7 @@ body:not(.in-vault) .vault-only {
 	gap: 8px;
 	margin-top: 4px;
 	padding: 4px 6px;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	font-weight: 600;
 	cursor: pointer;
 }
@@ -420,7 +553,7 @@ body:not(.in-vault) .vault-only {
 
 .search-count {
 	padding: 0 6px;
-	border-radius: 999px;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: var(--oi-color-surface3);
 	color: var(--oi-color-text-muted);
 	font-size: 11px;
@@ -441,7 +574,7 @@ body:not(.in-vault) .vault-only {
 	gap: 5px;
 	padding: 2px 4px 2px 9px;
 	border: 0;
-	border-radius: 999px;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: var(--oi-tag-back, var(--oi-color-accent-soft));
 	color: var(--oi-tag-text, var(--oi-color-accent));
 	font: inherit;
@@ -460,7 +593,7 @@ body:not(.in-vault) .vault-only {
 
 .search-line {
 	padding: 3px 6px 3px 14px;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	color: var(--oi-color-text-muted);
 	font-size: 12.5px;
 	white-space: nowrap;
@@ -470,7 +603,7 @@ body:not(.in-vault) .vault-only {
 }
 
 .search-line mark {
-	border-radius: 2px;
+	border-radius: var(--oi-radius-inline, 4px);
 	background: var(--oi-color-highlight);
 	color: var(--oi-color-text);
 }
@@ -488,7 +621,7 @@ body:not(.in-vault) .vault-only {
 	padding: 6px 8px;
 	border: none;
 	border-top: 1px solid transparent;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-text);
 	font-size: 13px;
@@ -521,7 +654,7 @@ body:not(.in-vault) .vault-only {
 	margin: 8px 8px 2px;
 	padding: 9px 10px 10px;
 	border: 1px solid color-mix(in srgb, var(--oi-color-warning) 55%, transparent);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-block, 8px);
 	background: color-mix(in srgb, var(--oi-color-warning) 11%, var(--oi-color-surface1));
 	font-size: 12.5px;
 	line-height: 1.45;
@@ -559,7 +692,7 @@ body:not(.in-vault) .vault-only {
 	gap: 5px;
 	padding: 4px 9px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-background);
 	color: var(--oi-color-text);
 	font-size: 12.5px;
@@ -607,7 +740,7 @@ body:not(.in-vault) .vault-only {
 	min-height: 28px;
 	padding: 3px 6px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text);
 	font-size: 13.5px;
@@ -644,7 +777,7 @@ body:not(.in-vault) .vault-only {
 
 /* the vault name at the bottom says where the notes are */
 .sidebar.in-browser .vault-name::after {
-	content: ' · in this browser';
+	content: attr(data-where);
 	color: var(--oi-color-warning);
 	font-weight: 500;
 }
@@ -729,7 +862,7 @@ body:not(.in-vault) .vault-only {
 .view-badge {
 	margin-inline-start: 8px;
 	padding: 1px 7px;
-	border-radius: 999px;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: color-mix(in srgb, var(--oi-color-warning) 14%, transparent);
 	color: var(--oi-color-warning);
 	font-size: 11px;
@@ -745,14 +878,14 @@ body:not(.in-vault) .vault-only {
 	gap: 1px;
 	margin-inline-end: 4px;
 	padding: 2px;
-	border-radius: 7px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 }
 
 .view-mode .icon-button {
 	width: 28px;
 	height: 24px;
-	border-radius: 5px;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 2px);
 }
 
 .view-mode .icon-button svg {
@@ -770,6 +903,8 @@ body:not(.in-vault) .vault-only {
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
+	background: var(--oi-color-page, var(--oi-color-background));
+	color: var(--oi-color-text);
 	overscroll-behavior: contain;
 	/* a Full width block measures the view (100cqw) */
 	container-type: inline-size;
@@ -779,11 +914,12 @@ body:not(.in-vault) .vault-only {
 	--page-start: 64px;
 	margin: 0 auto;
 	padding: 28px 48px 42vh var(--page-start);
+	font-family: var(--oi-font-body);
 	cursor: text;
 }
 
 .page.readable {
-	max-width: calc(720px + 112px);
+	max-width: calc(var(--oi-size-page-width, 720px) + 112px);
 }
 
 body[data-view='Read'] .page {
@@ -812,8 +948,12 @@ body[data-view='Read'] .page {
 	overflow: hidden;
 	background: transparent;
 	color: var(--oi-color-text);
-	font: 700 1.8em/1.25 var(--oi-font-body);
-	letter-spacing: -0.012em;
+	font: 700 var(--oi-title-size, 1.8em)/1.25 var(--oi-font-heading, var(--oi-font-body));
+	text-align: var(--oi-title-align, start);
+	caret-color: var(--oi-color-caret, auto);
+	font-weight: calc(var(--oi-heading-weight, 650) + 50);
+	letter-spacing: var(--oi-heading-spacing, -0.012em);
+	text-transform: var(--oi-heading-case, none);
 }
 
 .inline-title:read-only {
@@ -850,7 +990,7 @@ body[data-view='Read'] .page {
 	gap: 7px;
 	padding: 6px 12px 6px 9px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-card, 10px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	font-size: 13.5px;
@@ -874,7 +1014,7 @@ body[data-view='Read'] .page {
 	gap: 6px;
 	padding: 3px 9px 3px 6px;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -887,7 +1027,7 @@ body[data-view='Read'] .page {
 
 .note-head-notice {
 	padding: 7px 11px;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-block, 8px);
 	border-inline-start: 2px solid var(--oi-color-accent);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text-muted);
@@ -913,7 +1053,7 @@ body[data-view='Read'] .page {
 	gap: 4px;
 	height: 38px;
 	padding: 6px 8px 0;
-	background: var(--oi-color-surface1);
+	background: var(--oi-color-chrome, var(--oi-color-surface1));
 	border-bottom: 1px solid var(--oi-color-border);
 }
 
@@ -941,7 +1081,7 @@ body[data-view='Read'] .page {
 	align-items: center;
 	gap: 6px;
 	padding: 0 6px 0 12px;
-	border-radius: 7px 7px 0 0;
+	border-radius: var(--oi-radius-control, 6px) var(--oi-radius-control, 6px) 0 0;
 	color: var(--oi-color-text-muted);
 	font-size: 12.5px;
 	user-select: none;
@@ -961,16 +1101,40 @@ body[data-view='Read'] .page {
 		0 1px 0 0 var(--oi-color-background);
 }
 
-/* a thin gold line on the tab you're in */
+/* Line (Classic's tabs): the tab you're in has a gold top and its outline at the sides as one border, which the
+   browser bends around the round corners in one piece (a line drawn apart from the outline, a bar or a shadow,
+   showed the outline's corners beside it like ears, plainly so in high contrast). Every tab has the border's room,
+   so the one you're in doesn't shift. */
+:root[data-oi-tab='Line'] .tab {
+	border: 1px solid transparent;
+	border-top-width: 2px;
+	border-bottom: 0;
+}
+
+:root[data-oi-tab='Line'] .tab.active {
+	border-color: var(--oi-color-border);
+	border-top-color: var(--oi-color-accent);
+	box-shadow: 0 1px 0 0 var(--oi-color-background);
+}
+
+/* continuous corners where the browser draws them: a squircle eases from the straight edge into the curve, where a
+   circle's arc meets a straight line with a jump the eye reads as a kink. A squircle looks tighter than a circle of
+   the same radius, so it has twice the theme's. */
+@supports (corner-shape: squircle) {
+	:root[data-oi-tab='Line'] .tab {
+		border-radius: calc(var(--oi-radius-control, 6px) * 2) calc(var(--oi-radius-control, 6px) * 2) 0 0;
+		corner-shape: squircle;
+	}
+}
+
+/* drawn by the other tab styles (an underline); nothing in this one */
 .tab.active::before {
 	content: '';
 	position: absolute;
 	top: 0;
-	left: 12px;
-	right: 12px;
-	height: 2px;
-	border-radius: 0 0 2px 2px;
-	background: var(--oi-color-accent);
+	left: 0;
+	right: 0;
+	pointer-events: none;
 }
 
 .tab-icon {
@@ -1001,7 +1165,7 @@ body[data-view='Read'] .page {
 	width: 7px;
 	height: 7px;
 	margin: 0 6px;
-	border-radius: 50%;
+	border-radius: 50%; corner-shape: round;
 	background: var(--oi-color-text-muted);
 }
 
@@ -1013,7 +1177,7 @@ body[data-view='Read'] .page {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 4px;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 2px);
 	background: none;
 	color: inherit;
 	cursor: pointer;
@@ -1044,16 +1208,74 @@ body[data-view='Read'] .page {
 	display: none;
 }
 
+/* a tab being dragged: its place stays empty, a copy follows the pointer (tab-bar.ts) */
 .tab.dragging {
-	opacity: 0.45;
+	opacity: 0;
 }
 
-.tab.drop-before {
-	box-shadow: inset 2px 0 0 var(--oi-color-accent);
+/* while a tab is dragged, the others slide aside to show where it would go */
+body.tab-dragging .tab-list > .tab {
+	transition: transform 0.18s var(--oi-ease-out);
 }
 
-.tab.drop-after {
-	box-shadow: inset -2px 0 0 var(--oi-color-accent);
+body.tab-dragging,
+body.tab-dragging * {
+	cursor: grabbing !important;
+}
+
+.tab.tab-ghost {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 70;
+	margin: 0;
+	pointer-events: none;
+	background: var(--oi-color-background);
+	color: var(--oi-color-text);
+	border-radius: var(--oi-radius-control, 6px);
+	box-shadow:
+		0 0 0 1px var(--oi-color-border),
+		0 2px 6px rgba(0, 0, 0, 0.08);
+	will-change: transform;
+	transition:
+		box-shadow 0.18s var(--oi-ease-out),
+		scale 0.18s var(--oi-ease-out);
+}
+
+.tab.tab-ghost.lifted {
+	scale: 1.03;
+	box-shadow:
+		0 0 0 1px var(--oi-color-border),
+		0 10px 28px rgba(0, 0, 0, 0.18);
+}
+
+.tab.tab-ghost.settling {
+	scale: 1;
+	box-shadow: 0 0 0 1px var(--oi-color-border);
+	transition:
+		transform 0.18s var(--oi-ease-out),
+		scale 0.18s var(--oi-ease-out),
+		opacity 0.18s var(--oi-ease-out),
+		box-shadow 0.18s var(--oi-ease-out);
+}
+
+/* a tab opened by a double-click (or Ctrl+click) grows in */
+.tab.born {
+	animation: tab-born 0.22s var(--oi-ease-out);
+}
+
+@keyframes tab-born {
+	from {
+		max-width: 0;
+		min-width: 0;
+		padding-inline: 0;
+		opacity: 0;
+	}
+
+	to {
+		max-width: 200px;
+		opacity: 1;
+	}
 }
 
 .tab-new {
@@ -1065,7 +1287,7 @@ body[data-view='Read'] .page {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -1085,9 +1307,24 @@ body[data-view='Read'] .page {
 .hover-character {
 	position: fixed;
 	z-index: 4;
-	border-radius: 2px;
+	border-radius: var(--oi-radius-inline, 4px);
 	background: var(--oi-hover);
 	pointer-events: none;
+}
+
+/* Caret: a thin bar where a click puts the cursor, in the hover color, stronger than a lit character */
+.hover-character.caret {
+	border-radius: 1px;
+	background: color-mix(in srgb, var(--oi-color-hover, var(--oi-color-accent)) 85%, transparent);
+}
+
+/* the theme's hover color, see-through over the text (None: nothing lit) */
+:root {
+	--oi-hover: color-mix(in srgb, var(--oi-color-hover, var(--oi-color-accent)) 34%, transparent);
+}
+
+:root[data-oi-hover='None'] {
+	--oi-hover: transparent;
 }
 
 /* ------------------------------------------------------------------ blocks: outlines while editing and moving */
@@ -1107,12 +1344,17 @@ body.no-block-outline #note .oi-frame[data-oi-editing]::after {
 	z-index: 4;
 	box-sizing: border-box;
 	border: 1.5px solid color-mix(in srgb, var(--oi-color-accent) 32%, transparent);
-	border-radius: 9px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	pointer-events: none;
 }
 
 .hover-box[hidden] {
 	display: none;
+}
+
+/* hugging a card (Masonry, Board): its own corners */
+.hover-box.hover-box-tight {
+	border-radius: var(--oi-radius-card, 10px);
 }
 
 .hover-box.hover-box-strong {
@@ -1128,7 +1370,7 @@ body.no-block-outline #note .oi-frame[data-oi-editing]::after {
 	font: 600 10.5px/16px var(--oi-font-body);
 	color: var(--oi-color-background);
 	background: color-mix(in srgb, var(--oi-color-accent) 85%, transparent);
-	border-radius: 4px;
+	border-radius: var(--oi-radius-inline, 4px);
 	white-space: nowrap;
 }
 
@@ -1196,7 +1438,7 @@ body.dragging * {
 	overflow: hidden;
 	padding: 6px 12px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-block, 8px);
 	background: var(--oi-color-background);
 	color: var(--oi-color-text);
 	font-size: 14px;
@@ -1225,7 +1467,7 @@ body.dragging * {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 4px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -1267,7 +1509,7 @@ body.dragging * {
 	left: -4px;
 	width: 9px;
 	height: 9px;
-	border-radius: 50%;
+	border-radius: 50%; corner-shape: round;
 	background: var(--oi-color-accent);
 }
 
@@ -1284,13 +1526,13 @@ body.dragging * {
 
 #note .oi-find-hit {
 	background: color-mix(in srgb, var(--oi-color-highlight) 45%, transparent);
-	border-radius: 4px;
+	border-radius: var(--oi-radius-inline, 4px);
 }
 
 #note .oi-find-current-block {
 	outline: 1px solid color-mix(in srgb, #ff9632 60%, transparent);
 	outline-offset: 3px;
-	border-radius: 4px;
+	border-radius: var(--oi-radius-highlight, 6px);
 }
 
 .find-bar {
@@ -1303,7 +1545,7 @@ body.dragging * {
 	gap: 4px;
 	padding: 6px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-menu, 8px);
 	background: var(--oi-color-background);
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 	font-size: 13px;
@@ -1320,7 +1562,7 @@ body.dragging * {
 	min-width: 0;
 	padding: 5px 8px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	outline: none;
@@ -1346,7 +1588,7 @@ body.dragging * {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -1367,7 +1609,7 @@ body.dragging * {
 	margin-inline-start: 4px;
 	padding: 0 10px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	font-size: 12.5px;
@@ -1512,7 +1754,7 @@ body.dragging * {
 }
 
 mark.s-find {
-	border-radius: 2px;
+	border-radius: var(--oi-radius-inline, 4px);
 	background: color-mix(in srgb, var(--oi-color-highlight) 85%, transparent);
 	color: inherit;
 }
@@ -1806,7 +2048,7 @@ mark.s-find-current span {
 	gap: 10px;
 	padding: 4px 10px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-accent);
 	font-size: 14px;
@@ -1852,7 +2094,7 @@ mark.s-find-current span {
 .file-view-media {
 	max-width: 100%;
 	max-height: 100%;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-block, 8px);
 }
 
 .file-view-image {
@@ -1930,7 +2172,7 @@ mark.s-find-current span {
 	gap: 6px 12px;
 	padding: 6px 8px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-menu, 8px);
 	background: color-mix(in srgb, var(--oi-color-background) 90%, transparent);
 	-webkit-backdrop-filter: blur(6px);
 	backdrop-filter: blur(6px);
@@ -1941,7 +2183,7 @@ mark.s-find-current span {
 	width: 170px;
 	padding: 4px 8px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-background);
 	color: var(--oi-color-text);
 	outline: none;
@@ -1995,7 +2237,7 @@ mark.s-find-current span {
 	border-inline-end: none;
 	border-bottom: none;
 	border-start-start-radius: 7px;
-	background: var(--oi-color-surface1);
+	background: var(--oi-color-chrome, var(--oi-color-surface1));
 	color: var(--oi-color-text-muted);
 	font-size: 12px;
 	user-select: none;
@@ -2041,7 +2283,7 @@ mark.s-find-current span {
 	flex-direction: column;
 	padding: 4px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-menu, 8px);
 	background: var(--oi-color-background);
 	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
 	font-size: 13.5px;
@@ -2052,7 +2294,7 @@ mark.s-find-current span {
 	margin: 2px 2px 4px;
 	padding: 6px 8px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	outline: none;
@@ -2067,7 +2309,7 @@ mark.s-find-current span {
 	align-items: center;
 	gap: 8px;
 	padding: 5px 8px;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	cursor: pointer;
 	user-select: none;
 	-webkit-user-select: none;
@@ -2163,7 +2405,7 @@ mark.s-find-current span {
 	gap: 2px;
 	padding: 3px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-menu, 8px);
 	background: var(--oi-color-background);
 	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
 }
@@ -2172,7 +2414,7 @@ mark.s-find-current span {
 	min-width: 30px;
 	height: 28px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-text);
 	font-size: 14px;
@@ -2218,7 +2460,7 @@ mark.s-find-current span {
 	max-height: 88vh;
 	overflow: hidden;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 10px;
+	border-radius: var(--oi-radius-window, 12px);
 	background: var(--oi-color-background);
 	color: var(--oi-color-text);
 	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
@@ -2241,7 +2483,7 @@ mark.s-find-current span {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-text-muted);
 	font-size: 20px;
@@ -2284,7 +2526,7 @@ mark.s-find-current span {
 .dialog-button {
 	padding: 6px 14px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	font-size: 13.5px;
@@ -2368,7 +2610,7 @@ mark.s-find-current span {
 
 .toast {
 	padding: 9px 16px;
-	border-radius: 8px;
+	border-radius: var(--oi-radius-menu, 8px);
 	background: color-mix(in srgb, var(--oi-color-text) 92%, transparent);
 	color: var(--oi-color-background);
 	font-size: 13.5px;
@@ -2385,19 +2627,44 @@ mark.s-find-current span {
 	transform: translateY(8px);
 }
 
-/* a toast with a button (Undo, Reload) can be clicked */
+/* a toast with a button (Undo, Reload): only its buttons take clicks, the rest lets them through to what is under it */
 .toast.has-action {
 	display: flex;
 	align-items: center;
 	gap: 14px;
+	pointer-events: none;
+}
+
+.toast.has-action :is(.toast-action, .toast-close) {
 	pointer-events: auto;
+}
+
+.toast-close {
+	flex: none;
+	margin-inline-start: -6px;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%; corner-shape: round;
+	background: transparent;
+	color: inherit;
+	opacity: 0.7;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.toast-close:hover {
+	opacity: 1;
+	background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .toast-action {
 	flex: none;
 	padding: 3px 10px;
 	border: 1px solid color-mix(in srgb, var(--oi-color-background) 45%, transparent);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: transparent;
 	color: var(--oi-color-background);
 	font: inherit;
@@ -2434,7 +2701,7 @@ mark.s-find-current span {
 	gap: 8px;
 	padding: 5px 5px 5px 10px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	color: var(--oi-color-text);
 	font-size: 13.5px;
 	font-weight: 400;
@@ -2498,7 +2765,7 @@ mark.s-find-current span {
 .setting-nav button {
 	padding: 6px 10px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	background: transparent;
 	color: var(--oi-color-text);
 	font-size: 13.5px;
@@ -2629,7 +2896,7 @@ mark.s-find-current span {
 	margin: 0 0 8px -6px;
 	padding: 2px 6px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	font-size: 13px;
@@ -2644,7 +2911,7 @@ mark.s-find-current span {
 .setting-problem {
 	margin: 0 0 12px;
 	padding: 8px 12px;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-block, 8px);
 	border-inline-start: 3px solid var(--oi-color-warning);
 	background: color-mix(in srgb, var(--oi-color-warning) 10%, transparent);
 	font-size: 13px;
@@ -2663,7 +2930,7 @@ mark.s-find-current span {
 	height: 30px;
 	padding: 3px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	cursor: pointer;
 }
@@ -2674,12 +2941,12 @@ mark.s-find-current span {
 
 .color-control input[type='color']::-webkit-color-swatch {
 	border: none;
-	border-radius: 4px;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 2px);
 }
 
 .color-control input[type='color']::-moz-color-swatch {
 	border: none;
-	border-radius: 4px;
+	border-radius: max(0px, var(--oi-radius-control, 6px) - 2px);
 }
 
 .color-control .color-hex {
@@ -2700,7 +2967,7 @@ mark.s-find-current span {
 .setting-badge {
 	margin-inline-start: 8px;
 	padding: 0 6px;
-	border-radius: 999px;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: var(--oi-color-surface3);
 	color: var(--oi-color-text-muted);
 	font-size: 11px;
@@ -2721,7 +2988,7 @@ mark.s-find-current span {
 	gap: 5px;
 	padding: 4px 10px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 6px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: var(--oi-color-surface1);
 	color: var(--oi-color-text);
 	font-size: 12.5px;
@@ -2767,7 +3034,7 @@ mark.s-find-current span {
 .switch span {
 	position: absolute;
 	inset: 0;
-	border-radius: 999px;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: var(--oi-color-surface3);
 	transition: background 0.15s;
 	pointer-events: none;
@@ -2780,7 +3047,7 @@ mark.s-find-current span {
 	inset-inline-start: 3px;
 	width: 16px;
 	height: 16px;
-	border-radius: 50%;
+	border-radius: var(--oi-radius-tag, 999px);
 	background: var(--oi-color-background);
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 	transition: transform 0.15s;
@@ -2821,7 +3088,7 @@ mark.s-find-current span {
 	margin: 12px 0 18px;
 	padding: 10px 12px;
 	border: 1px solid var(--oi-color-border);
-	border-radius: 8px;
+	border-radius: var(--oi-radius-block, 8px);
 	background: var(--oi-color-surface1);
 }
 
@@ -2881,7 +3148,7 @@ mark.s-find-current span {
 .key-chip {
 	display: inline-flex;
 	align-items: center;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-inline, 4px);
 	background: var(--oi-color-surface2);
 }
 
@@ -2900,7 +3167,7 @@ mark.s-find-current span {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 4px;
+	border-radius: var(--oi-radius-inline, 4px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -2925,7 +3192,7 @@ mark.s-find-current span {
 	place-items: center;
 	padding: 0;
 	border: 1px dashed var(--oi-color-border);
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	font-size: 13px;
@@ -2955,7 +3222,7 @@ mark.s-find-current span {
 	width: 26px;
 	height: 24px;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	cursor: pointer;
@@ -3014,7 +3281,7 @@ mark.s-find-current span {
 	place-items: center;
 	padding: 0;
 	border: none;
-	border-radius: 5px;
+	border-radius: var(--oi-radius-control, 6px);
 	background: none;
 	color: var(--oi-color-text-muted);
 	font-size: 16px;
@@ -3058,7 +3325,7 @@ mark.s-find-current span {
 	align-items: center;
 	gap: 12px;
 	padding: 8px 12px;
-	border-radius: 6px;
+	border-radius: var(--oi-radius-highlight, 6px);
 	font-size: 14px;
 	cursor: pointer;
 }
@@ -3366,12 +3633,74 @@ mark.s-find-current span {
 	z-index: 60;
 	pointer-events: none;
 	box-sizing: border-box;
-	border: 2px solid var(--oi-color-accent);
-	border-radius: 6px;
-	background: color-mix(in srgb, var(--oi-color-accent) 16%, transparent);
+	border: 1.5px solid color-mix(in srgb, var(--oi-color-accent) 70%, transparent);
+	border-radius: var(--oi-radius-window, 12px);
+	background: color-mix(in srgb, var(--oi-color-accent) 12%, transparent);
+	box-shadow: 0 8px 30px color-mix(in srgb, var(--oi-color-accent) 14%, transparent);
+	opacity: 0;
+	scale: 0.97;
 	transition:
-		left 0.08s,
-		top 0.08s,
-		width 0.08s,
-		height 0.08s;
+		opacity 0.16s var(--oi-ease-out),
+		scale 0.2s var(--oi-ease-out),
+		left 0.2s var(--oi-ease-out),
+		top 0.2s var(--oi-ease-out),
+		width 0.2s var(--oi-ease-out),
+		height 0.2s var(--oi-ease-out);
+}
+
+.pane-drop[data-shown] {
+	opacity: 1;
+	scale: 1;
+}
+
+/* appearing: right where it is, not gliding from where it was last */
+.pane-drop.still {
+	transition: none;
+}
+
+/* the panes glide to their new places when the layout changes (pane.ts, where the browser can) */
+::view-transition-group(*) {
+	animation-duration: 0.24s;
+	animation-timing-function: var(--oi-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pane-drop,
+	.tab.tab-ghost,
+	body.tab-dragging .tab-list > .tab {
+		transition: none;
+	}
+
+	.tab.born {
+		animation: none;
+	}
+}
+
+/* Appearance → CSS snippets */
+.snippet-row .setting-control { display: flex; align-items: center; gap: 8px; }
+.snippet-where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.snippet-where select { max-width: 100%; font-size: 12.5px; padding-block: 3px; }
+.snippet-where code { font-size: 12px; color: var(--oi-color-text-muted); }
+.snippet-text {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	min-height: 180px;
+	margin: 0 0 10px;
+	padding: 10px 12px;
+	font-family: var(--oi-font-code);
+	font-size: 13px;
+	line-height: 1.5;
+	tab-size: 4;
+	resize: vertical;
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-control, 6px);
+	background: var(--oi-color-surface1);
+}
+.snippet-report { margin: 0 0 10px; padding-inline-start: 1.2em; font-size: 12px; color: var(--oi-color-warning); }
+.snippet-safe { padding: 8px 12px; border-radius: var(--oi-radius-control, 6px); background: color-mix(in srgb, var(--oi-color-warning) 10%, transparent); }
+
+/* left out by the theme (its RibbonButton or HeaderButton list) */
+[data-oi-off] { display: none !important; }
+.ribbon-glyph { font-size: 16px; line-height: 1; }
 }

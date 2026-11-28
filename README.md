@@ -16,53 +16,165 @@
   <a href="#deploy">Deploy</a> ·
   <a href="#roadmap--todo">Roadmap &amp; TODO</a> ·
   <a href="#specification">Specification</a> ·
-  <a href="#support">Support</a>
+  <a href="#support">Support</a> ·
+  <a href="#license">License</a>
 </p>
 
 ![A note about the SN2 reaction in a vault: file sidebar, properties at the top, a callout, and an electron-pushing mechanism](doc/Edit.png)
 
-> **Status: version 1.1.0**, file format `Format: Oi 1`. Everything in the [user guide](#using-octaether-ink) works now. The [specification](#specification) is the design the build follows, and the [roadmap](#roadmap--todo) tracks what is done and what is next.
-> Website: [octaether.com](https://octaether.com) · Licence: [MIT](LICENSE) · Support: [GitHub Sponsors](https://github.com/sponsors/Octaether) or [Ko-fi](https://ko-fi.com/octaether)
+> **Current version: 1.2.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
 
 ## Contents
 
-- [Highlights](#highlights)
-- [Quick start](#quick-start)
-- [Using Octaether Ink](#using-octaether-ink): [first launch](#first-launch-a-vault-a-quick-note-or-a-file), [files](#files-new-save-rename-delete), [tabs](#tabs), [views](#three-views-source-edit-read), [blocks](#writing-with-blocks), [media](#pictures-videos-markdown-and-html), [note top](#the-top-of-a-note-name-properties-and-page-layout), [find and links](#find-search-links-and-the-graph), [boards](#boards-free-placement-and-masonry), [tables, plots, calendars](#tables-plots-and-calendars), [chemistry](#chemistry-structures-mechanisms-and-the-drawing-tool), [color](#color), [AI](#ai-a-model-of-your-own-in-your-notes), [hotkeys](#hotkeys-and-macros), [setting](#setting), [status bar](#status-bar), [broken blocks](#when-a-block-cant-render), [offline](#offline-install-and-phones)
-- [Syntax at a glance](#syntax-at-a-glance)
-- [Deploy](#deploy)
-- [Support](#support)
-- [Roadmap & TODO](#roadmap--todo)
-- [Specification](#specification) (sections 1–16)
+- **Start**
+  - [Highlights](#highlights)
+  - [Quick start](#quick-start)
+- **Use**
+  - [Using Octaether Ink](#using-octaether-ink)
+    - [1. Get started](#1-get-started)
+    - [2. Write](#2-write)
+    - [3. Blocks](#3-blocks)
+      - [Table](#table)
+      - [Plot](#plot)
+      - [Calendar](#calendar)
+      - [Board](#board)
+      - [Chemistry](#chemistry)
+    - [4. Find your way](#4-find-your-way)
+    - [5. Theme](#5-theme)
+    - [6. AI](#6-ai)
+    - [7. Make it yours](#7-make-it-yours)
+    - [8. Good to know](#8-good-to-know)
+  - [Syntax at a glance](#syntax-at-a-glance)
+- **Project**
+  - [Roadmap & TODO](#roadmap--todo)
+    - [Done](#done)
+    - [Next](#next)
+    - [Later](#later)
+    - [Known limits](#known-limits)
+  - [Deploy](#deploy)
+  - [Support](#support)
+- **Design** · [Specification](#specification)
+
+<details>
+<summary><b>Specification: every section</b> (§1–16)</summary>
+
+- [1. Goal & principle](#1-goal--principle)
+  - [Requirement](#requirement)
+  - [Non-goal (for now)](#non-goal-for-now)
+  - [Principle](#principle)
+- [2. Naming convention](#2-naming-convention)
+- [3. Architecture](#3-architecture)
+- [4. Tech stack & dependency policy](#4-tech-stack--dependency-policy)
+- [5. Data layer](#5-data-layer)
+  - [5.1 Vault layout: your notes + one `.oi/` folder](#51-vault-layout-your-notes--one-oi-folder)
+  - [5.2 A note, end to end](#52-a-note-end-to-end)
+  - [5.3 Syntax rules (normative)](#53-syntax-rules-normative)
+  - [5.4 Property syntax (the same everywhere: note top, block `{…}`, meta files)](#54-property-syntax-the-same-everywhere-note-top-block--meta-files)
+  - [5.5 Reserved block properties (the envelope, owned by the host)](#55-reserved-block-properties-the-envelope-owned-by-the-host)
+  - [5.6 Layout: every container is a module, so new layouts plug in](#56-layout-every-container-is-a-module-so-new-layouts-plug-in)
+  - [5.7 Style, preset, per-block theme](#57-style-preset-per-block-theme)
+  - [5.8 Asset & data (large data stays out of the note)](#58-asset--data-large-data-stays-out-of-the-note)
+  - [5.9 Macro](#59-macro)
+  - [5.10 Robustness, versioning, portability](#510-robustness-versioning-portability)
+  - [5.11 Bundle (`.zip`)](#511-bundle-zip)
+  - [5.12 Meta file & setting precedence](#512-meta-file--setting-precedence)
+- [6. Rendering layer](#6-rendering-layer)
+  - [6.1 Pipeline](#61-pipeline)
+  - [6.2 Incremental rendering: re-render only what changed](#62-incremental-rendering-re-render-only-what-changed)
+  - [6.3 Layout protocol (container modules)](#63-layout-protocol-container-modules)
+  - [6.4 Theme protocol (mandatory for every module)](#64-theme-protocol-mandatory-for-every-module)
+  - [6.5 Math: own parser → MathML with a source map](#65-math-own-parser--mathml-with-a-source-map)
+  - [6.6 Chemistry: own structure syntax, and chemfig, parsed and drawn from zero](#66-chemistry-own-structure-syntax-and-chemfig-parsed-and-drawn-from-zero)
+  - [6.7 Plot & TikZ](#67-plot--tikz)
+  - [6.8 Table, Calendar & Event](#68-table-calendar--event)
+  - [6.9 Built-in render engine](#69-built-in-render-engine)
+  - [6.10 Export](#610-export)
+- [7. Editing layer](#7-editing-layer)
+  - [7.1 Interaction model](#71-interaction-model)
+  - [7.2 Editor kind (a module picks one or more)](#72-editor-kind-a-module-picks-one-or-more)
+  - [7.3 Styling: four entry points, one command system](#73-styling-four-entry-points-one-command-system)
+  - [7.4 Resize, move, align](#74-resize-move-align)
+  - [7.5 Operation, undo, save (collaboration‑ready from day one)](#75-operation-undo-save-collaborationready-from-day-one)
+  - [7.6 Handwriting (the Notability replacement)](#76-handwriting-the-notability-replacement)
+  - [7.7 Mobile](#77-mobile)
+  - [7.8 Editing part of a rendered block (source map)](#78-editing-part-of-a-rendered-block-source-map)
+- [8. Module & plugin platform](#8-module--plugin-platform)
+  - [8.1 Module vs plugin](#81-module-vs-plugin)
+  - [8.2 Manifest (`Manifest.oi`, a property document)](#82-manifest-manifestoi-a-property-document)
+  - [8.3 Interfaces (TypeScript, abridged)](#83-interfaces-typescript-abridged)
+  - [8.4 Host guarantee vs author obligation](#84-host-guarantee-vs-author-obligation)
+  - [8.5 Extension point: plugins (and modules) extending modules](#85-extension-point-plugins-and-modules-extending-modules)
+  - [8.6 Switch (almost) everything on and off](#86-switch-almost-everything-on-and-off)
+  - [8.7 Sandbox & permission](#87-sandbox--permission)
+  - [8.8 Distribution: open to everyone, no hosting cost](#88-distribution-open-to-everyone-no-hosting-cost)
+  - [8.9 Catalog](#89-catalog)
+- [9. Transfer, sync, collaboration, history](#9-transfer-sync-collaboration-history)
+  - [9.1 Transfer path (the fastest available one wins)](#91-transfer-path-the-fastest-available-one-wins)
+  - [9.2 Pairing & session](#92-pairing--session)
+  - [9.3 Sync protocol (one protocol for send and sync)](#93-sync-protocol-one-protocol-for-send-and-sync)
+  - [9.4 Merge rules (no IDs needed)](#94-merge-rules-no-ids-needed)
+  - [9.5 Network reality (these will happen)](#95-network-reality-these-will-happen)
+  - [9.6 History: a git‑like version tree (`History` plugin)](#96-history-a-gitlike-version-tree-history-plugin)
+  - [9.7 Real-time collaboration (`Collab` plugin)](#97-real-time-collaboration-collab-plugin)
+  - [9.8 Bluetooth details](#98-bluetooth-details)
+- [10. Code execution](#10-code-execution)
+- [11. UI, theme, hotkey, setting](#11-ui-theme-hotkey-setting)
+  - [11.1 Minimal by default, everything reshapeable](#111-minimal-by-default-everything-reshapeable)
+  - [11.2 Command, hotkey, gesture, keymap preset](#112-command-hotkey-gesture-keymap-preset)
+  - [11.3 Theme & palette](#113-theme--palette)
+  - [11.4 Setting: every setting explains itself](#114-setting-every-setting-explains-itself)
+  - [11.5 International from day one](#115-international-from-day-one)
+  - [11.6 Accessibility](#116-accessibility)
+  - [11.7 Theme CSS](#117-theme-css)
+- [12. Platform & packaging](#12-platform--packaging)
+  - [12.1 Capability matrix](#121-capability-matrix)
+  - [12.2 Target & distribution](#122-target--distribution)
+- [13. Performance budget](#13-performance-budget)
+- [14. Security, privacy, testing](#14-security-privacy-testing)
+  - [14.1 Security & privacy](#141-security--privacy)
+  - [14.2 Testing](#142-testing)
+- [15. Risk](#15-risk)
+- [16. Decision log & open question](#16-decision-log--open-question)
+
+</details>
+
+- [License](#license)
+
+---
 
 ## Highlights
 
 - **Your notes are plain text.** A `.oi` file reads in any editor and diffs in git. Markdown lines are blocks by themselves; any other block starts with its type and a colon (`Math: x^2`, `Code: Python`), with its settings in braces before the colon (`Math {Numbered: True}:`), the same for every block.
 - **Markdown's symbols still work.** Three backticks and `$$` are *aliases* of `Code:` and `Math:`, so Obsidian notes open as they are. Every alias can be switched off or changed.
 - **Everything is a block, and blocks hold blocks.** Paragraphs, list items, math, code, mechanisms, TikZ drawings, tables, plots, calendars, boards, pictures, callouts, columns, and properties. Any block type also works inline: `{Chem: 2H_2 + O_2 -> 2H_2O}`.
-- **Obsidian‑style app.** A vault is a folder on your disk. Tabs, a file sidebar, search, a graph view, `[[links]]`, and an optional Property block. No folder at hand? A **quick note** stays in the browser until you move it into a vault.
-- **Three views.** *Source* is the whole note as text, like a code editor; *Edit* turns the block you click into its own source, exactly where you clicked; *Read* never changes anything.
-- **Own renderers.** TeX → MathML, our own chemistry syntax and chemfig, a TikZ subset, Markdown, an HTML cleaner, and a code highlighter, all with themes and click‑to‑edit.
-- **Tables, plots, and calendars.** Type into a table like a spreadsheet (formulas, summaries, groups, Board and Gallery layouts), or show a `.csv` or an Excel sheet and edit it in place; plot functions and table columns like Desmos, in 2D and 3D; plan in a calendar with repeats and breaks, dragging events around.
-- **Boards.** Place blocks freely (with arrows between them, for whiteboards and mechanisms) or as a Pinterest‑style wall of cards. A drawing tool, like ALEKS or ChemDraw, edits structures and boards.
-- **Every key is yours.** Rebind any command, with chords and conflict warnings; macros chain commands. `Ctrl+Z` works everywhere, renames included.
-- **An AI of your own.** Connect Claude, OpenAI, Gemini, DeepSeek, OpenRouter, or a model on your computer with your own key; it formats and writes real blocks, previewed before anything enters the note. No account and no server of ours: the browser talks to the provider directly.
-- **Modules and plugins.** Every block type comes from a module and every system function from a plugin; each can be switched off and has its own settings.
+- **Tables, plots, and calendars that work together.** Type into a table like a spreadsheet, or edit a `.csv` or Excel sheet in place; plot functions and table columns like Desmos, in 2D and 3D; plan in a calendar with repeats and breaks. A plot or a calendar finds a table by its title and follows it.
+- **Themes that reshape the app.** *Classic* (as in Obsidian), *Folio* (Swiss), *Desk* (paper on a desk), *Dock* (one calm column), *Notebook* (as in OneNote), *Paper*, and *HighContrast*, each in light and dark. Change any of them (layout, colors, fonts, each block's colors), keep yours on the device or in the vault, share it as a file, and give one note or one block its own.
+- **Obsidian‑style app.** A vault is a folder on your disk. Tabs, split panes, a file sidebar, search, a graph view, `[[links]]`, and an optional Property block. No folder at hand? A **quick note** stays in the browser until you move it into a vault.
+- **Own renderers.** TeX → MathML, our own chemistry syntax and chemfig, a TikZ subset, Markdown, an HTML cleaner, and a code highlighter, all themed and click‑to‑edit. A drawing tool, like ChemDraw, edits structures and boards.
+- **An AI of your own.** Connect Claude, OpenAI, Gemini, DeepSeek, OpenRouter, or a model on your computer with your own key; it writes real blocks, previewed before anything enters the note, and works in your vault in a chat. No account and no server of ours.
+- **Every key is yours, everything switches off.** Rebind any command, chain commands in macros; `Ctrl+Z` works everywhere. Every block type comes from a module and every system function from a plugin, each with its own switch and settings.
+
+---
 
 ## Quick start
 
-**Use it:** open **[ink.octaether.com](https://ink.octaether.com)**. In Chrome or Edge a vault is a folder on your disk; every browser keeps quick notes. It installs as an app, opens at once, and works offline.
+**Use it:** open **[ink.octaether.com](https://ink.octaether.com)**. In Chrome or Edge a vault is a folder on your disk; every browser keeps quick notes. It installs as an app, opens at once, and works offline. **Open the welcome guide** on the start screen: a small vault with a note per block, each with steps to try, and examples that combine them.
 
 **Develop:**
 
 ```bash
 npm install
 npm run dev       # web app at http://localhost:5173
-npm test          # 469 tests: format, model, vault, expressions, editing, every module and plugin, render host, app
+npm test          # 576 tests: format, model, vault, expressions, editing, every module and plugin, render host, app
 npm run check     # TypeScript type-check of every package
 npm run build     # production build of the web app → app/web/dist
+npm run size      # the main bundle's size, gzipped (fails over 200 kB)
+npm run single    # the whole app as one HTML file (app/web/dist-single/OctaetherInk.html): send it to try a version before it is deployed
+npm run e2e       # 54 browser tests on the build (Playwright, Chromium); -- --update-snapshots writes the color references
 npm run preview   # serve the production build locally
 ```
+
+The *Check* workflow (`.github/workflows/check.yml`) runs all of these on every push and pull request; a failing browser test uploads its trace. Before the first `npm run e2e`, `npx playwright install chromium` fetches the browser.
 
 Requires Node 22+ and no global installs. The repository is an npm workspace ([§3](#3-architecture)). The dev server doesn't reload the page when the app saves notes into `sample/`, so the editor and its undo history stay.
 
@@ -70,120 +182,166 @@ Requires Node 22+ and no global installs. The repository is an npm workspace ([�
 
 ## Using Octaether Ink
 
-### First launch: a vault, a quick note, or a file
+**In this section:** [1. Get started](#1-get-started) · [2. Write](#2-write) · [3. Blocks](#3-blocks) · [4. Find your way](#4-find-your-way) · [5. Theme](#5-theme) · [6. AI](#6-ai) · [7. Make it yours](#7-make-it-yours) · [8. Good to know](#8-good-to-know) · [↑ Contents](#contents)
 
-The first screen is one quiet column in the middle of the window: the name, a line of what the app is, and what you can do, each with a line saying what it means. The first choice stands out (a vault; a quick note where the browser can't open folders):
+This is the reference. For a tour with steps to try, open the **welcome guide** in the app (start screen → *Open the welcome guide*): *Basic* (writing, organizing, themes, AI), a note per *Block*, and *Example* notes that combine them (a gym tracker, a budget, a lecture note, a lab report, a semester planner), in English and Chinese.
+
+### 1. Get started
+
+**The start screen** lists what you can do, the first choice standing out:
 
 | Choice | What it does | Where it works |
 |---|---|---|
-| **Create new vault** | Name it and choose where it goes; the app makes the folder and opens it | Chrome, Edge (and the desktop app later) |
-| **Open folder as vault** | A folder of notes you have becomes a vault. The app writes only inside one hidden `.oi/` folder there | Chrome, Edge |
+| **Create new vault** | Name it and choose where it goes; the app makes the folder and opens it | Chrome, Edge (the desktop app later) |
+| **Open folder as vault** | A folder of notes you have becomes a vault; the app writes only inside one hidden `.oi/` folder there | Chrome, Edge |
 | **Quick note** | A note kept in this browser, with no folder: jot now, file later | Every browser, phones too |
 | **Open file** | Edits one `.oi`, `.md`, or `.txt` file (saved in place in Chrome and Edge, downloaded elsewhere) | Everywhere |
-| **Open the welcome guide** | A small vault in memory: an overview and one note per module, linked for the graph | Everywhere |
+| **Open the welcome guide** | A vault in memory that shows every feature; changes vanish when it closes | Everywhere |
 
-- **Recent** lists what you opened, once there is something; **×** takes an entry off the list (nothing is deleted).
-- **Other devices:** a vault is an ordinary folder, so one kept in iCloud Drive, OneDrive, or Dropbox follows you to your other computers, with no account here. The start screen and *Create new vault* say so.
-- The version is at the bottom right of the start screen, and in *Setting → About*. The last vault reopens by itself, with its tabs; a folder may need one click to allow access again after a browser restart.
-- **Switch vaults** from the vault's name at the bottom of the sidebar (or *Switch vault* in the palette). The vault on screen stays until the next is ready, so the start screen never flashes in between.
-- **Quick notes** are a flat list per browser (links, search, pictures, and the graph work). A warning on top of their sidebar says they live **only in this browser**: clearing site data deletes them, and a deleted quick note comes back only with the **Undo** button right after. **Move to a folder** turns them into a vault; **Download .zip** saves a copy.
+![The start screen (Folio, the default theme): a Swiss poster, the actions numbered, and what was open under Recent](doc/Start.png)
 
-![The start screen: the actions in one column, and what was open under Recent](doc/Start.png)
+**Vaults and quick notes**
 
-### Files: new, save, rename, delete
+- **Recent** lists what you opened (**×** takes an entry off; nothing is deleted). The last vault reopens by itself, with its tabs; a folder may need one click to allow access again after a browser restart.
+- **Switch vaults** from the vault's name at the bottom of the sidebar (or *Switch vault* in the palette).
+- **Other devices:** a vault is an ordinary folder, so one in iCloud Drive, OneDrive, or Dropbox follows you, with no account here.
+- **Quick notes** live **only in this browser** (a warning on their sidebar says so): clearing site data deletes them. **Move to a folder** makes them a vault; **Download .zip** saves a copy.
 
-- **New note** (`Alt+N` in a browser tab, `Ctrl+N` in the app) makes "Untitled" in a tab, with the name selected; `Enter` goes on to the first line. **A blank Untitled note is never kept**: left blank, or typed in and undone back to nothing, it is deleted for good. A note you named is kept even empty.
-- **Saving is automatic** (0.6 s after you stop typing, on switching notes, and when the page hides). The status bar shows the state; click it or press `Ctrl+S` to save now. A single file without write access keeps a draft and asks before closing.
-- **Rename** at the top of the note, with `F2`, or from the menu; `[[links]]` to it are rewritten, and `Ctrl+Z` renames it back.
-- **Delete** asks first, then moves the note or folder to the vault's trash, `.oi/Trash/` (a web page can't reach the system's recycle bin). **Undo** in the message puts it back; *Open the trash* in the palette restores later. Quick notes have no trash.
-- **Move** notes and folders by dragging them in the sidebar; links follow.
+**Files**
 
-### Export and import
+| To | Do |
+|---|---|
+| Make a note | `Alt+N` in a browser tab, `Ctrl+N` in the app. It starts as "Untitled" with the name selected; a blank Untitled note is never kept, and `Ctrl+Z` right after takes the new note back (a new folder too: named, it stays; Escape or `Ctrl+Z` in its name leaves none). Renaming, moving, and deleting are undone with `Ctrl+Z` too |
+| Save | Automatic, 0.6 s after you stop typing (and on switching notes, and when the page hides). `Ctrl+S` or a click on the status bar saves now |
+| Rename | At the top of the note, `F2`, or the menu. `[[links]]` to it are rewritten; `Ctrl+Z` renames it back |
+| Move | Drag notes and folders in the sidebar; links follow |
+| Delete | Asks first, then moves it to the vault's trash, `.oi/Trash/`; **Undo** in the message puts it back, *Open the trash* in the palette restores later. Quick notes have no trash |
+
+**Export and import**
 
 | What | Where | What you get |
 |---|---|---|
-| **A note as OI** | Note ⋯ → *Export* → *OI note* | The `.oi` file as it is |
-| **A note as Markdown** | Note ⋯ → *Export* → *Markdown* | Text, lists, math (`$`, `$$`), code fences, callouts (`> [!tip]`), tables (pipe tables), pictures, and properties (front matter) in Markdown. Blocks Markdown can't hold (a structure, a plot, a board, a calendar) go beside it as pictures, all in one `.zip` |
-| **A note, or one block, as a picture** | Note ⋯ → *Export* → *Picture*; a block's right‑click menu → *Save as picture* | A PNG of what the screen shows, in the theme in use, sharp at twice the screen's size |
-| **A note as PDF** | Note ⋯ → *Export* → *Print or save as PDF* | The browser's print dialog |
-| **A vault as `.zip`** | The vault's name at the bottom of the sidebar → *Export this vault as .zip* | Every file at its path, with the vault's settings and hotkeys, without its trash |
-| **A vault from `.zip`** | The same menu → *Import a vault from .zip*, or *Open file* with a `.zip` | Chrome and Edge: a new folder you name and place becomes the vault. Elsewhere: the notes join your quick notes |
+| A note as OI | Note ⋯ → *Export* → *OI note* | The `.oi` file as it is |
+| A note as Markdown | Note ⋯ → *Export* → *Markdown* | Text, lists, math (`$`, `$$`), code fences, callouts, pipe tables, pictures, and front matter; blocks Markdown can't hold (a structure, a plot, a board) go beside it as pictures, in one `.zip` |
+| A note or a block as a picture | Note ⋯ → *Export* → *Picture*; a block's menu → *Save as picture* | A PNG in the theme in use, at twice the screen's size |
+| A note as PDF | Note ⋯ → *Export* → *Print or save as PDF* | The browser's print dialog |
+| A vault as `.zip` | The vault's name → *Export this vault as .zip* | Every file at its path, with the vault's settings and hotkeys, without its trash |
+| A vault from `.zip` | The vault's name → *Import a vault from .zip*, or *Open file* | Chrome and Edge: a new folder you place; elsewhere: the notes join your quick notes |
 
-An imported `.zip` is checked first: paths that lead out of the vault (`..`, a drive, the root) or can't be file names are left out and counted, the files macOS and Windows add are skipped, a zipped folder becomes the vault itself, and nothing is unpacked beyond 20,000 files or 2 GB.
+An imported `.zip` is checked first: paths that leave the vault or can't be file names are left out and counted, system files are skipped, and nothing is unpacked beyond 20,000 files or 2 GB.
 
-### Tabs
+### 2. Write
 
-- Every note opens in a tab, and so do pictures, videos, and sounds of the vault; an open note is shown in its tab rather than opened twice.
-- **A click** shows a note in the tab in front. **A double‑click** in the sidebar gives it a tab of its own (the tab you were in goes back to what it showed). **`Ctrl`+click or a middle‑click** (a note in the sidebar, a link, a search result) opens it in a tab **behind** the one in front, as a browser does.
-- Middle‑click or **×** closes a tab (`Alt+W` in a browser tab, `Ctrl+W` in the app), dragging reorders, and right‑click offers *Close every other tab*, *Copy link*, and more. `Alt+PageDown`/`PageUp` step through.
-- **Each tab has its own Back and Forward** and keeps its scroll; the graph view opens in the tab too. A vault's tabs come back when you open it again.
-
-### Split panes
-
-- **Split the screen** as in VS Code, as many times as you like: *Split right* (`Ctrl+\`) or *Split down*, from a tab's right‑click menu or ⋯. Or **drag a tab** onto a pane: near a side it makes a new pane there, in the middle it joins that pane's tabs. Drag it onto another pane's tab bar to move it there.
-- **Each pane has its own tabs and its own view.** The pane with the focus has the editor; a click in another pane gives it the focus. Drag the line between two panes to share the room differently; double‑click it to share evenly. Closing a pane's last tab closes the pane. The panes come back with the vault.
-![Three panes: a note in Edit view, its source scrolled to the same place, and another note below](doc/Panes.png)
-
-- **The same note in two panes is one note**: one save, one undo, every change in both at once. Put its **Source beside its Edit view**, and scrolling one scrolls the other to the same place (*Scroll panes together* in ⋯, on by default).
-
-### Three views: Source, Edit, Read
-
-The buttons at the top right switch views (`Ctrl+E` toggles Edit and Read, `Ctrl+Shift+E` opens Source).
+**Three views** (the buttons at the top right; `Ctrl+E` toggles Edit and Read, `Ctrl+Shift+E` opens Source):
 
 | View | What you see | Use it for |
 |---|---|---|
-| **Source** | The whole `.oi` file, like VS Code: line numbers, colors for headers, properties, aliases, and Markdown; `Tab` indents lines | Big edits, repairs, pasting |
-| **Edit** (default) | Rendered blocks. Click anywhere and that block turns into its own source **at that spot**, header included (`Math: x^2`), so its type and settings change right there. It gets an outline, and the block around it a dashed one | Writing |
-| **Read** | Rendered blocks that never turn into text. Links, tags, and to‑dos still work | Reading, presenting |
+| **Edit** (default) | Rendered blocks. Click anywhere and that block turns into its own source **at that spot**, header included (`Math: x^2`), with an outline (the block around it dashed) | Writing |
+| **Source** | The whole `.oi` file, like VS Code: line numbers, colors, `Tab` indents lines | Big edits, repairs, pasting |
+| **Read** | Rendered blocks that never turn into text; links, tags, and to‑dos still work | Reading, presenting |
 
 ![The Source view](doc/Source.png)
 
-![The Read view in the Dark theme](doc/Dark.png)
-
-### Writing with blocks
+**Blocks**
 
 - `Enter` at the end of a line makes a new block, `Backspace` at the start joins it with the one above, `Tab`/`Shift+Tab` nest and un‑nest.
-- **A block starts with its type and a colon:** `Math: x^2`, or `Code: Python` with the code indented below. Settings go in braces before the colon: `Code {LineNumber: True}: Python`, `Callout {Kind: Tip}: Title`. A header (or an alias such as three backticks) typed alone in a paragraph, then `Enter`, turns the paragraph into that block.
-- **`/` on an empty line** opens the block menu (math, code, chemistry, TikZ, table, plot, calendar, board, picture, video, callout, columns, property, headings, lists…), each entry under the module that gives it and saying what it makes; typing searches them all, with the module at the right.
-- **Move a block: hold `Alt` (`Option` on a Mac) and drag it** from anywhere on it, however small. While `Alt` is held, the block under the pointer is outlined with its type, and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a Board) and back in. **`Esc`** while writing selects the whole block, `Esc` again the block around it, and a selected block drags from anywhere. **On touch, hold a block**, then drag it (let go without moving for its menu).
-- **Where it lands:** a line shows the spot as you move. Moving right over a block drops it inside. **Drop on the left or right edge of a block to put the two side by side** (columns); an emptied column goes away, and a grid of one column becomes its blocks again. On a Board a block moves where you drop it; on a Masonry wall a card goes before or after the nearest card.
-- **Right‑click** (long‑press on touch) for the block menu: *Full width* (a block at the top of the note wider than the text, `Wide: True`), *Turn into*, *Add block below*, *Add column left/right*, *Duplicate*, *Move up/down*, *Nest*, *Move out*, *Copy as OI text*, *Delete*. The `⋮⋮` handle and `+` in the margin come back with *Setting → Editor → Show the block handle*.
-- **Select text** for the format bar: bold, italic, strikethrough, highlight, code, math, link, and color. With text selected, `Delete` removes it and typing replaces it.
-- **Undo and redo work everywhere** (`Ctrl+Z`, `Ctrl+Shift+Z`): while typing, on the page, and for renames.
-- **Aliases:** a Markdown fence is a Code block and `$$ … $$` a Math block; *Setting → Module → Code* (or *Math*) switches them off or changes the symbols. Obsidian's `> [!tip] Title` is a Callout.
-- **The pointer shows where a click lands:** the character (or equation piece) under it is highlighted (*Setting → Appearance*).
+- **A block starts with its type and a colon** (`Math: x^2`, or `Code: Python` with the code indented below); settings go in braces before the colon (`Callout {Kind: Tip}: Title`). A header or an alias (three backticks, `$$`) typed alone in a paragraph, then `Enter`, turns it into that block.
+- **`/` on an empty line** opens the block menu, each entry under the module that gives it; typing searches them.
+- **Settings every block takes:** `Color`, `Background`, `Font` (a family, or a theme's role: `Body`, `Heading`, `UI`, `Code`, `Math`), `Size`, `Weight`, `Width`, `Align`, `Padding`, `Margin`, `Border`, `Radius` (a length, or a kind of corner from the theme: `Radius: Card`), `Theme`, `Wide` ([§5.5](#55-reserved-block-properties-the-envelope-owned-by-the-host)).
+- **Undo and redo work everywhere** (`Ctrl+Z`, `Ctrl+Shift+Z`): while typing, on the page, for renames, and for settings.
 
-### Pictures, videos, Markdown, and HTML
+**Moving blocks**
 
-- **Paste or drop** a picture or video on a note: it is saved in the vault's `Attachment` folder, named after the note, in an Image or Video block. Dragging a file from the sidebar onto a note does the same (any other file becomes a link).
-- **Image:** `Image {Width: 320}: Cell.png`, the caption on the lines below. A name alone finds the file anywhere in the vault, as in Obsidian; a web address loads from the web. In the Read view a click shows it full size.
-- **Video:** `Video {Start: 90}: https://youtu.be/…` plays YouTube (privacy‑enhanced), Vimeo, or a file; `{Loop: True}`, `{Muted: True}`.
-- **In text:** `![a caption](Cell.png)` or `![[Cell.png|300]]` (a width).
-- **Markdown:** a `Markdown:` block holds a whole Markdown document. **HTML:** an `HTML:` block (or `{HTML: …}` inline) is cleaned first: no scripts, forms, frames, or event handlers, and `style` keeps only colors, sizes, and spacing.
+- **Hold `Alt` (`Option` on a Mac) and drag** any block from anywhere on it. While `Alt` is held the block under the pointer is outlined with its type, and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back.
+- **`Esc`** while writing selects the whole block, `Esc` again the block around it; a selected block drags from anywhere. **On touch**, hold a block, then drag it (let go without moving for its menu).
+- **Where it lands:** a line shows the spot. Over a block's middle it goes inside; **on its left or right edge the two go side by side** in columns (an emptied column goes away). On a board a block lands where you drop it; on a Masonry wall a card goes before or after the nearest.
+- The `⋮⋮` handle and `+` come back with *Setting → Editor → Show the block handle*.
 
-### The top of a note: name, properties, and page layout
+**A block's menu** (right‑click, or long‑press on touch): *Turn into*, *Add block below*, *Full width* (a top‑level block wider than the text, `Wide: True`), **Theme** (this block in a theme of its own, see [5. Theme](#5-theme)), *Save as picture*, *Add column left/right*, *Duplicate*, *Move up/down*, *Nest*, *Move out*, *Copy as OI text*, *Ask AI*, *Delete*.
 
-- **The name is the file's name.** Edit it to rename the file; `Enter` goes on writing.
-- **Properties are an optional block.** *+ Add property* under the name (or `/property`, or `Ctrl+;`) adds a **Property** block of fields: tags as pills (click to edit, drag to move, **+** to add, **×** to remove), and Text, List, Number, Checkbox, Date, or Date & time values. In the file they are plain `Key: value` lines.
-- **Page layout:** an empty note offers *Document* (blocks one under another) or *Masonry* (a wall of cards). The note's ⋯ menu → *Page layout* (or the palette) changes it later.
-- **The note's own header** (`Created`, `Id`, `Format`, `Layout`) belongs to the app and shows only in the Source view. Fields of your own found there get an offer to show them as properties.
+**Text** is Markdown. Select text for the format bar (bold, italic, strikethrough, highlight, code, math, link, color); with text selected, `Delete` removes it and typing replaces it. Obsidian's `> [!tip] Title` is a callout. The character under the pointer is lit, so you see where a click lands (*Setting → Appearance*).
 
-### Find, search, links, and the graph
+**Pictures, videos, Markdown, HTML**
 
-- **`Ctrl+F`** finds in the note (highlighted inside the rendered blocks), **`Ctrl+H`** (`⌘⌥F`) replaces, with match case and regular expressions.
-- **`Ctrl+Shift+F`** searches the vault (`tag:Exam` for tags; `tag:` alone lists every tag with how many notes have it, in its color: a right‑click gives its color and *Rename everywhere*, which renames it in properties, `#tags` in text, and tables); **`Ctrl+O`** is the quick switcher (a new name creates a note).
-- **`[[Note]]`** links (`Ctrl`+click: new tab; a missing note is offered for creation), `[[Cell.png]]` opens a picture, `#Tag` and `#[Tag With Space]` are tags.
-- **`Ctrl+G`** opens the graph: notes as dots, links as lines, with tags and unlinked notes on or off. Back (or `Esc`) returns.
+| Block | Write | Notes |
+|---|---|---|
+| Image | `Image {Width: 320}: Cell.png`, the caption below | A name alone finds the file anywhere in the vault; a web address loads from the web; in Read a click shows it full size. In text: `![caption](Cell.png)`, `![[Cell.png\|300]]` |
+| Video | `Video {Start: 90}: https://youtu.be/…` | YouTube (privacy‑enhanced), Vimeo, or a file; `Loop`, `Muted` |
+| Markdown | `Markdown:` and the document below | A whole Markdown document kept as one block |
+| HTML | `HTML:` (or `{HTML: …}` inline) | Cleaned first: no scripts, forms, frames, or event handlers; `style` keeps colors, sizes, and spacing |
 
-![The graph view with tags](doc/Graph.png)
+**Paste or drop** a picture or video on a note: it is saved in the vault's `Attachment` folder, named after the note, in an Image or Video block. A file dragged from the sidebar does the same (any other file becomes a link).
 
-### Boards: free placement and Masonry
+**The top of a note**
 
-A **Board** is a block that holds blocks. It has two arrangements:
+- **The name is the file's name:** edit it to rename the file.
+- **Properties are an optional block:** *+ Add property* (or `/property`, or `Ctrl+;`) adds a **Property** block of fields: tags as pills, and Text, List, Number, Checkbox, Date, or Date & time values, kept as plain `Key: value` lines.
+- **The note's own header** (`Created`, `Id`, `Format`, `Layout`, `Theme`) belongs to the app and shows only in Source.
+- **Page layout:** an empty note offers *Document* or *Masonry* (a wall of cards); ⋯ → *Page layout* changes it later. **Page theme:** ⋯ → *Page theme* gives one note a theme of its own.
 
-- **Free** (the default): each block sits where its `X` and `Y` say (or next to a named point, `Near: c, Side: Below`), with **Arrow** blocks between them, for whiteboards, diagrams, and mechanisms. The Board grows to hold everything and shrinks to fit its column. *Edit board* opens it in the drawing tool: select and drag anything, draw arrows (bend them by their middle), write text, and color (right‑click an arrow for its shape, kind, head, and text). A Board with no chemistry has just those tools.
-- **Masonry** (`Board {Arrange: Masonry}`): a Pinterest‑style wall. Each block is a card, and each card goes to the shortest column; `ColumnWidth` (15em) and `Gap` (12px) set the columns. Cards are edited right in the note, and `Alt` + drag reorders them. A whole note can be a wall (*Page layout → Masonry*).
-- **Text along an arrow** sits above or below it (`Side`), anywhere along it (`At: 0.25`, 0 at the start, 1 at the end). In the editor, drag it along the arrow or to its other side; drop it away from the arrow and it becomes free text, drop free text on an arrow to put it there.
+### 3. Blocks
+
+**In this section:** [Table](#table) · [Plot](#plot) · [Calendar](#calendar) · [Board](#board) · [Chemistry](#chemistry) · [↑ Contents](#contents)
+
+The welcome guide has a note for each block. What each holds, in short:
+
+| Module | Block | For |
+|---|---|---|
+| Text | Markdown lines | Paragraphs, headings, lists, to‑dos, quotes, tables |
+| Layout | `Callout`, `Grid` + `Column` | A titled box (ten kinds, foldable); columns |
+| Board | `Board`, `Arrow` | Blocks placed freely with arrows; or a Masonry wall of cards |
+| Math | `Math`, `$$` | TeX to MathML: numbered, macros, matrices, colors; `^^` and `__` put a script right above or below anything, `Limit: Above` or `Side` for a whole block |
+| Chemistry | `Chem` | Structures, reactions, mechanisms; chemfig from LaTeX; in a line a structure or a formula, told apart by the text (`{Chem: -30 (<90 O) -330 -30}`, `{Chem: H_2O}`) |
+| Code | `Code`, three backticks | Highlighted code in 30 languages and any of your own (*Setting → Module → Code → Code languages of your own*, a small file in `.oi/CodeLanguage/`); typed in place, in its own colors and font, as in a code editor (`↑` on the first line, or the language in the corner, for its `Code: Python` line); line numbers (**#** in its corner, `LineNumber: True`, or `LineNumber: 10` to start at 10), wrapping, a copy button |
+| TikZ | `TikZ` | A TikZ subset: paths, nodes, arrows, `\foreach`, math labels |
+| Table | `Table` | A spreadsheet in the note or in a `.csv`/`.xlsx` file |
+| Plot | `Plot` | Functions, sliders, charts of tables, vector fields, 3D |
+| Calendar | `Calendar`, `Event` | Month, week, day, agenda; repeats, breaks, time zones |
+| Property | `Property` | A note's fields |
+| Image, Video, Markdown, HTML | as above | Media and documents |
+
+#### Table
+
+- **Rows kept as CSV in the note**, with an optional **title** (first in the bar) that plots, calendars, and other notes find it by.
+- **Picking, as in a spreadsheet:** a click picks a cell, and a click on the cell already picked types in it with the caret where you clicked (its text lights character by character as you point, as text does); typing on a picked cell replaces it, `Enter` or `F2` types at its end (`Tab`, arrows move). Drag across cells, or `Shift`+click, for a range with its count, sum, and average. A row's handle picks the whole row and a column's name the whole column (`Shift`+click for several, `Shift`+`Space` and `Ctrl`+`Space` from the keyboard); a click on what is picked opens its menu, as a right‑click does anywhere: clear, insert rows above or below, duplicate, delete rows or columns. `Delete` empties picked cells and takes picked rows or columns out (a CSV's; a table of notes keeps its notes), one undo step. Paste rows from a spreadsheet; drag a row by its handle or a column by its name. *New* adds a row; **+** adds a column with its type.
+- **A column's menu:** type (Text, Number, Date, Date and time, Checkbox, Tag, Link), sort, filter, group (by day, week, month, year), summary (Sum, Average, Count, Median, Min, Max), unit, decimals, formula (`Calorie - Burned`), *Analyze* (mean, median, spread, histogram), hide, move, delete.
+- **Tags in cells:** a Tag cell holds one or more tags, separated by commas (spaces stay inside a tag; a tag with a comma is quoted). *Edit tags* reorders, colors, and renames them in one panel; **a tag's color is the vault's**, the same in text, properties, and every table.
+- **Layouts:** *Board* (lanes by a Tag column; drag a card to change its tag), *Gallery* (cards), *List* (lines).
+- **In a file:** `Table: Expense.csv` shows a `.csv`, a `.tsv`, or a sheet of an `.xlsx` (`Sheet: Budget`) and writes what you type back; in a workbook only the changed cells are written, keeping its styles, formulas, and other sheets. The note keeps how it looks, the file the rows. ⋯ moves rows *to a CSV file* or *brings* a file's rows into the note.
+- **A table of notes:** `Source: "Reading/"` or `Source: "tag:Book"` makes each note a row and its properties the columns; a changed cell is written into that note. *Rows from* in the bar shows its folders and tags as chips: **×** takes one away, **+** adds one of the vault's. Rows can be dragged into an order of the table's own (`Order:`, links to the notes, so a rename follows; the notes stay as they are); columns are moved, added, and renamed (a rename renames the property in every note listed, after saying how many). *New* with a tag makes a note beside this one with that tag.
+- **Kinds of content:** a *Text* column draws each cell as a paragraph's line (**bold**, links, `[[notes]]`, `#tags`, `{Math: x^2}`, `{Chem: H_2O}`, `{Chem {Kind: Structure}: &1 =30 …}` for a structure in line); *Math*, *Chemistry*, and *Code* columns draw each cell as that block; *Plain text* shows it as it is (a `.csv` from elsewhere starts so). Text wraps at the column's width and a drawn cell takes the height it needs. Widths are automatic: a column is never narrower than its header's words, and columns of the same kind (dates, numbers) share one width; *Width* in a column's menu (Narrow, Normal, Wide) sets steps instead of dragging.
+- **Undo across notes:** every change a table, a calendar, or a `From` block makes in other notes or in a file (a cell of a table of notes, a `.csv`, an event that is a note, a note made for a row) is one step of `Ctrl+Z`; clearing cells in several notes says so, with Undo.
+
+#### Plot
+
+- **One line per thing, as in Desmos:** `y = a sin(x)`, `a = 1 {Slider: [0, 5]}`, `f(x) = x^2`, `x^2 + y^2 = 4`, `y < f(x)`, `r = 1 + cos(θ)`, `(cos t, sin t)`, points (`P = (2, 3)`, draggable), comments (`# …`).
+- **Edit under the plot:** the lines are typeset and edited in place: click one to change it, `Enter` for a new one, `/` in the blank last line lists what can be added. Click a slider's number to type it, its ends for range and step; ▶ plays it (several at once). Click a color dot for a line's color.
+- **Charts of tables:** `Plot {Data: Gym log}` finds a table by title (one that shows a file too), or reads a file by its name (`Data: Expense.csv`); `(Date, Weight) {Kind: Line, Trend: Linear}` uses its columns. `Kind`: Scatter, Line, Bar, Area, Pie, Donut; `Group: Month` with `Combine: Sum` gives totals per period; `Trend` (Linear, Quadratic, Exponential) adds a fitted line with R². Axes are named after the columns with units. A table's ⋯ → *Plot this table* sets it up.
+- **Colors per slice or bar:** a slice's swatch in the legend, or right‑click a slice or a bar for the palette (`CategoryColor: {Rice: #c0643c}`); that one's color wins over the line's, a gradient, a tag's, and the theme's. The line's dot: one color, or the palette's *Color by value* for bars colored by height with a gradient (`Gradient: [Teal, Gold]`; the gradient picker's *One color* goes back).
+- **Corners of dots and bars:** the dots in the list and the legend's keys follow the theme's *Inline* corners, a bar's end its *Control* corners (Shape); the theme editor's Block → Plot sets them apart (`Plot.DotRadius`, `Plot.BarRadius`), and a plot or one of its lines can say its own (`DotRadius: 0`, `BarRadius: Card`, `Round`): the line's, then the plot's, then the theme's. Drawn with the app's continuous corners.
+- **Vector fields:** `F(x, y) = (-y, x)` (and `F(x, y, z)` in space) draws arrows on the plot's own grid, colored by strength along the theme's gradient until it has its own (`Gradient: […]`, from its color strip): the color says how strong, so every arrow is the same length. In one color (`Color: Teal`, or `Gradient: None` for the theme's color for it) its dot is a dot again and an arrow is as long as the field is strong. With sliders, strength is measured against the strongest the field gets over the sliders' ranges, so a slider that only makes it stronger shows as it plays. ⋯ → *Arrows* sets the density.
+- **3D:** `z = sin(x) cos(y)`, implicit surfaces, curves, and three‑column points make it 3D; drag to turn, `Shift` + drag to move. A surface is colored by height along the theme's gradient, or its own (`Gradient: [Navy, Teal, Gold]`, from its dot); `Color` (or `Gradient: None`) gives it one color.
+- **The theme's gradient:** `Color.Gradient` (the Color part's *Gradient*, a whole gradient made in the gradient picker; `var(--oi-color-gradient)` for a theme's CSS), which plots use through `Plot.Gradient` (Block → Plot) until that has its own. The gradient picker's *One color* and the color picker's *Gradient* switch between the two in place.
+- **Moving around:** drag to move, click then scroll to zoom (pinch and `Ctrl` + scroll always), double‑click to go back, *Keep this view* to write it in; `Interactive: False` fixes it. Each move (a drag, a burst of scrolling, a button, going back) is one step of the note's `Ctrl+Z`. A plot is a graph or a chart, one at a time; a line of the other kind offers *Move to a new plot*.
+
+#### Calendar
+
+- **Views:** Month, Week, Day, Agenda (keys `M` `W` `D` `A`, `T` today, `J`/`K` next and previous, `C` new; rebindable).
+- **Events:** click an empty time (or drag across times), type a name, `Enter`. Drag to move, drag the bottom edge to resize, `Alt` + drag to copy. Pick *End* or *Duration*, a repeat (daily, weekly on days, weekdays, monthly, yearly, until a day), and skipped days for breaks; changing one day of a repeat asks *this event*, *this and following*, or *all*.
+- **Time zones:** the zone button shows the calendar in another place's time, daylight saving included; the note doesn't change.
+
+| Where an event is kept | Made by |
+|---|---|
+| An `Event` block inside the Calendar block | A click or drag on the calendar |
+| Its own note (`Start`, `End`, `Repeat` as properties), in the calendar's *Folder* | *Save as its own note* |
+| A table's row, by its first date column | `Data: Gym log` |
+
+- **Room:** a note that is only a table or a calendar uses the window's width; elsewhere *Full width* makes one wider. *Move to its own note* leaves `Calendar {From: "[[Classes]]"}` behind, which shows and edits it there; *Bring into this note* brings it back. Tables do the same.
+
+#### Board
+
+- **Free** (the default): each block sits at its `X` and `Y` (or `Near: c, Side: Below`), with **Arrow** blocks between them, for whiteboards, diagrams, and mechanisms. *Edit board* opens the drawing tool: select and drag anything, draw and bend arrows, write text, color. Text on an arrow sits above or below it (`Side`), anywhere along it (`At: 0.25`).
+- **Masonry** (`Board {Arrange: Masonry}`): each block is a card, each card goes to the shortest column (`ColumnWidth`, 15em; `Gap`, 12px); `Alt` + drag reorders. A whole note can be a wall (*Page layout → Masonry*).
 
 ````text
 Board:
@@ -198,37 +356,9 @@ Board {Arrange: Masonry, ColumnWidth: 12em}:
 	Math: E = mc^2
 ````
 
-### Tables, plots, and calendars
+#### Chemistry
 
-The guide has a note for each (Table, Plot, Calendar) and a **Tracker** that ties them together.
-
-- **Table:** rows kept as CSV in the note (`Table:` with `Date,Workout,Calorie` lines below), with a **title** first in its bar (`Title`) that plots and other notes find it by. Click a cell to type (`Enter`, `Tab`, arrows move), drag across cells for their count, sum, and average, paste rows from a spreadsheet, and drag a row by its handle. A column's name opens its menu: type (Text, Number, Date, Date and time, Checkbox, Tag, Link), sort, filter, group (by day, week, month, or year), a summary in the footer, a unit (`kcal`, `$`), decimals, *Analyze* (mean, median, spread, histogram), hide, insert, move, delete, and formula columns (`Calorie - Burned`). *New* adds a row and opens its first cell; **+** adds a column with its type picked beside its name; **drag a column's name** to move it, and a row by its handle (a copy of it follows the pointer). **A Tag cell holds tags**, one or several, by the rule tags follow everywhere: **a comma separates them**, spaces stay inside (`Ada Lovelace` is one tag), and a tag that holds a comma is quoted (`"Smith, J"`); a `#` typed in front is dropped. `Enter` or a comma makes a chip, `×` takes one away, `Backspace` the last, and the field suggests the column's tags, then every tag of the vault, in the app's own list. *Edit tags* (in the column's menu) is one panel: drag a tag to reorder (the Board's lanes), its dot for its color, its name to rename it (cells follow), `×` to take it out of the list and every cell. **A tag's color is the vault's**: the same tag has the same color in text, properties, and every table. *Board* puts the rows in lanes by a Tag column, a card in each lane it has a tag for (drag a card to another lane: only that tag changes), *Gallery* shows cards, *List* lines. Tables written with `Choice` or `List` read as Tag. ⋯ → *Plot this table* puts a plot of it below.
-- **Tables in files:** `Table: Expense.csv` shows a `.csv`, a `.tsv`, or a sheet of an Excel `.xlsx` (`Sheet: Budget`, or the picker in the bar) and writes what you type back into it. In a workbook only the changed cells are written: their style, the other sheets, charts, and formulas stay as Excel made them, and Excel works the formulas out again on opening. The note keeps how the table looks; the file keeps the rows. A data file opened from the sidebar is a table over the whole page. The ⋯ menu moves a table's rows *to a CSV file* or *brings* a file's rows into the note.
-- **A table of notes:** `Source: "Reading/"` or `Source: "tag:Book"` makes each note a row and its properties the columns, like a Notion database; a cell you change is written into that note.
-- **Plot:** one line per thing, as in Desmos: `y = a sin(x)`, `a = 1 {Slider: [0, 5]}`, `f(x) = x^2`, `x^2 + y^2 = 4`, `y < f(x)`, `r = 1 + cos(θ)`, `(cos t, sin t)`, points, and tables: `Plot {Data: Gym log}` finds a table by its title, and its lines use the columns by name, `(Date, Weight) {Kind: Line, Trend: Linear}` (bars by month or category, pies and donuts). The axes are named after the columns, with units and how they are combined ("Amount ($, sum by month)"). Under the plot, the lines are typeset and edited in place, as in Desmos: click one to change it, `Enter` for a new one, or type in the blank line at the end (a `/` there lists what can be added, filtered as you type, as in a note); `# a note` shows as a comment; click a slider's number to type it, its ends for its range and step; drag a point with a ring; click a color dot for the line's color. **Vector fields**: `F(x, y) = (-y, x)` draws arrows, as long as the field is strong, on the plot's own grid (they move and grow as you zoom, until more fill in between); the field's color strip (its dot, as a gradient: weak left, strong right) or ⋯ → *Color by strength* opens the Palette's gradient picker, which changes the arrows as you edit (drag a color anywhere along, its place in %; click it to pick its color; click the bar to add one; ready ones such as Viridis and Magma, or yours, saved or imported from GIMP .ggr, SVG, or CSS; *Reverse*; `Ctrl+Z`; *Done*, or `Esc` to put it back) and writes `{Gradient: […]}` (`"Teal 40%"` where a color isn't evenly spaced), ⋯ → *Arrows* gives fewer or more (`{Density: 2}`); `F(x, y, z) = (…)` in space. The welcome guide's *Plot* note has a pendulum and a field in space. `z = sin(x) cos(y)`, implicit surfaces, curves, and points make it 3D (*Make it 3D* / *Make it 2D* in the `/` menu sets it), and a line in x and y is drawn there too, on the plane z = 0 (or `{Z: 2}`). **A plot is a graph or a chart, one at a time**: a line of the other kind (a table's bars beside a function, a second chart beside a pie) stays in the list, saying why, with *Move to a new plot*. Several sliders can play at once. Drag to move (or turn), click then scroll to zoom (pinch and `Ctrl` + scroll always), double‑click to go back, *Keep this view* to write it into the block; `Interactive: False` fixes it.
-- **Where a calendar's events are kept:**
-
-  | Kind | Kept in | Made by |
-  |---|---|---|
-  | An event of the calendar | An `Event` block inside the Calendar block | A click or drag on the calendar |
-  | An event as its own note | That note's properties (`Start`, `End`, `Repeat`…); the calendar keeps no link, it shows every note in its *Folder for event notes* (⋯, named after the calendar's note at first) that has a `Start` | *Save as its own note* when making it, or on an event's right‑click |
-  | An event from a table | The table's row, by its first date column (change it there) | `Data: Gym log` |
-
-  Renaming that folder in the sidebar keeps the calendar's `Folder` (and a table's `Source`) on it.
-- **Calendar:** Month, Week, Day, and Agenda. Click an empty time (or drag across times), type a name, `Enter`. Drag an event to move it, its bottom edge to resize, `Alt` + drag to copy it (same name, no "(1)"). Pick *End* or *Duration*, a repeat (every day, week on some days, weekday, month, year, until a day), and skipped days for breaks; changing one day of a repeat asks *this event*, *this and following*, or *all*. Events are blocks inside the calendar, or notes of their own (*Save as its own note*, and back with *Keep in the calendar instead*; see the table below); `Source` adds notes by folder or tag, and `Data: Gym log` a table's rows by their dates. The zone button (`UTC+9`, with cities to search by) shows it in another place's time, daylight saving included (events move to that clock; the note doesn't change). Keys: `T` `D` `W` `M` `A` `J` `K` `C`, rebindable.
-- **Room:** a note that is only a table or a calendar uses the window's whole width; elsewhere *Full width* (⋯, or right‑click) makes one wider than the text. *Move to its own note* (⋯) puts a table or calendar in a note of its own and leaves `Calendar {From: "[[Classes]]"}` behind, which shows and edits it there; *Bring into this note* brings it back.
-
-### Chemistry: structures, mechanisms, and the drawing tool
-
-A **Chem** block holds one structure, drawn with the drawing tool and kept as one short line:
-
-````text
-Chem: C@c (-100 H) (<215 H) (<:250 H) -0@cb Br@br
-````
-
-Atoms (`C`, `Br`, named with `@c`), bonds with their direction in degrees (`-0` goes right, `<215` is a wedge, `<:250` a hash), and branches in parentheses; hydrogens are added by themselves (§6.6 has the syntax). A formula (`2H_2 + O_2 -> 2H_2O`) or chemfig pasted from LaTeX works in a Chem block too.
-
-A **mechanism** is a Board of Chem blocks and arrows. An arrow can start at a named atom (`c`), a lone pair (`o.lp`), or a bond's middle (`cb`):
+A **Chem** block holds one structure, drawn with the drawing tool and kept as one short line: atoms (named with `@c`), bonds with their direction in degrees (`-0` right, `<215` a wedge, `<:250` a hash), branches in parentheses; hydrogens are added by themselves ([§6.6](#66-chemistry-own-structure-syntax-and-chemfig-parsed-and-drawn-from-zero)). A formula (`2H_2 + O_2 -> 2H_2O`) or chemfig works too. A **mechanism** is a Board of Chem blocks and arrows that start at an atom (`c`), a lone pair (`o.lp`), or a bond (`cb`):
 
 ````text
 Board:
@@ -236,175 +366,213 @@ Board:
 	Chem {X: 76.4, Y: 0}: H >35 C@c (-0@cb Br@br) (-100 H) <:250 H
 	Arrow {From: o.lp, To: c}:
 	Arrow {From: cb, To: br, Curve: 70}:
-	Arrow {X: 8.8, Y: 206, Length: 51.2}:
-		slow {Side: Below}
 ````
 
-- **The drawing tool** (*Edit drawing* on a Chem block, *Edit board* on a Board with chemistry) works like ChemDraw. Tools sit in groups, like Photoshop's: hold a group (or click it again) for the rest. Pick select, erase, bonds, wedge, hash, rings, lone pairs, radicals, charges, elements, arrows, text, or color, and click or drag. Bonds snap to 30° and rings fuse onto bonds.
-- **Right click does the opposite of the tool** (the lone pair tool takes one away, a bond tool lowers a bond, an element turns back into carbon, the color tool takes the color off) or opens a menu. A **right drag** pans; the wheel or two fingers zoom.
-- **Select:** click a bond to pick up its whole structure, an atom to reshape it, or an arrow or text to move it; drag a box around a chunk. A picked arrow's ends drop onto atoms, lone pairs, and bonds; its middle bends it. Double‑click text to change it.
-- **Keys** act on what the pointer is over: `C` `H` `N` `O` `S` `P` `F` `I` `L` (Cl) `B` (Br), `1`–`3` for the bond order, `+`/`-`, `Delete`. Elsewhere a key picks a tool: `V` select, `E` erase, `1` `2` `3` bonds, `W` wedge, `Shift+W` hash, `R` benzene, `6` `5` `4` rings, `D` lone pair, `Shift+D` radical, `+` `-` charges, `A` curved arrow, `Shift+A` fishhook, `Y` straight arrow, `Shift+Y` equilibrium, `T` text, `G` color (each tool's title shows its key). Change them in *Setting → Hotkey* (the *Drawing tool* commands). `Enter` or Done puts the result into the note.
-- **On touch:** hold your finger for what a right click does; targets are bigger, and the tools run along the bottom.
-- **From LaTeX:** chemfig draws as it is (schemes, `\lewis`, `\chemmove`). *Edit drawing* on such a block turns it into a Board with everything pinned where it was; Undo turns it back.
+- **The drawing tool** (*Edit drawing*, *Edit board*) works like ChemDraw: tools in groups (hold one for the rest), bonds snapping to 30°, rings fusing onto bonds. A **right click does the opposite of the tool** (or opens a menu); a right drag pans.
+- **Keys** on an atom or bond: `C` `H` `N` `O` `S` `P` `F` `I`, `L` (Cl), `B` (Br), `1`–`3` bond order, `+`/`-`, `Delete`. Elsewhere a key picks a tool: `V` select, `E` erase, `1` `2` `3` bonds, `W`/`Shift+W` wedge and hash, `R` benzene, `6` `5` `4` rings, `D`/`Shift+D` lone pair and radical, `A`/`Shift+A` curved and fishhook arrows, `Y` straight arrow, `T` text, `G` color. Rebind in *Setting → Hotkey*. On touch, hold for what a right click does.
+- **From LaTeX:** chemfig draws as it is; *Edit drawing* turns it into a Board with everything pinned.
 
 ![The Board editor](doc/Draw.png)
 
-### Color
+### 4. Find your way
 
-Colors come from the **Palette** plugin: one menu with the theme's colors, a palette, the colors you used lately, any color or hex code, and *No color*. It opens from the format bar's color button and from the drawing tool's Color button.
-- **Palettes:** *Element* (the usual element colors) and *Basic* to start. *Import* reads a palette from a file (Adobe `.ase`, GIMP `.gpl`, or any text with hex codes, such as a Coolors export), **+** adds the color in the hex field, and the list switches palettes.
-- **Edit** puts a **×** on each palette and recent color to remove it, *Clear* empties the recent ones, and *Delete* removes a palette. Palettes and recent colors are kept in this browser.
-- With the plugin off, nothing offers colors.
+**Tabs**
 
-### AI: a model of your own, in your notes
+- Every note opens in a tab, and so do the vault's pictures, videos, and sounds; an open note is shown in its tab rather than opened twice.
+- **A click** shows a note in the tab in front; **a double‑click** in the sidebar gives it a tab of its own; **`Ctrl`+click or a middle‑click** opens it in a tab **behind**.
+- Drag to reorder (the others slide aside; on touch hold first; `Esc` puts it back); middle‑click or `Alt+W` closes; right‑click for *Close every other tab*, *Copy link*, and more; `Alt+PageDown`/`PageUp` step through. Each tab has its own Back and Forward and keeps its scroll.
 
-The **AI** plugin lets a model you connect write and format notes as real blocks, and work in your vault in a chat. There is no Octaether account and no Octaether server: your browser talks straight to the provider, with your key.
+**Split panes**
 
-![Ask AI: the answer drawn as blocks, before anything is written into the note](doc/AI.png)
+- *Split right* (`Ctrl+\`) or *Split down*, from a tab's menu or ⋯; or **drag a tab** onto a pane: near a side for a new pane, in the middle to join its tabs (a soft outline shows where).
+- Each pane has its own tabs and view; drag the line between panes to resize, double‑click it to share evenly. **One note in two panes is one note** (one save, one undo); its Source beside its Edit view scrolls together.
 
-- **Connect once**, in *Setting → Plugin → AI* (*Connect one in Setting* from the chat or `Ctrl+J`): pick a provider, paste your key, pick a model and an **effort**. *List models* asks the provider what the key can use, which is also the test that it works; the models then come in the app's own list, by name. Once saved, the key is never shown again, only its end (`••••9876`), with *Change* and *Forget*.
-- **Effort** (as in Claude Code): *Default* (the model's own), *Low*, *Medium*, *High*, *Extra high*, *Max*: how long the model thinks before it answers. Claude takes it as it is; OpenAI, Gemini, DeepSeek, and OpenRouter as a reasoning effort (low to high). A model that refuses one is asked again without it, and remembered.
+![Three panes: a note in Edit view, its source scrolled to the same place, and another note below](doc/Panes.png)
 
-  | Provider | Needs |
+**Find, search, links, and the graph**
+
+| To | Keys |
+|---|---|
+| Find in the note (inside rendered blocks), replace (match case, regular expressions) | `Ctrl+F`, `Ctrl+H` (`⌘⌥F`) |
+| Search the vault; `tag:Exam` for a tag, `tag:` alone lists every tag (right‑click one for its color or *Rename everywhere*) | `Ctrl+Shift+F` |
+| Quick switcher (a new name makes a note) | `Ctrl+O` |
+| Graph: notes as dots on springs, links as lines, tags and unlinked notes on or off, folder colors | `Ctrl+G` |
+
+`[[Note]]` links (a missing note is offered for creation), `[[Cell.png]]` opens a picture, `#Tag` and `#[Tag With Space]` are tags.
+
+![The graph view with tags](doc/Graph.png)
+
+### 5. Theme
+
+**Themes.** A theme is a whole design: where the ribbon, sidebar, and tabs sit, its start screen, the corners, the fonts, how headings look, colors for light and dark, and how blocks such as plots and tables are drawn. *Setting → Appearance* shows each as a small picture of the app with its colors; *Match system · Light · Dark* sets the mode.
+
+| Theme | Layout and start screen | Look |
+|---|---|---|
+| **Folio** (the default) | Ribbon across the top, tabs underlined, folders numbered; a Swiss poster to start | Grotesque type, Swiss red, ruled headings, square corners |
+| **Classic** (built in; the one with the Theme plugin off) | Ribbon left, file sidebar, tabs on a line | As in Obsidian, warm greys around gold |
+| **Desk** | A floating sidebar, rounded tabs, the note as a sheet of paper | A walnut desk, a serif page, soft corners |
+| **Dock** | No tab row, the sidebar slides over the page, tools in a floating dock; tiles to start | Sage green, rounded type, round corners, one calm column |
+| **Notebook** | Notebooks and sections in their folder colors; tabs filled with their note's folder color, the open one solid over a band of its color, as OneNote's sections | Raspberry, Calibri, nearly square corners, as in OneNote |
+| **Glass** | A floating sidebar, rounded tabs, the note as a sheet | Liquid glass over a warm wallpaper: a clear frame and sidebar, a frosted sheet |
+| **Paper** · **HighContrast** | Classic's | Warm paper and cocoa, crisp printed boxes · pure black on white and white on black, surfaces parted by lines not grays, one vivid accent (blue by day, yellow by night), every color at least 7:1 (WCAG AAA), sharp outlines |
+
+On a phone every theme keeps the phone's layout with its colors, fonts, tabs, and start screen. **The tab's icon follows the theme:** the official logo is the mark Facet (a solid crystal, the lower left face in the accent) in Folio's flat design, also on the start screen in the theme's colors; every other theme has a design of its own (Classic's gold (on black when dark, on ivory when light), Desk's sheet on a walnut desk with a brass nib (lamp-lit at night), Dock's soft round button, Notebook's cover with rings and section tabs, the crystal stamped on it, Glass's frosted pane, Paper's letterpress, HighContrast's heavy lines), in its colors, light and dark; a theme of yours takes its base's design in its own colors. The browser's bar (a phone's, an installed app's title bar) takes the window's color; an installed app's own icon is the official logo. Every design comes from one file, [`logo.ts`](app/web/src/logo.ts).
+
+![Setting → Appearance: every theme as a small picture of the app, its colors under it](doc/Theme.png)
+
+![Classic's start screen: the actions in one column, as in Obsidian](doc/Start-Classic.png)
+
+- **Start from one color:** in the editor's *Color* part, pick a *Background* (it tints every layer in its hue, light and dark, keeping text readable) or an *Accent*, then change any one color. With the Theme plugin off, *Setting → Appearance* has the same two as *Accent color* and *Background color* over Classic; turned on, any you had there go into a copy of your theme (`MyGlass`), once.
+- **The editor** is under the theme cards, always on the theme in use, with its picture on top. A built-in theme shows as it is, so you can look through its choices; the first change makes it a theme of yours (`MyDesk`, built on Desk, in this browser) and goes on there, and `Ctrl+Z` takes that back too. Every change shows at once; `Ctrl+Z` and its arrows undo. Everything about how the app looks is here, in *Setting → Appearance*; the Theme plugin's own page links to it.
+
+  | Part | What it sets |
   |---|---|
-  | Anthropic (Claude) · OpenAI · Google Gemini · DeepSeek · OpenRouter | An API key from the provider (*Get a key* opens its page). A chat subscription (Claude Pro, ChatGPT Plus) is not an API key: providers give web apps no sign-in for those |
-  | Ollama (on this computer) | No key, and nothing leaves the computer. Start Ollama with `OLLAMA_ORIGINS` set to the site's address so it answers this page |
-  | Another (OpenAI‑compatible) | An address, and a key if it wants one: LM Studio, a company gateway, Groq, Mistral… It must allow requests from a web page (CORS) |
+  | **Layout** | Ribbon (Left, Right, Top, Bottom, Dock, Hidden) · Sidebar (Left, Right, Float, Overlay) · Tabs (Line, Underline, Pill, Section, Breadcrumb) · File tree (Plain, Index, Notebook) · Page (Flat, Sheet) · Start screen (Plain, Index, Sheet, Tile, Notebook) · three rows of chips, as tags are added (**×** takes one off, **+** adds one of the others, a drag moves one): the *Status bar*'s items (the app's and every module's and plugin's, such as the word count), the *Ribbon buttons* (the app's and the plugins'; Setting and the guide always stay), and the *Header buttons* (Back, Forward, Edit/Read/Source, More). A theme that never chose shows them as the app has them |
+  | **Surface** | A small window drawn in each layer's color, then each layer you see, a row each, every slider the same width: *Wallpaper* (behind everything), *Window* (ribbon, tab row, status bar), *Sidebar*, *Page* (the note's paper, the open tab), *Card* (Masonry, Board, and table cards), *Block* (callouts, code, plots, lanes). Each has its **Color** (per mode; a block's are its kind's own, in the Block part), and over a wallpaper its **Transparency** and **Blur**. Above: the wallpaper, per mode (a gradient: Warm, Sage, Ember, Ocean, Stone, or your own picture, made at most 2560 px and kept in the theme file), or **Or take the backdrop from** another theme (its wallpaper, glass, and text shadow at once, one undo step; *None (solid)* takes it out). *Style*: **Frosted** or **Liquid** (the layers that float bend what is behind them at their edges like a thick lens, with a lit rim; Chrome and Edge, frosted elsewhere), with **Depth** (how thick the edge looks) and **Lift** (how far it floats). Last, the *Text shadow*'s color and size. Without a wallpaper the sliders wait, dimmed. A device set to reduce transparency keeps every layer solid |
+  | **Color** | *Start from one color* (Background, Accent), then the rest for light and dark, grouped (Control, Text, Accent, Signal, Link and cursor), each saying where it shows; right‑click takes yours back. Signal's Red, Green, and Orange are also the color menu's Theme row; *Link and cursor* has the link, the text cursor, and the focus ring (each the accent's until you choose). *Gradient*: the theme's own, a whole gradient made in the gradient picker (plots' fields and surfaces are colored along it; a theme's CSS can use `var(--oi-color-gradient)`). *Pointer*: how the Edit view shows where a click lands: **Character** lights the letter under the pointer, **Caret** draws a bar where the cursor will go, before or after it, or **None**; and its color |
+  | **Type** | *Language* first: the app's and the welcome guide's, for every theme (not kept in it). *Text size* (a slider, 13–22px: the note's text; math, chemistry, and diagrams grow with it). Text, heading, and interface fonts, each shown in itself; a font on the device by name; or **Import a font file** (.woff2/.woff/.ttf/.otf, up to 2 MB), kept in the theme file. Heading weight, case, and rule, then **each level its own** size, weight, and color (H1 to H6; *Auto* keeps the shared ones). *Text*: line height, the space between blocks, the page's width, the title's size and alignment. *Lists, quotes, and marks*: links (Solid, Dotted, Hover, None), to‑dos (Square, Round, Check), bullets (Dot, Dash, Square, Arrow), numbers (Decimal, Alpha, Roman), quotes and callouts (Bar, Fill, Card), tags (Fill, Outline, Text), dividers (Line, Dotted, Ornament, Space). A table: each kind of text (Text, Headings, Interface, Code) has a font for each writing system, **Latin** and **Chinese**, as Word has a Latin and an East Asian font. A character one font has no shape for takes the other's: Chinese in English text, English in Chinese. Every theme has Chinese faces of its own to suit it (Paper: 宋体 text, 楷体 headings; Folio: 思源黑体; Notebook: 等线), each a list led by that face with others after it for devices without it; a cell names the face this device draws it in. Chinese fonts by their own names (苹方, 微软雅黑, 等线, 思源黑体, 圆体, 宋体, 思源宋体, 楷体, 仿宋, 霞鹜文楷; one this device lacks is dimmed) (`Font.Chinese.Body` …) |
+  | **Shape** | Eight kinds of corner, each on a small picture with where it shows (`Inline`, `Control`, `Highlight`, `Block`, `Card`, `Menu`, `Window`, `Tag`), one by one or all at once (*Square*, *Soft*, *Round*); the page's shadow. *Frame*: how much room (Normal, Compact, Roomy: the file tree's rows, the tabs), the sidebar's width, icons' size and line, scrollbars (Normal, Thin, Hidden), motion (Normal, Less, None) |
+  | **Block** | Each kind of block's colors (Plot, Table, Calendar, Code, Callout (each kind), Text (headings, links, inline code, quotes, bullets), Board (card edges), Chemistry (bonds, atoms, oxygen, nitrogen, sulfur, phosphorus, halogens, hydrogen, arrows), Math) on a live picture of it: point at a part to see its color, click it to change it. Plot also has its *Gradient* (the theme's until set) and two corners beside its colors, its dots and legend keys and its bars' ends, each a slider (right‑click: back to Shape's); its picture has bars, legend keys, and the gradient to point at. Code has *language rules*: **+** adds one by the language as a block writes it (`Code: Python`; case‑sensitive), with its own colors, background, and fonts (Latin and Chinese, each in the same picker as the Type part), falling back to every language's; **×** takes one away |
+  | **This theme** | Shown only for a theme that gives itself options (`Option:` in its file): its own toggles, choices, lengths, colors, numbers, and pictures, read by its CSS. A theme can show only some parts (`Editor: [Color, Type, ThisTheme]`) |
 
-- **Ask** with `Ctrl+J`, *Ask AI* in a block's right‑click menu, or the palette: a small panel over the note, with the chat's row under its field (the chats, the model and effort, a square Send). Each conversation is kept as a chat; **Open in chat** carries it on in the chat beside the note, and the chats icon reopens any chat there. Over a chat, `Ctrl+J` goes to the chat's own field; the panel closes when another tab comes to the front. The request is about **what is selected**: highlighted text, a selected block (`Esc`, with everything inside it), or, with nothing selected, the whole note. Ready requests: *Format* (messy or pasted text → headings, lists, Math, Code, Tables, Callouts, every word kept), *Fix writing*, *Shorten*, *Continue*, *Summarize*, *Explain*; or type anything ("make a table of the reagents", "plot this", "a week of revision as a calendar").
-- **Nothing enters the note until you say so.** The answer streams into a *Preview* drawn by the same modules as the note (or *Text*, the OI text, which you can still change). Then **Replace** (the selection, the block, or the note), **Insert below**, *Copy*, *Try again*, or type a change ("shorter", "in French") to revise it. What is written is **one undo step**.
-- **It knows your blocks.** Before each request the AI reads a guide to the `.oi` format, then how every block type that is switched on is written, in the module's own words. A module that is off is left out, so the AI doesn't write blocks that wouldn't draw; a module added later brings its own guide.
-![The AI chat in Manual mode: a change waits for Allow, with the lines it removes and adds](doc/Chat.png)
+- **Your themes:** kept *In this browser* (for every vault opened here; not a file) or *In this vault* (`.oi/Theme/<Name>.oi`); **Export** and **Import** as files; ⋯ on a card's picture duplicates, reorders (or drag), or deletes it. **Delete themes** puts a red × on each of yours (one press deletes it) and offers **Delete all yours**; each is undone from its note or with `Ctrl+Z`.
+- **Three reaches, the narrowest wins:** the app (`Theme.Active`); a note's page (⋯ → *Page theme*, `Theme: Desk` in its header); a block and the blocks in it (block menu → *Theme*, `Theme: Folio` in its braces). The block menu's *Colors of every block of this kind* opens the editor on that block's colors.
+- **Folder and note colors:** right‑click a folder → *Folder color*: its notes take it in the graph, and Notebook draws its notebooks, sections, and tabs in it. A note has its folder's color (the nearest folder with one), or one of its own: right‑click it in the sidebar, or its tab, or note ⋯ → *Note color* (its name in that color in the sidebar). The open note's bar in the sidebar takes its color, else its folder's; a note with neither shows the accent. Both are kept with the vault's settings (`Folder.Color`, `Note.Color` in `.oi/Setting.oi`, and this browser's), follow renames and moves, and are undone with `Ctrl+Z`.
+- **CSS of your own:** for what the settings can't do. A theme can bring CSS (a `CSS:` section at the end of its file), and *Setting → Appearance → CSS snippets* holds yours: each on or off, edited in place (it applies as you type), kept in `.oi/Snippet/<Name>.css` with the vault, or in this browser when no vault is open (every vault opened here can use those; they aren't files, so clearing the site's data deletes them), and moved either way from the snippet's own row. Nothing in CSS can load from the web: such parts are taken out, and the snippet says what went. CSS names the app's parts by names kept from version to version (see [§11.7](#117-theme-css)), so it keeps working after an update; a turned‑off plugin's rules do nothing. Importing a theme with CSS says so.
+- **Safe mode:** if CSS hides what you need, `Ctrl+Shift+Alt+S` (or `?safe` at the end of the address) turns the theme's CSS and every snippet off, with a notice no CSS can hide; the same keys turn them on again.
 
-- **The chat** (the ✦ button in the ribbon, or *Open the AI chat* in the palette) opens **in a pane beside the note** (the one there already, when it is open), as VS Code's chat sits beside the editors. Nothing sits on top: under the message field, as in Claude Code, are **+** (attach), *Chats*, *New chat*, *Memory*, the mode as three equal tabs with icons, the model with its effort (click for the key's models and the effort), and a square Send. There the AI **works in your vault**: it lists, reads, and searches notes, reads a module's guide before writing its blocks, looks at a note as the app draws it (a picture, with Claude), creates, edits, moves, and deletes notes and folders, runs the app's commands, and (with Claude, *Search the web* on) searches the web and reads pages, giving its sources as links. A message carries the note you were last looking at (its chip; × to leave it out).
-- **More context:** **+** attaches a note of the vault (its text goes with the message, as it is then) or **a file from this computer**: text or code (up to 200 KB), a picture (5 MB), a PDF (10 MB, read by Claude); drop files on the field or paste a picture too. A file is copied into the chat, never among your notes: a picture or PDF in `.oi/AI/Attachment/<chat>/`, deleted with the chat.
-- **Three modes, as in Claude Code** (the switch at the top of the chat; *Mode of a new chat* in Setting):
+A theme names its **Base** and holds only what it changes ([§11.3](#113-theme--palette)):
+
+````text
+Kind: Theme
+Name: Forest
+Format: Oi 1
+Base: Desk
+
+Layout:
+	Tab: Underline
+Light:
+	Color:
+		Accent: #2f6b4f
+		Chrome: #e3e9e0
+Dark:
+	Color:
+		Accent: #7cc39a
+````
+
+![Folio: a masthead, numbered sections, ruled headings](doc/Folio.png)
+
+![Desk: the note as a sheet of paper on a desk](doc/Desk.png)
+
+![Notebook in the dark: colored notebooks and sections, tabs in their folder's color](doc/Notebook.png)
+
+**Color.** One menu, from the **Palette** plugin, everywhere a color is picked (the format bar, the drawing tool, tags, plots, themes): the theme's colors (which follow the theme), a palette, recent colors, any hex code, and *No color*. Where a gradient fits (a vector field, a surface, bars by value), its *Gradient* opens the **gradient picker** in its place: colors on a bar to drag, add, and remove, each at its place, *Reverse*, gradients ready to use or saved and imported (GIMP `.ggr`, SVG, CSS), and *One color* to go back to the color menu in place. Palettes: *Element*, *Basic*, or yours (*Import* an Adobe `.ase`, GIMP `.gpl`, or text with hex codes); *Edit* removes colors and palettes. Kept in this browser.
+
+**Language.** *Setting → Appearance → Language*: English or 简体中文, or *Match system*. The app changes at once, with no restart, and the welcome guide shows its notes in it; `Ctrl+Z` changes it back, in order with the rest of what you did. What a note is written in (`Math:`, properties, `True`) stays the same in every language. Adding a language is one file per package; see [§11.5](#115-international-from-day-one).
+
+### 6. AI
+
+The **AI** plugin lets a model you connect write and format notes as real blocks, and work in your vault in a chat. Your browser talks straight to the provider, with your key: no Octaether account or server.
+
+| Provider | Needs |
+|---|---|
+| Anthropic (Claude) · OpenAI · Google Gemini · DeepSeek · OpenRouter | An API key from the provider (*Get a key* opens its page). A chat subscription (Claude Pro, ChatGPT Plus) is not an API key |
+| Ollama (on this computer) | No key; start Ollama with `OLLAMA_ORIGINS` set to the site's address |
+| Another (OpenAI‑compatible) | An address, and a key if it wants one (LM Studio, Groq, Mistral, a gateway); it must allow web pages (CORS) |
+
+- **Connect once** in *Setting → Plugin → AI*: provider, key, *List models* (which tests the key), model, and **effort** (Default, Low, Medium, High, Extra high, Max). A saved key shows only by its end, with *Change* and *Forget*.
+- **Ask** (`Ctrl+J`, or *Ask AI* in a block's menu) is about **what is selected**: highlighted text, a selected block, or the whole note. Ready requests: *Format*, *Fix writing*, *Shorten*, *Continue*, *Summarize*, *Explain*; or type anything. The answer is drawn in a **Preview** and enters the note only on **Replace** or **Insert below**, in one undo step; type a change to revise it.
+- **The chat** (✦ in the ribbon) sits in a pane beside the note. There the AI lists, reads, searches, creates, edits, moves, and deletes notes; reads a module's guide before writing its blocks; looks at a note as drawn; changes any setting when asked (folder, note, and tag colors and the CSS snippets that are on included); designs themes with every token the theme editor has (its guide lists each kind of block's tokens and the status and button ids from the app as it is, so a new module's show at once); writes CSS snippets, code languages, and your keys and macros; and, with Claude and *Search the web*, searches the web with sources. **+** attaches a note or a file (text, a picture, a PDF).
 
   | Mode | What happens |
   |---|---|
-  | **Manual** (default) | Each change is shown first, with the lines it removes and adds, and waits: **Allow**, **Allow all** (the rest of this chat in Auto), or **Deny** with a reason the AI reads |
-  | **Plan** | The AI only looks, then proposes a numbered plan. *Carry out this plan* starts it, asking before each change or without asking |
+  | **Manual** (default) | Each change is shown with the lines it removes and adds, and waits for **Allow**, **Allow all**, or **Deny** |
+  | **Plan** | It only looks, then proposes a numbered plan to carry out |
   | **Auto** | Changes are made at once |
 
-  Every change made has its **Undo** in the chat; a note that is open changes in its tab, so `Ctrl+Z` there works too. Deletes go to the vault's trash. The AI never writes into `.oi/`, the app's own folder.
-- **Memory:** what the AI should always know about this vault and how you like to work, in a note kept hidden in the vault (`.oi/AI/Memory.oi`). It reads it before every conversation; it adds a line when you tell it to remember something; open it with *Memory* in the chat (or *Setting → Plugin → AI → Memory*) to edit it.
-- **Chats are kept** in the vault too (`.oi/AI/Chat/`, one file each, exactly as the provider sent them, so a chat goes on where it stopped), and come back with the vault's tabs. *Chats* shows them in place of the conversation, with a search: open one here, rename it, **archive** it (put away in *Archived*, `.oi/AI/Chat/Archive/`), or **delete** it for good with its files. *New chat* starts another in the same place. Without a vault the AI can talk, but not work with files, and nothing is kept.
-- **Web links** in notes and in the chat open in a new tab of your browser. A browser built into the app, for the AI to use, needs the desktop app (a web page can't open other sites inside itself), so it comes with it.
-- **Privacy and cost:** the key is kept in this browser only, never in a note, a vault, or `.oi/Setting.oi`. A request sends the note you are on (or only the selection, *Send with a request*), the AI's memory, your words, and what the AI reads with its tools to the provider you chose, and nowhere else. The provider bills your key, so give the key a spending limit. Until you connect, nothing is sent anywhere; with the plugin off, the button and the commands are gone.
-- **Hotkeys and macros:** `AI.Ask` takes a request as its argument, so a macro step `{Command: AI.Ask, Argument: Format}` formats the selection with one key.
+  Every change has its **Undo** in the chat; deletes go to the trash. The AI writes into `.oi/` only what it designs, each checked before it is written: a theme (`.oi/Theme/`), a CSS snippet (`.oi/Snippet/`), a code language (`.oi/CodeLanguage/`), and the keys and macros (`.oi/Hotkey.oi`).
+- **Kept in the vault:** **Memory** (`.oi/AI/Memory.oi`, read before every chat), chats (`.oi/AI/Chat/`, with archive and delete), and attachments and drawn pictures beside their chat (**Save to vault**, **Insert in note**).
+- **Privacy and cost:** the key stays in this browser. A request sends the note (or only the selection), the memory, your words, and what the AI reads with its tools to the provider you chose, nowhere else; the provider bills your key, so give it a spending limit.
 
-### Hotkeys and macros
+![Ask AI: the answer drawn as blocks, before anything is written into the note](doc/AI.png)
 
-Default keys (on a Mac, `Ctrl` is `⌘` and `Alt` is `⌥`):
+![The AI chat in Manual mode: a change waits for Allow, with the lines it removes and adds](doc/Chat.png)
+- **Seeing the app:** *Let the AI see the app* (off at first) lets it take a picture of the whole window to check how a theme or CSS looks. It never controls the window: the app copies the page as it is at that moment and draws the copy into a picture off screen (a note it looks at is drawn off screen the same way, at 760 px, as *Save as picture* makes it: the whole note, which a long one makes small, or one block of it, `Plot 2` or words from it, to check a plot or a table up close). The picture shows everything in the window and goes to your AI provider; in Manual mode you see each picture and allow it first, and fields with a key are left blank. **Every picture the AI takes stays in the chat**, under the step that took it, so you see what it saw. It also writes CSS snippets and languages for code blocks, each checked before it is written.
+- **Skill for other AI apps:** *Setting → Plugin → AI → Skill for other AI apps → Export* (or *Export the AI skill* in the command palette) downloads what this AI knows as an [Agent Skill](https://agentskills.io): `octaether-ink/SKILL.md`, how to work in a vault from outside the app, and a file for the format, every block type that is on, themes (with each block's tokens and the ids a theme orders), CSS, code languages, keys, settings, and commands. Unzip it into `~/.claude/skills/` for Claude Code, or upload the zip as a skill in the Claude app, and that AI works in your vault's files with your own subscription, no key here. It is made each time from the same guides the chat reads, so it is never out of date with the app that made it; it holds none of your notes, settings, or keys.
+
+### 7. Make it yours
+
+**Hotkeys** (on a Mac, `Ctrl` is `⌘` and `Alt` is `⌥`):
 
 | Action | Keys | | Action | Keys |
 |---|---|---|---|---|
 | New note | `Alt+N` (tab) · `Ctrl+N` (app) | | Bold · italic | `Ctrl+B` · `Ctrl+I` |
-| Close tab · next · previous | `Alt+W` (tab) · `Ctrl+W` (app) · `Alt+PageDown` · `Alt+PageUp` | | Strikethrough · highlight | `Ctrl+Shift+X` · `Ctrl+Shift+H` |
+| Close tab · next · previous | `Alt+W` · `Alt+PageDown` · `Alt+PageUp` | | Strikethrough · highlight | `Ctrl+Shift+X` · `Ctrl+Shift+H` |
 | Quick switcher | `Ctrl+O` | | Inline code · inline math | `Ctrl+Shift+C` · `Ctrl+Shift+M` |
 | Save now | `Ctrl+S` | | Link | `Ctrl+K` |
 | Command palette | `Ctrl+P` | | Duplicate block | `Ctrl+D` |
 | Setting | `Ctrl+,` | | Move block up · down | `Alt+↑` · `Alt+↓` |
-| Edit ⇄ Read · Source | `Ctrl+E` · `Ctrl+Shift+E` | | Delete the selected block (or text) | `Delete` / `Backspace` |
-| Find · replace | `Ctrl+F` · `Ctrl+H` (`⌘⌥F`) | | Undo · redo | `Ctrl+Z` · `Ctrl+Shift+Z` |
+| Edit ⇄ Read · Source | `Ctrl+E` · `Ctrl+Shift+E` | | Delete the selected block | `Delete` |
+| Find · replace | `Ctrl+F` · `Ctrl+H` | | Undo · redo | `Ctrl+Z` · `Ctrl+Shift+Z` |
 | Search every note | `Ctrl+Shift+F` | | Add a property | `Ctrl+;` |
 | Graph view | `Ctrl+G` | | Next theme | `Ctrl+Shift+L` |
 | Back · forward | `Ctrl+Alt+←` · `Ctrl+Alt+→` | | Rename note | `F2` |
-| Ask AI | `Ctrl+J` | | | |
+| Ask AI | `Ctrl+J` | | Split right | `Ctrl+\` |
 
-- **Rebind anything** in *Setting → Hotkey* (the drawing tool's keys too), like a game's controls screen: **+** records keys (two chords in a row work), a key used twice turns red, **×** removes one, **↺** restores the default. A browser tab can't use a few keys the browser keeps (`Ctrl+N`, `Ctrl+T`, `Ctrl+W`).
-- **Macros** are your own commands: a name and steps, each a command such as *Toggle a setting*, *Switch theme*, or *Set the view*. They show in the palette and take hotkeys.
-- Keys and macros are saved in the browser and in the vault's `.oi/Hotkey.oi`:
+- **Rebind anything** in *Setting → Hotkey*, like a game's controls screen: **+** records keys (two chords in a row work), a key used twice turns red, **↺** restores the default. A browser tab can't use a few keys the browser keeps (`Ctrl+N`, `Ctrl+T`, `Ctrl+W`).
+- **Macros** are commands of your own: a name and steps (*Toggle a setting*, *Switch theme*, *Set the view*, `AI.Ask` with a request), shown in the palette and given keys. Keys and macros are kept in the browser and in `.oi/Hotkey.oi`:
 
 ```text
 Kind: Hotkey
 Format: Oi 1
 Binding:
 	- {Command: Graph.Open, Key: Mod+G}
-	- {Command: Graph.Open, Key: Alt+Shift+1 Alt+Shift+2}
 Macro:
 	- {Id: Macro.LectureMode, Title: Lecture mode, Step: [{Command: Setting.Toggle, Argument: Code.LineNumber}, {Command: View.Set, Argument: Read}]}
 ```
 
-![Setting → Hotkey](doc/Hotkey.png)
-
-### Language
-
-*Setting → Appearance → Language*: **English** or **简体中文** (Simplified Chinese), or *Match system*, which follows the device. The app starts again in the language chosen, with everything saved first; the welcome guide opens in it too. What a note is written in stays the same in every language: block types (`Math:`), properties, and `True`/`False` are the file's syntax, so a note reads the same everywhere.
-
-**Adding a language** is one file: copy [`app/web/src/language/zh-Hans.ts`](app/web/src/language/zh-Hans.ts) to `<id>.ts` (a BCP 47 tag such as `ja` or `es`), translate its right‑hand sides, and add a line to `languageList` in [`language/index.ts`](app/web/src/language/index.ts). The guide's notes go in `sample/Guide/<id>/` under the same file names (one left out shows in English). `npm test` lists every text a language still lacks: those written in code, and those it finds drawn when it drives the app through its screens in that language. In code, the app's words go through `t('English text')` or tr\`…${value}…\` from `core-sdk`; the English text is the key, so code reads as before and a missing translation shows the English.
-
-**Each module and plugin brings its own words** (`language` in its definition: one file per language, such as [`module/table/src/language/zh-Hans.ts`](module/table/src/language/zh-Hans.ts), loaded only when that language is chosen), so a module from anyone translates itself, and the app's file holds only the app's words. A module without a language shows its words in English; its block types and properties stay the same in every language.
-
-### Setting
-
-`Ctrl+,` opens Setting: **Editor, File, Appearance, Hotkey, Module, Plugin, About**. Every setting explains itself. Values are saved in the browser and, in a vault, in `.oi/Setting.oi` (only values that differ from the default).
+**Setting** (`Ctrl+,`): Editor, File, Appearance, Hotkey, Module, Plugin, About. Every setting explains itself, and `Ctrl+Z` takes back the last change. Values are kept in the browser and, in a vault, in `.oi/Setting.oi` (only those that differ from the default).
 
 | Setting | Choices (default first) | What it does |
 |---|---|---|
 | `Editor.ClickToEdit` | SingleClick, DoubleClick, HotkeyOnly | How a block turns into its source |
 | `Editor.DefaultView` | Edit, Read, Source | The view notes open in |
-| `Editor.ReadableWidth` | On, Off | Keeps lines about 750 px wide |
-| `Editor.SyncScroll` | On, Off | Two panes showing one note scroll together |
-| `Editor.BlockOutline` | On, Off | Outlines the block being edited (with its type) and, dashed, the block around it |
-| `Editor.BlockHandle` | Off, On | Shows `⋮⋮` and `+` beside the block under the mouse |
-| `Appearance.FontSize` | 16px, 14–20px | Text size of the note |
-| `Appearance.AccentColor` | Octaether gold, or any color | Links, buttons, outlines, and tags; ↺ goes back to the theme's own |
-| `Appearance.HoverHighlight` · `HoverColor` | On, Off · any color | Lights up the character under the pointer in the Edit view |
-| `Theme.Active` | System, then every theme (Light, Dark, Paper, HighContrast, …) | The app's theme; System follows the device |
-| `File.OpenLast` | On, Off | Reopens the last vault (with its tabs) or file |
-| `File.NewNoteLocation` | VaultRoot, CurrentFolder | Where new notes go |
-| `File.DeleteTo` · `ConfirmDelete` | Trash, Permanent · On, Off | Where deleted files go, and whether to ask first |
-| `File.UpdateLink` | On, Off | Renaming rewrites `[[links]]` |
-| `File.AttachmentFolder` | `Attachment` | Where pasted or dropped pictures and videos go (empty: next to the note) |
+| `Editor.ReadableWidth` · `SyncScroll` · `BlockOutline` · `BlockHandle` | On/Off | Line width about 750 px · panes of one note scroll together · outline the block being edited · `⋮⋮` and `+` beside blocks |
+| `Appearance.FontSize` | 16px, a slider from 13 to 22px | With the Theme plugin off: the note's text size. On, it is the theme's (`Size.Body`, the Type part's *Text size*), and a size set here goes into a copy of the theme |
+| `Appearance.AccentColor` · `BackgroundColor` | The theme's own, or any color | With the Theme plugin off: links, buttons, outlines · a tint for every layer. On, a theme has its own (*Start from one color*), and these go into a copy of it |
+| `Appearance.HoverHighlight` · `HoverColor` | On, Off · any color | With the Theme plugin off: lights the character under the pointer. On, a theme has its own (`Hover.Style`, `Color.Hover`), and these go into a copy of it |
+| `Theme.Active` · `Theme.Mode` | Folio, then every theme (Classic with the Theme plugin off) · System, Light, Dark | How the app and every note look · light or dark |
+| `Appearance.Snippet` | A list of names, `[Exam, Wide]` | The CSS snippets that are on (Appearance → CSS snippets) |
+| `AI.ViewApp` | Off, On | The AI may take a picture of the whole window (Manual mode shows each first) |
+| `Folder.Color` · `Note.Color` · `Tag.Color` | A list of `Biology: #3d8a7a` (`Biology/Cell.oi: Danger`) | A folder's color · a note's own, over its folder's · a tag's color, everywhere (the AI sets them too) |
+| `File.OpenLast` · `NewNoteLocation` | On, Off · VaultRoot, CurrentFolder | Reopen the last vault · where new notes go |
+| `File.DeleteTo` · `ConfirmDelete` · `UpdateLink` | Trash, Permanent · On, Off · On, Off | Where deleted files go · ask first · renaming rewrites `[[links]]` |
+| `File.AttachmentFolder` | `Attachment` | Where pasted pictures and videos go (empty: next to the note) |
 
-**Each module and plugin has its own page** with its switch, its settings, its features, and (for a type with aliases) **Alias** and **Alias symbols**:
+**Each module and plugin has its own page** with its switch, settings, features, and aliases:
 
 | Module or plugin | Settings |
 |---|---|
-| Text | `Text.TaskToggle`, `Text.TagPill`, `Text.SpellCheck` |
-| Property | `Property.ShowType`, `Property.TagHash` |
-| Math | `Math.Font`, `Math.Numbering` (Numbered, All, None), `Math.ShowError`, alias `$$` |
-| Code | `Code.LanguageLabel`, `Code.CopyButton`, `Code.LineNumber`, `Code.Wrap`, `Code.Highlight`, `Code.TabSize`, aliases ```` ``` ~~~ ```` |
-| Chemistry | `Chem.BondLength` (Short, Normal, Long), `Chem.LabelAvoid`, `Chem.ShowProblem`; feature *Drawing on Boards* (needs Board) |
-| TikZ | `TikZ.Scale`, `TikZ.ShowProblem` |
-| Table | `Table.MaxRow` (rows before *Show all*) |
-| Plot | `Plot.Interactive`, `Plot.Height` |
-| Calendar | `Calendar.WeekStart` (Monday, Sunday), `Calendar.Snap`, `Calendar.Duration` |
-| Image · Video | `Image.Align`, `Image.Zoom` · `Video.Width` |
-| HTML | `HTML.Style` |
-| Layout | `Layout.StackWidth` (columns stack below 480, 640, or 800px, or never) |
-| Board | None |
-| Theme, Palette (plugins) | None: Theme adds Paper and HighContrast; Palette keeps its palettes in the browser |
-| AI (plugin) | *Connection* (drawn on the page: the provider, key, model, and effort, kept in the browser, not a setting), `AI.Context` (Note, Selection), `AI.Mode` (Manual, Plan, Auto), `AI.Web`, *Memory* (a button: opens `.oi/AI/Memory.oi`) |
+| Text · Property | `Text.TaskToggle`, `TagPill`, `SpellCheck` · `Property.ShowType`, `TagHash` |
+| Math | `Math.Font`, `Numbering` (Numbered, All, None), `ShowError`, alias `$$` |
+| Code | `Code.LanguageLabel`, `CopyButton`, `LineNumber`, `Wrap`, `Highlight`, `TabSize`, aliases ```` ``` ~~~ ```` |
+| Chemistry · TikZ | `Chem.BondLength`, `LabelAvoid`, `ShowProblem`, feature *Drawing on Boards* · `TikZ.Scale`, `ShowProblem` |
+| Table · Plot · Calendar | `Table.MaxRow` · `Plot.Interactive`, `Height` · `Calendar.WeekStart`, `Snap`, `Duration` |
+| Image · Video · HTML · Layout | `Image.Align`, `Zoom` · `Video.Width` · `HTML.Style` · `Layout.StackWidth` |
+| Theme · Palette (plugins) | None: Theme adds the themes and keeps yours; Palette keeps its palettes in the browser |
+| AI (plugin) | *Connection* (kept in the browser), `AI.Context` (Note, Selection), `AI.Mode` (Manual, Plan, Auto), `AI.Web`, *Memory* |
 
-`.oi/Setting.oi` may be flat or nested:
+![Setting → Hotkey](doc/Hotkey.png)
 
-```text
-Kind: Setting
-Format: Oi 1
+### 8. Good to know
 
-Editor:
-	ClickToEdit: DoubleClick
-Code.LineNumber: True
-```
-
-### Status bar
-
-At the bottom right: the cursor position in the Source view, the word count (`4 of 155 words` with a selection), the character count, and the save state (click to save). Modules add items (`statusItemList`); each can be switched off in *Appearance*.
-
-### When a block can't render
-
-Nothing is lost. A block that can't render keeps its text on screen with a **dashed outline**: amber when its module is off or missing ("the Math module is off (Setting → Module)"), red when the renderer failed or the content has mistakes (an unknown TeX command), with the mistake explained.
-
-### Offline, install, and phones
-
-- The web app is a **PWA**: it opens offline and installs as an app (Chrome or Edge: the install icon; iPad and iPhone: Safari → Share → *Add to Home Screen*). Installed on a computer, it opens `.oi` files.
-- **It opens at once** from the copy the browser keeps, and **updates itself**: a new version downloads in the background and shows by itself when that loses nothing (right after opening, or the next time you put the window aside with every note saved and no block being edited). While you are writing, a message with **Reload** waits instead. A window left open for days looks for a new version when you come back to it.
+- **Status bar** (bottom right): the cursor position in Source, the word and character counts (of the selection too), and the save state (click to save). Modules add items; each switches on or off for a theme in the theme editor's *Layout* part (with the Theme plugin off, in *Appearance*).
+- **When a block can't render**, nothing is lost: its text stays, in a **dashed outline**, amber when its module is off ("the Math module is off (Setting → Module)"), red when the content has a mistake, explained.
+- **Offline and install:** the web app is a **PWA**: it opens offline and installs as an app (Chrome or Edge: the install icon; iPad and iPhone: Safari → Share → *Add to Home Screen*); installed on a computer, it opens `.oi` files. It opens at once from the browser's copy and **updates itself** when that loses nothing; while you write, a message with **Reload** waits instead.
 - **On phones** the ribbon becomes a bottom bar, the sidebar a drawer, and columns stack.
+- **Where notes live:** in your vault's folder, or, for quick notes, in the browser's storage (IndexedDB), which browsers can clear: move quick notes into a vault or download them.
 
-  <img src="doc/Phone.png" width="300" alt="The welcome guide on a phone">
-- **Where notes live:** in your vault's folder, or, for quick notes, in the browser's storage (IndexedDB). Browsers can clear it, so move quick notes into a vault or download them.
+<img src="doc/Phone.png" width="300" alt="The welcome guide on a phone">
 
 ---
 
@@ -480,6 +648,97 @@ Calendar {Show: Week}:
 
 ---
 
+## Roadmap & TODO
+
+**In this section:** [Done](#done) · [Next](#next) · [Later](#later) · [Known limits](#known-limits) · [↑ Contents](#contents)
+
+Updates are numbered `1.Update.Fix`: the first number stays 1, and each update raises the second (1.3, 1.4, 1.5, …). Tick an item in the change that ships it. New tasks go under **Next**, bigger ideas under **Later**.
+
+### Done
+
+**Quality now:** 635 unit tests and 56 browser tests, run on every push; strict TypeScript; the main bundle 192 KB gzipped (the settings, the graph, panes, the theme editor, and the drawing tool load when first used) + 17 KB CSS gzipped; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
+
+#### 1.2 (current)
+
+- [x] **Themes:**
+  - Themes that reshape the app (Classic, Folio, Desk, Dock, Notebook, Paper, HighContrast), each with its own colors, fonts, and start screen, in Light and Dark with a Mode setting
+  - The theme editor: layout, colors grouped by use, fonts shown in themselves (a device font, or a font file kept in the theme), eight kinds of corner (each theme its own), a backdrop (a wallpaper, and glass over it; the Glass theme), and each block's colors on a live picture of it; its own Undo; themes on the device or in `.oi/Theme/`, imported and exported
+  - A theme for one note (*Page theme*) or one block (block menu → *Theme*); module tokens for plots, tables, calendars, and code; a background color; folder colors; your themes ordered, duplicated, and deleted from their cards
+- [x] **Polish:** settings taken back with `Ctrl+Z`; tabs dragged with a ghost, a split guide that glides, panes that morph, a new tab that grows in; a springier graph; the hover outline kept under the tab bar and following blocks that move; centered tag chips, tag and folder colors undoable; slice and bar colors, bars colored by value; Masonry cards that never overlap
+- [x] **Under the hood:** `main.ts` split into feature files that each get one `AppContext`; one `Ctrl+Z` router for the note's history and Setting's; the settings and theme files of earlier versions read in one place each, by version; plugins keep their things through a `Storage` extension (the AI's key as a secret) and the app asks `platform.ts` what the place it runs can do; a note another app changes shows the change (Chromium); Chem's and TikZ's drawing load on first use and every package is free of side effects, so the main bundle is 170 kB gzipped (was 199); browser tests in the repository and a *Check* workflow (types, tests, build, size, browser tests) on every push
+- [x] **Theme CSS and more controls:** CSS in themes and your own snippets, made safe (nothing loads from the web) and placed in layers after the app's, with safe mode; names for CSS kept from version to version (Hook 1); a theme's own options, editor parts, ribbon and header buttons; each heading level, line height, page width, links, lists, quotes, callouts, tags, dividers, density, icons, scrollbars, motion; code colored per language with fonts per language and writing system, 30 languages and your own; table columns drawn as text, math, chemistry, or code, widths by kind
+- [x] **Typing and undo:** a block's header line becomes the block when you leave it; Backspace beside a block selects it instead of skipping it; Backspace right after a line became a block brings it back; properties that don't read are kept as typed, with *Make it a list*; changes in other notes and files are steps of `Ctrl+Z`; a table of notes' sources as chips, its rows in an order of its own; toasts that let clicks through
+- [x] **AI and guide:** the AI changes settings and themes (one block's too), writes a note's header, keeps pictures a model draws, and knows *Full width*; the welcome guide in folders (Basic, Block, Example), each note with steps to try, five worked examples, in English and Chinese; the drawing tool loads on first use
+- [x] **Code, AI, logo:** a code block typed in place in its own colors, with line numbers as a property (`LineNumber`) and an icon to copy; the AI's guides drawn from the app itself (every theme token, list settings such as folder colors, hotkeys and macros), a picture of one block of a note, every picture it takes shown in the chat, its skills exported as an Agent Skill (*Export AI skill*) for Claude Code and other agents; Folio the default theme; a new logo (Facet) and the tab's icon drawn in each theme's own design; HighContrast pure black and white, every color at 7:1 or more
+
+#### 1.1
+
+- [x] **Language, export, import:** a language switcher with Simplified Chinese (the app and the welcome guide), one file per language; a note as Markdown or a picture, a block as a picture; a vault as `.zip`, out and back in
+- [x] **AI chat:** a chat in a tab where the AI works in the vault with tools (read, search, write, edit, move, delete, see a note drawn, run commands, the web with Claude), in Manual, Plan, or Auto mode with a diff and Undo for every change; memory and chats kept in `.oi/AI/`
+- [x] **Tabs and languages:** a double‑click opens a tab, `Ctrl`+click a tab behind; every module's own controls in Chinese, each module with its own word list; a test that finds words drawn without `t()`
+- [x] **Split panes:** any number, side by side or stacked, each with its tabs and view; one note in two panes is one note, scrolled together
+- [x] **Tables, plots, calendars:** Tag columns (several per cell, names with spaces, colors), a typed new column, columns dragged, vault‑wide tag colors; vector fields in 2D and 3D with gradients, 2D lines in 3D, one kind per plot, the `/` line, sliders playing together; clearer event notes; chemistry arrows in 15° steps (`Alt` for any angle)
+- [x] **AI and tags:** the connection in Setting (the key shown only by its end), effort, a themed model list; the chat beside the note with everything under its field, attachments (notes, text, pictures, PDFs), chats archived and deleted; the Ask AI box kept as a chat, *Open in chat*; one tag rule (commas, quotes), the vault's tags suggested, vault‑wide colors, *Edit tags* in one panel, `tag:` listing tags, *Rename everywhere*
+
+#### 1.0
+
+- [x] **Format and core:** `.oi` files (`Oi 1`) with a byte‑exact round trip; undo across text and renames; a render host with an error boundary per block; vaults (folder, quick notes, memory) with trash, link rewriting, backlinks, tags, graph, and search; one registry for modules, plugins, and settings
+- [x] **App:** start screen and vault switcher, file sidebar, tabs with their own history, three views, find, search, quick switcher, palette, graph, rebindable hotkeys and macros, a settings page per module and plugin; a PWA on Vercel
+- [x] **Modules:** Text, Property, Layout, Board, Math, Code, Chemistry, TikZ, Table, Plot, Calendar, Image, Video, Markdown, HTML. **Plugins:** Theme, Palette, AI
+- [x] **AI:** your own model with your own key, straight from the browser (Anthropic, OpenAI, Gemini, OpenRouter, Ollama, any OpenAI‑compatible address); requests about the selection or the note, answers previewed as blocks, written on Replace or Insert in one undo step; a guide from every module, an instruction note
+- [x] **Tables, plots, and calendars:** spreadsheet‑style tables and `.csv`/`.xlsx` files, tables found by title (*Plot this table*), Desmos‑style plots in 2D and 3D, pies and bars, calendars with repeats and time zones, `From:` references, full‑width notes; module code loaded on first use
+- [x] **Boards and the drawing tool:** arrows between atoms, lone pairs, and bonds; tool groups, pan, and touch; `Alt` + drag for any block
+- [x] **Support:** GitHub Sponsors and Ko‑fi links, the repository's Sponsor button, an automatic `Sponsor` label
+
+### Next
+
+**Apps**, so handwriting and transfer can start:
+
+- [ ] `Ink` in the web app first, with latency measured on an iPad with Apple Pencil
+- [ ] A Tauri shell (`app/native`), Windows first, with a native vault backend (WebViews have no File System Access, and no service worker on Tauri's scheme)
+- [ ] A release workflow: a tag builds Windows, macOS, and Linux into a GitHub Release with the desktop updater; a Download page on the site
+- [ ] iPad and iPhone through CI to TestFlight; Android (APK and a Play closed test); Support links hidden in store builds
+
+**Features:**
+
+- [ ] Files: empty the trash after a set number of days; another app's changes seen in Safari and Firefox (they have no folder watching)
+- [ ] Links and panes: block links (`[[Note#^id]]`, `![[Note#^id]]`, *Copy link to block*), backlinks and outline panes; a pane without the focus that edits on the first click
+- [ ] Editing: selection across blocks, an inspector panel, a keyboard toolbar on phones
+- [ ] Media: paste into a single file, crop and resize, renaming a picture rewrites its blocks; PDFs opened on their own; recording video and audio
+- [ ] **Files a module opens:** a module says which files it opens in a tab of their own (`fileTypeList` on its definition: Image → pictures, Video → videos, Code → source files), so the app's file view asks the registry instead of knowing each kind; a module that is off leaves its files to open as plain text or download
+- [ ] **Code opens source files:** a `.py`, `.js`, `.ts`, `.css`, `.json`, … file of the vault opens in a tab as one big code block, typed in place in its colors (the in-place editor of a code block), line numbers, find, and saved back as it is (no OI around it); new file from the sidebar with a language
+- [ ] **Code languages with rules of their own:** a language file names its own groups of words beside Keyword, Type, and Builtin (`Word: {Decorator: ["@property"], Unit: [px, em]}`), and the theme editor's language rule shows a sample in that language (what is a comment, a keyword, a type, each pointed at) and styles each group: color, weight, italic, and, for the drawn block, size and font (`Code.Kotlin.Decorator`, `Code.Kotlin.Decorator.Weight`). Size and font change a character's width, so they show when drawn and not while typed in place (the colors and weight do). Today's files and themes already open in that version: unknown keys are kept
+- [ ] Tables, plots, and calendars: Calendar Timeline, `Remind`, `.ics`; tables over 200 rows in `.oi/Data`; plots as pictures on Boards
+- [ ] Boards: a generic editor in the Board module (today the Chem module gives it); `Layout: Board` as an infinite page
+- [ ] **Flowcharts:** a drawing tool for flowcharts and diagrams on an infinite canvas: shapes, text, and connectors that stay attached as boxes move, snapping and alignment guides, pan and zoom. Either a Board style (a Board block you draw in) or a page layout (`Layout: Canvas`, the whole note one canvas), saved as plain text in the note like every block
+- [ ] Theme: palettes kept with the vault; labels beside the ribbon's icons; a page list beside the Notebook tree (OneNote's third column)
+- [ ] Language: Traditional Chinese
+- [ ] Export: a picture without the Edit view's controls (a table's bar, a plot's panel)
+- [ ] `Card`: a flashcard module, as in Quizlet (a deck in a block, flip and shuffle in place)
+- [ ] Setting: search, a "where does this value come from" badge, a toolbar editor, keymap presets, a module dependency view
+- [ ] Math `\eqref` and `\ce{}`; chemistry `‡` brackets and SMILES
+- [ ] AI: a browser in the desktop app that the AI can drive (open pages, read them, click) beside your notes; web search with providers other than Claude; sign in with OpenRouter (OAuth, no key to paste); handwriting sent with a request; the key in the OS keychain in the native apps
+
+### Later
+
+- **Phase 1, one lecture note from iPad to laptop:** `Ink`, PDF pages with ink (`Layout.Page`), `Transfer` over QR and LAN, export to PDF (today: the browser's print), `History`, Obsidian import, settings with live demos
+- **Phase 2, the study workflow:** native wet ink, `Audio`, `Sync` with block merge, BLE transfer, `Collab` on a LAN, TikZ presets, slide decks (`Layout.Deck`)
+- **Phase 3, power features:** running code (JavaScript, then Python) and reactive cells, `Collab` over the internet, the module registry, handwriting recognition, more exporters, an own PDF writer
+
+### Known limits
+
+- Safari and Firefox can't open folders, so they hold only quick notes and single files. A folder vault asks for access again after a browser restart.
+- Deleted files go to the vault's `.oi/Trash`, not the system's recycle bin. A pasted picture needs a vault; web pictures and videos need the network.
+- With the Chem module off, a free Board has no editor (its blocks still move with `Alt` + drag).
+- Edits through `From:` join undo only while the other note is open in a tab; edits to a data file can't be undone. A note another app changes shows the change at once in Chrome and Edge (a note you were editing keeps yours, with *Show theirs*); elsewhere, when the note is opened again.
+- The AI's key is kept apart from everything else, as a secret; a web page has no keychain, so in the browser that is plain text in its storage: use a key with a spending limit, and *Forget* it on a shared computer. A provider that refuses requests from web pages needs a gateway that allows them.
+- The AI searches the web only with Claude (Anthropic runs the search); with other providers it works with your notes only. On the web the AI can't use a browser of its own; that needs the desktop app.
+- A pane without the focus shows its note but doesn't edit it: the first click gives it the focus, the next edits. It shows a picture, the graph, or a plugin's page only once it has the focus.
+- A chat's Undo buttons last while the app is open; afterwards a change is undone like any other (`Ctrl+Z` in an open note, the trash for a delete).
+- No native apps yet.
+
+---
+
 ## Deploy
 
 The web app is a static site, deployed to **[ink.octaether.com](https://ink.octaether.com)** with Vercel. Everything it needs is in this repository:
@@ -489,7 +748,7 @@ The web app is a static site, deployed to **[ink.octaether.com](https://ink.octa
 | [`vercel.json`](vercel.json) | `npm ci`, `npm run build`, serve `app/web/dist`; security headers (a strict Content‑Security‑Policy: scripts only from the site, no eval, media from the web and the vault, frames only for YouTube and Vimeo, requests only to the site, to `https:` addresses, and to this computer, for the AI you connect), long caching for `/assets/*`, none for `sw.js`, every path served by `index.html` |
 | [`app/web/public/manifest.webmanifest`](app/web/public/manifest.webmanifest) | Installable app, with a file handler for `.oi` |
 | [`app/web/public/sw.js`](app/web/public/sw.js) | Offline and instant start: the cached page at once, refreshed in the background; open pages then show the new version by themselves, or offer Reload while you are writing |
-| `app/web/public/icon*.svg/png` | App icons (a gold octahedron whose lower half is a pen nib, on black), maskable and Apple touch |
+| `app/web/public/icon*.svg/png` | App icons: the official mark, D Facet (a solid octahedron in the text color, its faces parted by fine lines, the lower left one in the accent where the nib writes), in Folio's design; maskable and Apple touch. Drawn from [`logo.ts`](app/web/src/logo.ts); the tab's icon is drawn in the theme's design and colors at run time |
 
 **First deployment (about 10 minutes):**
 
@@ -520,71 +779,6 @@ The same links are on the start screen and in *Setting → About*. They live in 
 
 ---
 
-## Roadmap & TODO
-
-Tick an item in the change that ships it. New tasks go under **Next**, bigger ideas under **Later**.
-
-### Done (version 1)
-
-- [x] **Format and core:** `.oi` files (`Oi 1`) with a byte‑exact round trip; undo across text and renames; a render host with an error boundary per block; vaults (folder, quick notes, memory) with trash, link rewriting, backlinks, tags, graph, and search; one registry for modules, plugins, and settings
-- [x] **App:** start screen and vault switcher, file sidebar, tabs with their own history, three views, find, search, quick switcher, palette, graph, rebindable hotkeys and macros, a settings page per module and plugin; a PWA on Vercel
-- [x] **Modules:** Text, Property, Layout, Board, Math, Code, Chemistry, TikZ, Table, Plot, Calendar, Image, Video, Markdown, HTML. **Plugins:** Theme, Palette, AI
-- [x] **AI:** your own model with your own key, straight from the browser (Anthropic, OpenAI, Gemini, OpenRouter, Ollama, any OpenAI‑compatible address); requests about the selection or the note, answers previewed as blocks, written on Replace or Insert in one undo step; a guide from every module, an instruction note
-- [x] **Tables, plots, and calendars:** spreadsheet‑style tables and `.csv`/`.xlsx` files, tables found by title (*Plot this table*), Desmos‑style plots in 2D and 3D, pies and bars, calendars with repeats and time zones, `From:` references, full‑width notes; module code loaded on first use
-- [x] **Boards and the drawing tool:** arrows between atoms, lone pairs, and bonds; tool groups, pan, and touch; `Alt` + drag for any block
-- [x] **Support:** GitHub Sponsors and Ko‑fi links, the repository's Sponsor button, an automatic `Sponsor` label
-- [x] **Language, export, import (1.1.0):** a language switcher with Simplified Chinese (the app and the welcome guide), one file per language; a note as Markdown or a picture, a block as a picture; a vault as `.zip`, out and back in
-- [x] **AI chat (1.1.0):** a chat in a tab where the AI works in the vault with tools (read, search, write, edit, move, delete, see a note drawn, run commands, the web with Claude), in Manual, Plan, or Auto mode with a diff and Undo for every change; memory and chats kept in `.oi/AI/`
-- [x] **Tabs and languages (1.1.0):** a double‑click opens a tab, `Ctrl`+click a tab behind; every module's own controls in Chinese, each module with its own word list; a test that finds words drawn without `t()`
-- [x] **Split panes (1.1.0):** any number, side by side or stacked, each with its tabs and view; one note in two panes is one note, scrolled together
-- [x] **Tables, plots, calendars (1.1.0):** Tag columns (several per cell, names with spaces, colors), a typed new column, columns dragged, vault‑wide tag colors; vector fields in 2D and 3D with gradients, 2D lines in 3D, one kind per plot, the `/` line, sliders playing together; clearer event notes; chemistry arrows in 15° steps (`Alt` for any angle)
-- [x] **AI and tags (1.1.0):** the connection in Setting (the key shown only by its end), effort, a themed model list; the chat beside the note with everything under its field, attachments (notes, text, pictures, PDFs), chats archived and deleted; the Ask AI box kept as a chat, *Open in chat*; one tag rule (commas, quotes), the vault's tags suggested, vault‑wide colors, *Edit tags* in one panel, `tag:` listing tags, *Rename everywhere*
-- [x] **Quality:** 469 tests, strict TypeScript; 591 KB JS (193 KB gzipped; the settings, the graph, and panes load when first used) + 45 KB CSS; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
-
-### Next
-
-**Apps**, so handwriting and transfer can start:
-
-- [ ] `Ink` in the web app first, with latency measured on an iPad with Apple Pencil
-- [ ] A Tauri shell (`app/native`), Windows first, with a native vault backend (WebViews have no File System Access, and no service worker on Tauri's scheme)
-- [ ] A release workflow: a tag builds Windows, macOS, and Linux into a GitHub Release with the desktop updater; a Download page on the site
-- [ ] iPad and iPhone through CI to TestFlight; Android (APK and a Play closed test); Support links hidden in store builds
-
-**Version 1.x:**
-
-- [ ] Files: reload a note changed on disk; empty the trash after a set number of days
-- [ ] Links and panes: block links (`[[Note#^id]]`, `![[Note#^id]]`, *Copy link to block*), backlinks and outline panes; a pane without the focus that edits on the first click
-- [ ] Editing: selection across blocks, an inspector panel, a keyboard toolbar on phones
-- [ ] Media: paste into a single file, crop and resize, renaming a picture rewrites its blocks; PDFs opened on their own; recording video and audio
-- [ ] Tables, plots, and calendars: Calendar Timeline, `Remind`, `.ics`; tables over 200 rows in `.oi/Data`; plots as pictures on Boards; a Swiss theme
-- [ ] Boards: a generic editor in the Board module (today the Chem module gives it); `Layout: Board` as an infinite page
-- [ ] Look: theme files from `.oi/Theme/` (the parser exists), themes for one module, palettes kept with the vault; themes that reshape the app itself (where the ribbon, sidebar, and tabs sit, labels beside icons, corners, tinted areas), with presets in the manner of Obsidian and OneNote, and a Swiss one
-- [ ] Language: Traditional Chinese; a picture without the Edit view's controls
-- [ ] `Card`: a flashcard module, as in Quizlet (a deck in a block, flip and shuffle in place)
-- [ ] Setting: search, a "where does this value come from" badge, a toolbar editor, keymap presets, a module dependency view
-- [ ] Math `\eqref` and `\ce{}`; chemistry `‡` brackets and SMILES; translations
-- [ ] AI: a browser in the desktop app that the AI can drive (open pages, read them, click) beside your notes; web search with providers other than Claude; sign in with OpenRouter (OAuth, no key to paste); pictures and handwriting sent with a request; the key in the OS keychain in the native apps
-
-### Later
-
-- **Phase 1, one lecture note from iPad to laptop:** `Ink`, PDF pages with ink (`Layout.Page`), `Transfer` over QR and LAN, export to PDF and `.zip`, `History`, Obsidian import, settings with live demos
-- **Phase 2, the study workflow:** native wet ink, `Audio`, `Sync` with block merge, BLE transfer, reminders, `.ics`, `Collab` on a LAN, TikZ presets, slide decks (`Layout.Deck`)
-- **Phase 3, power features:** running code (JavaScript, then Python) and reactive cells, `Collab` over the internet, the module registry, handwriting recognition, more exporters, an own PDF writer
-
-### Known limits of version 1
-
-- Safari and Firefox can't open folders, so they hold only quick notes and single files. A folder vault asks for access again after a browser restart.
-- Deleted files go to the vault's `.oi/Trash`, not the system's recycle bin. A pasted picture needs a vault; web pictures and videos need the network.
-- With the Chem module off, a free Board has no editor (its blocks still move with `Alt` + drag).
-- Edits through `From:` join undo only while the other note is open in a tab; edits to a data file can't be undone, and changes made by another app show when the note is opened again.
-- The AI's key is kept as plain text in this browser's storage (a web page has no keychain): use a key with a spending limit, and *Forget* it on a shared computer. A provider that refuses requests from web pages needs a gateway that allows them.
-- The AI searches the web only with Claude (Anthropic runs the search); with other providers it works with your notes only. On the web the AI can't use a browser of its own; that needs the desktop app.
-- A pane without the focus shows its note but doesn't edit it: the first click gives it the focus, the next edits. It shows a picture, the graph, or a plugin's page only once it has the focus.
-- A chat's Undo buttons last while the app is open; afterwards a change is undone like any other (`Ctrl+Z` in an open note, the trash for a delete).
-- No native apps yet.
-
----
-
 ## Specification
 
 The rest of this README is the design. Section numbers (§) are stable, so code comments can refer to them.
@@ -604,6 +798,8 @@ The rest of this README is the design. Section numbers (§) are stable, so code 
 ---
 
 ## 1. Goal & principle
+
+**In this section:** [Requirement](#requirement) · [Non-goal (for now)](#non-goal-for-now) · [Principle](#principle) · [↑ Contents](#contents)
 
 ### Requirement
 
@@ -703,11 +899,29 @@ core/
 module/     text, property, layout, board, math, code, chem, tikz, table, plot, calendar, media (Image, Video),
             markdown, html (built) → ink, pdf, audio
 plugin/     theme, palette (built) → transfer, sync, history, export-pdf, export-zip, import-obsidian, collab
-app/web/    Vite app (and the frontend of native shells): main.ts wires it; workspace.ts, sidebar.ts,
-            tab-bar.ts, note-head.ts, source-editor.ts, gutter.ts (picking blocks up), setting-modal.ts…
+app/web/    Vite app (and the frontend of native shells): main.ts makes the parts and installs the features
+            (below); workspace.ts, sidebar.ts, tab-bar.ts, note-head.ts, source-editor.ts, gutter.ts…;
+            e2e/ the browser tests, script/ the bundle size check
 sample/     Guide/ (the welcome guide), Reference.oi (used by tests)
 doc/        screenshots for this README
 ```
+
+**Inside the web app.** `main.ts` makes the parts (the registry, the workspace, the edit session, the sidebar, tabs, header, panes) and the view state (Source, Edit, Read; what is on screen), then installs each feature from a file of its own. A feature exports `installX(app)`, gets one `AppContext` (`app-context.ts`: the parts as getters, read when used, so a feature installed before a part is made still finds it), and returns its own functions, which join `app` for the others:
+
+| File | Feature |
+|---|---|
+| `chrome-theme.ts` | The theme and mode the settings ask for, its colors and layout on `<html>`, the wallpaper and glass, a note's own theme on its page, the editor settings (text size, hover) |
+| `vault-open.ts` · `note-open.ts` · `file-view.ts` | Folders, new vaults, quick notes, recent vaults, the welcome guide, the vault switcher · opening notes here, in a tab, or behind; the quick switcher; `[[links]]` · a picture, video, or data file on its own |
+| `block-action.ts` · `media-drop.ts` · `color-menu.ts` · `note-menu.ts` | The block menu, insert, turn into, format, page layout and theme · pictures pasted or dropped · tag and folder colors · the tab and note menus |
+| `command.ts` · `keyboard.ts` · `history.ts` | The commands, their default keys, macros · hotkeys and the keys a module looks up · which history `Ctrl+Z` takes back |
+| `app-extension.ts` · `note-target.ts` · `panel.ts` | What modules and plugins get: assets, the note index, menus, commands, the vault's files, settings · the note on screen for a plugin that writes into it (the AI) · plugin pages in tabs |
+| `platform.ts` · `migration.ts` · `trash.ts` · `app-update.ts` · `scroll-hold.ts` | What differs where the app runs (below) · settings of earlier versions (§5.10) · the trash · a new version offered · scroll boxes that keep their length when what they hold gets shorter |
+
+**Undo** has two histories: each note's (its text, properties, renames, and a tag's color chosen on it) and Setting's (settings, a theme edited or deleted, the language). `history.ts` takes back whichever step is newer and makes them again in the opposite order; a field typed into and not kept yet is put back first; Setting, while open, has only its own.
+
+**Platform.** `platform.ts` says what differs between a browser and a native shell: where small things are kept and secrets go (`Storage`), whether a folder opens as a vault, whether a folder tells of files another app changed (`FileSystem.watch`: `FileSystemObserver` in Chromium), and whether `Ctrl+N` reaches the app. Plugins keep their things through the `Storage` extension (`storageOf(context)`), never `localStorage` directly, so a native shell swaps the place (and the system keychain for the AI's key) without touching them.
+
+**Loading.** The main bundle stays under 200 kB gzipped (`npm run size`, in CI). A module's drawing code loads the first time it is drawn (`lazyRenderer`, `lazyCode` in the SDK: Plot, Table, Calendar, Chem, TikZ) and is fetched when the page is idle; when it arrives, the registry draws every block again, so an inline drawing that showed its text draws itself. Every package is `"sideEffects": false`, so what nothing uses is left out.
 
 ---
 
@@ -718,7 +932,7 @@ doc/        screenshots for this README
 | Core language | **TypeScript (strict)** | One codebase for the web and every native WebView |
 | Native shell | **Tauri 2** (desktop, iOS, Android) | Small binaries; Rust for LAN, crypto, zip, BLE, print. Capacitor is plan B for mobile |
 | Block surface | **Own keyed reconciler, no framework** | Per‑block updates; modules depend on no UI framework |
-| App chrome | Plain DOM (v1) → SolidJS once split panes land | Fine‑grained, ~7 KB |
+| App chrome | Plain DOM now → SolidJS if the UI outgrows it | Fine‑grained, ~7 KB |
 | Source editing | Own Source view (a textarea over colored lines) → CodeMirror 6 if we need folding | Native typing, IME, and undo |
 | Build & test | npm workspaces, Vite, Vitest, happy‑dom, Playwright | Standard, no global installs |
 | Math | **Own TeX parser + macro engine → MathML Core** with a source map | Control of macros, fonts, themes, partial selection (§6.5) |
@@ -728,13 +942,15 @@ doc/        screenshots for this README
 | HTML sanitizing | **Own whitelist cleaner** in the `HTML` module | Only listed tags and attributes are rebuilt into fresh nodes; the CSP is a second wall |
 | Hosting | **Vercel**, static | Free for a static site, previews, HTTPS |
 
-**Licence: MIT,** the simplest for an open ecosystem and App Store distribution (AGPL‑3.0 is the alternative while there is one author, §16).
+**License: MIT,** the simplest for an open ecosystem and App Store distribution (AGPL‑3.0 is the alternative while there is one author, §16).
 
-**Dependency policy:** the core and the v1 web app have **zero runtime dependencies**. Third‑party libraries must be permissive (MIT/BSD/Apache/MPL), lazy‑loaded inside a module or plugin, and behind our own interface. No GPL in shipped packages. No external installs except optional code kernels (§10). Fonts are bundled, and their licences checked before embedding in exports.
+**Dependency policy:** the core and the web app have **zero runtime dependencies**. Third‑party libraries must be permissive (MIT/BSD/Apache/MPL), lazy‑loaded inside a module or plugin, and behind our own interface. No GPL in shipped packages. No external installs except optional code kernels (§10). Fonts are bundled, and their licences checked before embedding in exports.
 
 ---
 
 ## 5. Data layer
+
+**In this section:** [5.1 Vault layout: your notes + one `.oi/` folder](#51-vault-layout-your-notes--one-oi-folder) · [5.2 A note, end to end](#52-a-note-end-to-end) · [5.3 Syntax rules (normative)](#53-syntax-rules-normative) · [5.4 Property syntax (the same everywhere: note top, block `{…}`, meta files)](#54-property-syntax-the-same-everywhere-note-top-block--meta-files) · [5.5 Reserved block properties (the envelope, owned by the host)](#55-reserved-block-properties-the-envelope-owned-by-the-host) · [5.6 Layout: every container is a module, so new layouts plug in](#56-layout-every-container-is-a-module-so-new-layouts-plug-in) · [5.7 Style, preset, per-block theme](#57-style-preset-per-block-theme) · [5.8 Asset & data (large data stays out of the note)](#58-asset--data-large-data-stays-out-of-the-note) · [5.9 Macro](#59-macro) · [5.10 Robustness, versioning, portability](#510-robustness-versioning-portability) · [5.11 Bundle (`.zip`)](#511-bundle-zip) · [5.12 Meta file & setting precedence](#512-meta-file--setting-precedence) · [↑ Contents](#contents)
 
 ### 5.1 Vault layout: your notes + one `.oi/` folder
 
@@ -894,7 +1110,8 @@ A note's root is a container of the type in `Layout:` (default `Flow`). **Each c
 
 - **Tokens:** `Color.Text`, `Color.TextMuted`, `Color.Background`, `Color.Surface1…3`, `Color.Accent`, `Color.Danger`, `Color.Warning`, `Color.Success`, `Color.Border`, `Color.Ink1…12`, `Font.Body`, `Font.Math`, `Font.Code`. `Color: Accent` is short for the token. Blocks styled with tokens follow every theme with no re‑render (CSS variables).
 - **Raw colors** (`#e11d48`) are allowed; with `Theme.AdaptColor` they are remapped in dark themes so black text stays readable.
-- **Module tokens** (`Table.HeaderBackground`) have Light and Dark defaults that themes can override. **`Theme: Midnight`** on a block re‑themes just that block and its children.
+- **Module tokens** (`Table.HeaderBackground`) have Light and Dark defaults that themes can override. **`Theme: Midnight`** on a block re‑themes just that block and its children (block menu → Theme); in a note's `---` header it re‑themes that note's page (the window keeps the app's).
+- **Font files** (`ThemeDefinition.font`, `FontFile:` in a theme file: a PascalCase family → the file in base64, written last) are added to the page with `FontFace` while the theme is yours, so a block's `Font: InterVar` finds them too. `Font:` on a block also takes `Heading` and `UI`.
 - **Cascade** (low → high): theme → module default → `Preset` → note `Default` → block properties → inline span.
 
 ### 5.8 Asset & data (large data stays out of the note)
@@ -930,6 +1147,16 @@ Stroke ^a1 {Tool: Pen, Color: Ink1, Width: 1.8}: 1203,455,128,0 3,1,4,8 4,2,2,8 
 - **Versions:** `Format: Oi 1` versions the syntax; `Chem@2:` versions one module's body. Migrations run when a block is next edited, so old files stay byte‑identical until changed.
 - **Encoding:** UTF‑8; reads tolerate a BOM, CRLF, and 4‑space indentation; writes use LF and TAB.
 - **File names:** NFC, no Windows‑forbidden characters or reserved names, paths under 240 characters, no names differing only by case. A note's `Id` is independent of its name. "Last changed" comes from history, not file times.
+- **Earlier versions' settings and files** are read as this one writes them, each step in one place with the version it reads, so it can go once files that old no longer need to carry over (they then fall back to the default):
+
+| Reads what was written before | Carries over | Where |
+|---|---|---|
+| 1.1.0 | The TikZ module was called Diagram: its on/off switch, and `Diagram:` blocks | `app/web/src/migration.ts` · `module/tikz` |
+| 1.2.0 | `Theme.Active: Light`, `Dark`, `System` mean Classic in that mode | `app/web/src/migration.ts` · `core-render` (`ThemeRegistry`) |
+| 1.2.0 | Accent and background colors, the hover highlight, and the text size set over every theme go into the theme in use, once (Theme plugin on) | `app/web/src/fold-look.ts` |
+| 1.2.0 | The AI's keys, kept in its connection list, move to the secrets (`Storage.writeSecret`) | `plugin/ai/src/connection.ts` |
+| 1.2.0 | Theme files: one `Font.Chinese`, `Board.Card`, liquid glass's single blur, a sidebar's glass from the frame's | `plugin/theme/src/migration.ts` |
+| 1.2.0 | The open tabs saved as one pane's list (`pathList`, `active`) are still written beside the panes | `app/web/src/workspace.ts` |
 
 ### 5.11 Bundle (`.zip`)
 
@@ -951,6 +1178,8 @@ A meta file is a **property document**: an `.oi` file starting `Kind: …`, with
 ---
 
 ## 6. Rendering layer
+
+**In this section:** [6.1 Pipeline](#61-pipeline) · [6.2 Incremental rendering: re-render only what changed](#62-incremental-rendering-re-render-only-what-changed) · [6.3 Layout protocol (container modules)](#63-layout-protocol-container-modules) · [6.4 Theme protocol (mandatory for every module)](#64-theme-protocol-mandatory-for-every-module) · [6.5 Math: own parser → MathML with a source map](#65-math-own-parser--mathml-with-a-source-map) · [6.6 Chemistry: own structure syntax, and chemfig, parsed and drawn from zero](#66-chemistry-own-structure-syntax-and-chemfig-parsed-and-drawn-from-zero) · [6.7 Plot & TikZ](#67-plot--tikz) · [6.8 Table, Calendar & Event](#68-table-calendar--event) · [6.9 Built-in render engine](#69-built-in-render-engine) · [6.10 Export](#610-export) · [↑ Contents](#contents)
 
 ### 6.1 Pipeline
 
@@ -1039,13 +1268,13 @@ Chem: &1 =30 -330 =270 -210 =150 -&1             benzene: bare vertices, a ring 
 ### 6.7 Plot & TikZ
 
 - **Plot (built), one line per thing, as in Desmos** (`module/plot`, its drawing code loaded on first use): `y = …` and `x = …` sampled adaptively (more points where the curve bends, a break where it jumps across the view); implicit curves `F(x, y) = G` by marching squares (a jump isn't a crossing; the pieces joined into lines, so dashes run along them) and regions `<`, `<=`, `>`, `>=` (exact for `y < f(x)`, by cells otherwise, the edge dashed when strict); polar `r = f(θ)` (`Theta`) and parametric `(x(t), y(t))` (`T`, default 0…2π); points and lists of points, named by `P = (2, f(2))` (the name is the label; parts are any expression); your functions `f(x) = …`; numbers with sliders (`a = 1 {Slider: [min, max, step]}`, a plain number gets one; ▶ plays it; letting go writes the number, one undo step); lines without a variable show their value.
-- **Data:** `Data: Gym log` (or a list) names tables by their titles (`Gym#Gym log` in another note); their columns become names the lines use, a name with a capital first never being split into letters (`(Date, Weight)`; `Body fat` is `Body_fat`). They are read through `TableData` (redrawn when the table changes); the axes take the column's name, unit, and how it is combined; `Kind` is Scatter, Line, Bar, or Area; `Group: Month, Combine: Sum` for totals by period; text on x gives categories; `Trend: Linear | Quadratic | Exponential` draws a least‑squares line with its equation (or change per day on dates) and R² in the list.
+- **Data:** `Data: Gym log` (or a list) names tables by their titles (`Gym#Gym log` in another note), a table that shows a file giving the file's rows with its own settings on top, or a data file by its name (`Data: Expense.csv`, as it is); their columns become names the lines use, a name with a capital first never being split into letters (`(Date, Weight)`; `Body fat` is `Body_fat`). They are read through `TableData` (redrawn when the table changes); the axes take the column's name, unit, and how it is combined; `Kind` is Scatter, Line, Bar, or Area; `Group: Month, Combine: Sum` for totals by period; text on x gives categories; `Trend: Linear | Quadratic | Exponential` draws a least‑squares line with its equation (or change per day on dates) and R² in the list.
 - **Look:** SVG, theme colors, "nice number" ticks or date ticks, `X`, `Y`, `Aspect: Equal | Free` (equal for functions, free for data), `Grid`, `Axis`, `Height`, `Legend: False`. The axes are named after the table columns drawn, with how they are combined (`Amount (sum by month)`), unless `XLabel` and `YLabel` say. Style per line `{Color, Width, Style: Dashed | Dotted, Opacity, Label, Domain, Hidden}`. The list of lines under the plot shows each as typeset math (from the expression tree) or, for data, by its columns ("Weight by Date, line"), with a value, trend, or mistake; a click on a line edits it, a click on its color dot opens the Palette and writes `Color`. The hover shows the point under the pointer; over a bar, that bar is lit (the others dimmed) with its value and unit (`Food · $17.50`).
 - **Pie:** `Kind: Pie` (or `Donut`, `Hole: 0.5`) draws one data line's categories or periods (combined, Sum by default) as slices with their shares on the big ones, a legend of every slice with its value (and unit) and share (beside the pie, under it when narrow), and the total in a donut; hovering a slice or its legend row lights it and names it (`Bus · $5 · 23%`), a click keeps it lit (a tap on a phone). There are no axes, no zoom buttons, and no panning.
 - **3D:** a line with `z` or a point with three parts (or `Dimension: 3`): surfaces `z = f(x, y)` (a 72² mesh colored by height), implicit surfaces `F(x, y, z) = 0` (marching tetrahedra on 36³), curves in space (ribbons), and points from three columns, in WebGL 2 with a depth buffer, our own shaders; the box with ticks on the edges nearest you; `Camera: {Yaw, Pitch}`, `Z`. A plot off screen gives its WebGL context back and shows its last picture, so a note can hold many.
 - **Sliders play** from a position kept unrounded, so each frame moves it however small the step.
 - **Three layers.** *Data*: the block's text, changed only through pure edits (`source.ts`: set, insert, or remove a line; set a line's style; replace numbers at their places; set a slider's range). *Render*: the 2D or 3D stage draws what the text says. *Editing*: the panel under the plot, as in Desmos: a click edits a line in place (drawn as you type, written on `Enter`, `↑`/`↓`, or leaving; `Enter` starts a new line, an emptied line goes); *Add* (or `/` alone in a line) lists what can be added (function, number with a slider, point with a free name, curve, region, polar, parametric, surface, note, and charts of the `Data` tables by their columns, or *Chart a table*, which asks for a title); each line's ⋯ menu sets Color, Line (Solid, Dashed, Dotted), Thickness, Label, Hide/Show, and for data Kind, Group by, Combine, Trend line, or opens *Range and step*, *Edit*, *Delete*, all written as the line's `{…}`; a number with a slider is one row, `a = [2.5]  0 ━●━ 5  ▶` (the slider about 220 px; `Legend: False` keeps these rows), its number typed (the range grows to hold it), its ends opening `min ≤ a ≤ max` and a step (empty: any value); a point whose parts are written numbers or sliders has a ring and is dragged (snapped to what the zoom shows; written when let go). Each edit is one undo step. A line's mistake marks the block (`data-oi-problem`) only when there is one, never while a line is merely being typed.
-- **Interactive** (`Interactive`, default `Plot.Interactive`): drag moves (in 3D turns; `Shift` or a right drag moves), the wheel zooms only after a click on the plot (a focus ring shows it; pinch and `Ctrl` + wheel always), +/− buttons, double‑click goes back; *Keep this view* writes `X`, `Y` (`Z`, `Camera`). Fixed (`Interactive: False`): exactly the block's view, the pointer does nothing. A Plot on a Board gives anchors at plot coordinates (`^p.(1, 2)`).
+- **Interactive** (`Interactive`, default `Plot.Interactive`): drag moves (in 3D turns; `Shift` or a right drag moves), the wheel zooms only after a click on the plot (a focus ring shows it; pinch and `Ctrl` + wheel always), +/− buttons, double‑click goes back; *Keep this view* writes `X`, `Y` (`Z`, `Camera`). Each move of the view is a step of the note's history (`NoteModel.record`): a drag when let go, the wheel after a pause, a button, a reset; Undo puts the view back. A plot draws again when the theme changes (its bars' corners and its 3D colors are read from it). Fixed (`Interactive: False`): exactly the block's view, the pointer does nothing. A Plot on a Board gives anchors at plot coordinates (`^p.(1, 2)`).
 - **Expressions** (`core/expression`, shared with Table): parsed to a tree and compiled to functions, no `eval`; implicit multiplication (`2x`, `a x`, `sin 2x`), names split as Desmos does (`ax`), Greek names, subscripts, piecewise `{x < 0: -x, x}`, lists and statistics, dates as days.
 - **TikZ (built): a TikZ subset from zero**, to SVG, with HTML labels (math and Markdown); TikZJax snippets paste as they are. The module was called *Diagram*; `Diagram:` blocks still draw.
 
@@ -1102,6 +1331,8 @@ Lines between named nodes stop at node edges; unknown commands are reported with
 
 ## 7. Editing layer
 
+**In this section:** [7.1 Interaction model](#71-interaction-model) · [7.2 Editor kind (a module picks one or more)](#72-editor-kind-a-module-picks-one-or-more) · [7.3 Styling: four entry points, one command system](#73-styling-four-entry-points-one-command-system) · [7.4 Resize, move, align](#74-resize-move-align) · [7.5 Operation, undo, save (collaboration‑ready from day one)](#75-operation-undo-save-collaborationready-from-day-one) · [7.6 Handwriting (the Notability replacement)](#76-handwriting-the-notability-replacement) · [7.7 Mobile](#77-mobile) · [7.8 Editing part of a rendered block (source map)](#78-editing-part-of-a-rendered-block-source-map) · [↑ Contents](#contents)
+
 ### 7.1 Interaction model
 
 - **Three views** (built): **Source** is a transparent `<textarea>` over colored lines that wrap identically (native typing, IME, undo), sending `Note.Text.Set` operations; **Edit** opens the clicked block at the clicked character (§7.8); **Read** edits nothing.
@@ -1139,7 +1370,7 @@ Flow blocks get width handles and alignment; fixed blocks get 8 handles and rota
 
 - **Operations** on block keys: `Block.Insert` (after a sibling, not at an index), `Block.Delete`, `Block.Move`, `Block.Body.Set`/`Splice`, `Block.Property.Set`, `Block.Source.Set`, `Note.Property.Set`, `Note.Text.Set` (from the Source view; unchanged blocks keep their keys). They drive undo, autosave, sync, and collaboration, and become a **minimal text patch** of the file.
 - **Undo** per note: inverted operations, typing coalesced, and steps outside the text (a rename) in the same history.
-- **Autosave** (built) 0.6 s after the last edit, on switching notes, and when the page hides; writes are atomic. **New notes** are not written until they have content, and a blank Untitled note is removed for good when you leave it. **Single files** without write access download on `Mod+S` and keep a draft.
+- **Autosave** (built) 0.6 s after the last edit, on switching notes, and when the page hides; writes are atomic. **New notes** are not written until they have content, and a blank Untitled note is removed for good when you leave it; a new folder left unnamed goes the same way. Making either is a step of the app's history (`Workspace` `record`), so `Ctrl+Z` takes it back while the note is blank or the folder empty. **Single files** without write access download on `Mod+S` and keep a draft.
 - **Delete** (built) saves first, then moves to the trash (or deletes for good), with Undo while that vault is open. **Switching vaults** (built) reads the next vault first, then in one step saves and closes the open notes, applies its settings, and brings back its tabs.
 - **Next:** reloading notes changed on disk (a 3‑way block merge when there are unsaved edits, §9.4). Pasted blocks keep their IDs unless taken; moving a linked block rewrites links to it. An ink journal is flushed every ≤ 250 ms.
 
@@ -1161,6 +1392,8 @@ On phones (built) the ribbon is a bottom bar, the sidebar a drawer, long‑press
 ---
 
 ## 8. Module & plugin platform
+
+**In this section:** [8.1 Module vs plugin](#81-module-vs-plugin) · [8.2 Manifest (`Manifest.oi`, a property document)](#82-manifest-manifestoi-a-property-document) · [8.3 Interfaces (TypeScript, abridged)](#83-interfaces-typescript-abridged) · [8.4 Host guarantee vs author obligation](#84-host-guarantee-vs-author-obligation) · [8.5 Extension point: plugins (and modules) extending modules](#85-extension-point-plugins-and-modules-extending-modules) · [8.6 Switch (almost) everything on and off](#86-switch-almost-everything-on-and-off) · [8.7 Sandbox & permission](#87-sandbox--permission) · [8.8 Distribution: open to everyone, no hosting cost](#88-distribution-open-to-everyone-no-hosting-cost) · [8.9 Catalog](#89-catalog) · [↑ Contents](#contents)
 
 ### 8.1 Module vs plugin
 
@@ -1283,18 +1516,18 @@ A public GitHub repository holds the registry index (`Registry.oi`); packages ar
 
 ### 8.9 Catalog
 
-| Module | v1 | P1 | P2 | P3 |
+| Module | Now | P1 | P2 | P3 |
 |---|---|---|---|---|
 | `Text`, `Layout` (`Flow`, `Grid`, `Column`, `Callout`), `Property`, `Board` (Free, Masonry, `Arrow`) | ✓ | | | |
 | `Math`, `Code`, `Chem`, `TikZ`, `Image`, `Video`, `Markdown`, `HTML` | ✓ | `\eqref`, `\ce`, brackets | recognition, run code, SMILES, TikZ presets | |
-| `Table`, `Plot` (2D and 3D), `Calendar`, `Event` | ✓ (1.x) | Timeline, `.ics` | | |
+| `Table`, `Plot` (2D and 3D), `Calendar`, `Event` | ✓ | Timeline, `.ics` | | |
 | `Ink`, `PDF`, `Layout.Page` | | ✓ | | |
 | `Audio`, `Layout.Deck` | | | ✓ | |
 
-| Plugin | v1 | P1 | P2 | P3 |
+| Plugin | Now | P1 | P2 | P3 |
 |---|---|---|---|---|
-| `Theme`, `Palette`; `Search`, `Graph` (in the shell in v1) | ✓ | theme files | | |
-| `AI` (your own model and key) | ✓ (1.x) | OpenRouter sign‑in, pictures | vault‑wide questions | |
+| `Theme`, `Palette`; `Search`, `Graph` (in the shell for now) | ✓ | theme files | | |
+| `AI` (your own model and key) | ✓ | OpenRouter sign‑in, pictures | vault‑wide questions | |
 | `Transfer`, `ExportPDF`, `ExportZip`, `ImportObsidian`, `History`, `Backlink` | | ✓ | | |
 | `Sync`, `Calendar`, `Reminder`, `ICS`, `Collab` (LAN) | | | ✓ | |
 | `RuntimePython`, `Collab` (internet), `Registry`, more exporters | | | | ✓ |
@@ -1302,6 +1535,8 @@ A public GitHub repository holds the registry index (`Registry.oi`); packages ar
 ---
 
 ## 9. Transfer, sync, collaboration, history
+
+**In this section:** [9.1 Transfer path (the fastest available one wins)](#91-transfer-path-the-fastest-available-one-wins) · [9.2 Pairing & session](#92-pairing--session) · [9.3 Sync protocol (one protocol for send and sync)](#93-sync-protocol-one-protocol-for-send-and-sync) · [9.4 Merge rules (no IDs needed)](#94-merge-rules-no-ids-needed) · [9.5 Network reality (these will happen)](#95-network-reality-these-will-happen) · [9.6 History: a git‑like version tree (`History` plugin)](#96-history-a-gitlike-version-tree-history-plugin) · [9.7 Real-time collaboration (`Collab` plugin)](#97-real-time-collaboration-collab-plugin) · [9.8 Bluetooth details](#98-bluetooth-details) · [↑ Contents](#contents)
 
 All of this works **without any server**; a relay is only an optional later add‑on.
 
@@ -1374,6 +1609,8 @@ A GATT service with `Control` (write + notify) and `Data` (write‑without‑res
 
 ## 11. UI, theme, hotkey, setting
 
+**In this section:** [11.1 Minimal by default, everything reshapeable](#111-minimal-by-default-everything-reshapeable) · [11.2 Command, hotkey, gesture, keymap preset](#112-command-hotkey-gesture-keymap-preset) · [11.3 Theme & palette](#113-theme--palette) · [11.4 Setting: every setting explains itself](#114-setting-every-setting-explains-itself) · [11.5 International from day one](#115-international-from-day-one) · [11.6 Accessibility](#116-accessibility) · [11.7 Theme CSS](#117-theme-css) · [↑ Contents](#contents)
+
 ### 11.1 Minimal by default, everything reshapeable
 
 - **Start screen** (built): *Start* (create a vault, open a folder, quick note, open file, the guide) and *Recent* (removable). Where folders can't be opened, the vault actions are disabled with the reason. *Create new vault* asks for a name and a place and refuses a folder that already holds files.
@@ -1388,31 +1625,46 @@ A GATT service with `Control` (write + notify) and `Data` (write‑without‑res
 
 - **Commands:** every action is a command (§2), registered by the app, modules, and plugins; the palette (`Mod+P`) lists them with their keys.
 - **Macros** (built): `Macro.<Name>` with steps, each a command and an optional value chosen from a list (`Setting.Toggle` → a setting, `Theme.Switch` → a theme, `View.Set` → a view).
-- **Hotkeys** (built): **+** records keys (chord sequences too), **×** removes, **↺** resets; clashes in the same context turn red. Bindings have a `When` context (`NotTyping`, `BlockSelected`); `Mod` is Cmd on Apple, Ctrl elsewhere. A browser tab can't take browser‑reserved keys, so "New note" is `Alt+N` there. Only changed commands are written (`.oi/Hotkey.oi`, see [Hotkeys](#hotkeys-and-macros)).
-- **Keymap presets** (next): `Obsidian` (the v1 default), `VsCode`, `Notion`.
+- **Hotkeys** (built): **+** records keys (chord sequences too), **×** removes, **↺** resets; clashes in the same context turn red. Bindings have a `When` context (`NotTyping`, `BlockSelected`); `Mod` is Cmd on Apple, Ctrl elsewhere. A browser tab can't take browser‑reserved keys, so "New note" is `Alt+N` there. Only changed commands are written (`.oi/Hotkey.oi`, see [Hotkeys](#7-make-it-yours)).
+- **Keymap presets** (next): `Obsidian` (the current default), `VsCode`, `Notion`.
 
-**Commands in v1:** `Note.Create`, `Note.Switch`, `Note.Save`, `Note.Rename`, `Note.Delete`, `Note.Export`, `Note.Quick`, `Page.Flow`, `Page.Masonry`, `Tab.Close`, `Tab.Next`, `Tab.Previous`, `Guide.Open`, `Property.Add`, `File.Open`, `Vault.Create`, `Vault.Open`, `Vault.Switch`, `Vault.Close`, `Trash.Open`, `Command.Palette`, `Setting.Open`, `Setting.Toggle`, `Sidebar.Toggle`, `View.Source`, `View.Edit`, `View.Read`, `View.Toggle`, `View.Set`, `Find.Open`, `Find.Replace`, `Search.Vault`, `Graph.Open`, `Navigate.Back`, `Navigate.Forward`, `Edit.Undo`, `Edit.Redo`, `Format.Bold`, `Format.Italic`, `Format.Strike`, `Format.Highlight`, `Format.Code`, `Format.Math`, `Format.Link`, `Block.Insert`, `Block.Delete`, `Block.Duplicate`, `Block.MoveUp`, `Block.MoveDown`, `Theme.Switch`, `Theme.Cycle`, every `Macro.*`, and the drawing tool's `Drawing.Select`, `Drawing.Erase`, `Drawing.Single`… (one per tool, in the `Drawing` context).
+**Commands now:** `Note.Create`, `Note.Switch`, `Note.Save`, `Note.Rename`, `Note.Delete`, `Note.Export`, `Note.Quick`, `Page.Flow`, `Page.Masonry`, `Tab.Close`, `Tab.Next`, `Tab.Previous`, `Guide.Open`, `Property.Add`, `File.Open`, `Vault.Create`, `Vault.Open`, `Vault.Switch`, `Vault.Close`, `Trash.Open`, `Command.Palette`, `Setting.Open`, `Setting.Toggle`, `Sidebar.Toggle`, `View.Source`, `View.Edit`, `View.Read`, `View.Toggle`, `View.Set`, `Find.Open`, `Find.Replace`, `Search.Vault`, `Graph.Open`, `Navigate.Back`, `Navigate.Forward`, `Edit.Undo`, `Edit.Redo`, `Format.Bold`, `Format.Italic`, `Format.Strike`, `Format.Highlight`, `Format.Code`, `Format.Math`, `Format.Link`, `Block.Insert`, `Block.Delete`, `Block.Duplicate`, `Block.MoveUp`, `Block.MoveDown`, `Theme.Switch`, `Theme.Cycle`, every `Macro.*`, and the drawing tool's `Drawing.Select`, `Drawing.Erase`, `Drawing.Single`… (one per tool, in the `Drawing` context).
 
 ### 11.3 Theme & palette
 
-- **Choosing** a theme is the app's job, in one place (*Appearance → Theme*, *Switch theme*), through the setting `Theme.Active`; **adding** themes is open to everyone (`registerTheme`): the app has Light and Dark, the Theme plugin adds Paper and HighContrast. A theme whose plugin goes off falls back to Light or Dark.
-- **The default, `System`,** follows the device. Light and Dark are warm greys around Octaether gold (`#8a6a1c` light, `#d4a84b` dark), with no blue or purple.
-- **Accent color** (built): `Appearance.AccentColor` lays your color over every theme, ↺ back to gold.
+- **Who owns what:** the app (`core-render` and `app/web`) owns everything a theme *is* and everything needed without the Theme plugin: the tokens and their CSS variables, Classic, the layout knobs and their CSS (`layout.css`, `layout-grid.ts`), choosing a theme and its mode, painting the window (`chrome-theme.ts`), and the colors made from one color (`core-sdk/color`). The Theme plugin owns everything *more*: the other built-in themes, theme files and their library, the editor, and reading theme files of earlier versions (`plugin/theme/src/migration.ts`). Switched off, the app shows Classic with Appearance's accent, background, hover, and text size; switched on, those live in the theme.
+- **Choosing** a theme is the app's job, in one place (*Appearance*, *Switch theme*), through the settings `Theme.Active` (the design) and `Theme.Mode` (System, Light, Dark); **adding** themes is open to everyone (`registerTheme`): the app has **Classic**, the Theme plugin adds Folio, Desk, Dock, Notebook, Paper, HighContrast, and the themes you make. A theme whose plugin goes off falls back to Classic. `Theme.Active: Light`, `Dark`, or `System` (earlier versions) read as Classic in that mode.
+- **A theme** (`ThemeDefinition`): `token` shared by both modes (fonts, `Radius.*`, `Heading.*`), `color.Light` and `color.Dark` (a theme with one set is that mode only), `layout`, and `base`. `ThemeRegistry.resolve(name, mode)` flattens Classic → base → the theme → its colors for the mode, so modules still see one flat `ThemeContext`.
+- **Tokens** (all `--oi-*` variables): `Color.Text`, `TextMuted`, `Background` (panels, menus), `Page` (the page), `Chrome` (ribbon, tab row, status bar, the desk under a Sheet), `Sidebar`, `Card` (Masonry, Board, and table cards; each theme gives every one its own, so changing one never changes another), `Hover` (the pointer's highlight), `Surface1–3`, `Border`, `Accent`, `AccentSoft`, `Danger`, `Success`, `Warning`, `Highlight`, `Selection`; `Font.Body`, `UI`, `Heading`, `Math`, `Code` (Latin) and `Font.Chinese.Body`, `Heading`, `UI`, `Code` (each kind of text's Chinese); `Size.Body`; `Radius.Inline`, `Control`, `Highlight`, `Block`, `Card`, `Menu`, `Window`, `Tag` (`999px` is round); `Heading.Weight`, `Case`, `Spacing`, `Rule`; `Shadow.Page`; `Glass.Frame`, `Sidebar`, `Page`, `Card`, `Block` (how opaque, `100%` solid) and `Glass.FrameBlur`, `SidebarBlur`, `PageBlur`, `CardBlur`, `BlockBlur` (each part's frost), `Glass.Blur` (the wallpaper's own), `Glass.Style` (`Frosted`, `Liquid`), `Glass.Depth` and `Glass.Lift` (liquid glass, `0%`–`100%`), `Glass.TextShadow` with `Color.TextShadow`; `Hover.Style` (`Character`, `Caret`, `None`); `Wallpaper.Gradient` (a CSS gradient or color, per mode); a theme's pictures go in `WallpaperFile:` (`Light`, `Dark`, base64), and a mode without one shows the other's.
+- **Status** (`ThemeDefinition.status`, `Status: [App.Cursor, Text.WordCount, App.Save]` in a theme file): the status bar's items a theme shows, left to right (`[]`: none); without one, its base's, else as Setting has them (`Status.<id>`, each item's default). An item whose module is off stays in the list, unseen.
+- **Layout** (`ThemeDefinition.layout`, written as `data-oi-ribbon`, `-sidebar`, `-tab`, `-tree`, `-page`, `-start` on `<html>`; `layout.css` acts on them, the window's grid made from the ribbon's and sidebar's places by `layout-grid.ts` (`--oi-app-columns`, `-rows`, `-areas`; a theme card's picture uses the same), phones keep their own placement): Ribbon (Left, Right, Top, Bottom, Dock, Hidden), Sidebar (Left, Right, Float, Overlay), Tab (Line, Underline, Pill, Section, Breadcrumb), Tree (Plain, Index, Notebook), Page (Flat, Sheet), Start (Plain, Index, Sheet, Tile, Notebook).
+- **Module tokens** (`BlockTypeDefinition.token`, Light and Dark defaults that may name a theme token, `var(--oi-color-accent)`): `Plot.Background`, `Grid`, `Axis`, `Color1`–`Color8` (the colors lines take in turn); `Table.HeaderBackground`, `Border`, `Stripe`; `Calendar.Today`, `Head`; `Code.Background`, `Keyword`, `String`, `Comment`, `Number`, `Function`. A theme sets them under `Module:`, or per mode under `Light:`/`Dark:` → `Module:`. Each token may have a `title` (what it colors: `Grid`, `Every other row`), and the block type a `tokenSample()`: a small SVG or HTML picture of the block whose parts carry `data-token="Plot.Grid"` and are painted with that token's variable (`var(--oi-plot-grid)`); the editor's *Block* part shows it, lights a token's parts up when pointed at, and changes a part's color when it is clicked.
+- **Precedence:** a block's `Theme` > the note's `Theme` (its page only) > the app's theme; by name, a vault's theme file > the device's > a built‑in one.
+- **Your colors** (built): the editor's *Start from one color* writes a theme's colors from a background (OKLCH: the seed's hue, a lightness for each layer in each mode) or an accent (and its soft shade), in `@octaether/core-sdk/color`. With the Theme plugin off, `Appearance.AccentColor` and `Appearance.BackgroundColor` lay the same over Classic.
 - **Colors for content** come from the Palette plugin (§8.5): theme colors first (they follow the theme), then palettes and any hex code.
-- **Next:** a custom theme from 1–3 seed colors (every token generated in OKLCH with contrast checks); theme files from `.oi/Theme/` (the parser exists); themes for one module; layouts (Obsidian‑style by default, others such as OneNote‑style from plugins) picked in *Appearance*.
+- **Theme files** (`Kind: Theme`) in `.oi/Theme/<Name>.oi` or the device's library (`OctaetherInk.Theme`), made by a change to a built-in theme in the editor (`MyClassic`), *Duplicate*, *Import*, or the AI; *Export* writes one (a built-in theme's too). **Next:** themes for one module; a theme from 1–3 seed colors with contrast checks.
 
 ```text
 Kind: Theme
 Name: Midnight
-Mode: Dark
 Format: Oi 1
+Base: Folio
+Explain: Swiss, by night
 
-Color:
-	Text: #e6e6e6
-	Background: #0f1115
-	Accent: oklch(0.72 0.14 250)
+Layout:
+	Page: Sheet
 Font:
 	Math: STIX Two Math
+Radius:
+	Window: 4px
+Light:
+	Color:
+		Accent: #8a4b16
+Dark:
+	Color:
+		Text: #e6e6e6
+		Page: #0f1115
+		Accent: #e0b456
 Module:
 	Table.HeaderBackground: #1b2130
 ```
@@ -1425,15 +1677,61 @@ Module:
 
 ### 11.5 International from day one
 
-UI strings in locale catalogs (`Locale/<bcp47>.oi`) with `Intl` for plurals, dates, and numbers (v1 is English; word counts already use `Intl.Segmenter`); right‑to‑left scripts through logical CSS and `dir="auto"` per block; native text areas so IMEs work; NFC everywhere with fallback fonts; sorting by `Intl.Collator`, equality exact.
+The app speaks English and Simplified Chinese (the app, every module and plugin, and the welcome guide), with `Intl` for plurals, dates, and numbers (word counts use `Intl.Segmenter`); right‑to‑left scripts through logical CSS and `dir="auto"` per block; native text areas so IMEs work; NFC everywhere with fallback fonts; sorting by `Intl.Collator`, equality exact.
+
+**Adding a language** is one file: copy [`app/web/src/language/zh-Hans.ts`](app/web/src/language/zh-Hans.ts) to `<id>.ts` (a BCP 47 tag such as `ja` or `es`), translate its right‑hand sides, and add a line to `languageList` in [`language/index.ts`](app/web/src/language/index.ts). The guide's notes go in `sample/Guide/<id>/` at the same paths (`Block/Plot.oi`; one left out shows in English). `npm test` lists every text a language still lacks: those written in code, and those it finds drawn when it drives the app through its screens in that language. In code, the app's words go through `t('English text')` or tr\`…${value}…\` from `core-sdk`; the English text is the key, so code reads as before and a missing translation shows the English.
+
+**Each module and plugin brings its own words** (`language` in its definition: one file per language, such as [`module/table/src/language/zh-Hans.ts`](module/table/src/language/zh-Hans.ts), loaded only when that language is chosen), so a module from anyone translates itself, and the app's file holds only the app's words. A module without a language shows its words in English; its block types and properties stay the same in every language.
 
 ### 11.6 Accessibility
 
 The target is **WCAG 2.2 AA**: everything reachable by keyboard with visible focus, enforced contrast, MathML for screen readers, alt text on images and ink, and reduced motion honoured.
 
+### 11.7 Theme CSS
+
+Themes are settings first (§11.3). CSS is a layer over them for what the settings can't reach.
+
+**Where it comes from.** A theme's `CSS:` section (the last in its file, on tab‑indented lines; a copy gets its base's CSS first), and your snippets (`.oi/Snippet/<Name>.css`, or this device's; `Appearance.Snippet` lists the ones that are on). The filter is loaded only when there is some.
+
+**The order styles win in** is fixed by cascade layers, declared first in `index.html`, whatever order the styles arrive in: `oi.base` (the render host's), `oi.app` (`app.css`), `oi.module` (each block type's and plugin's), `oi.layout` (`layout.css`: the themes' layouts), `oi.theme` (a theme's CSS), `oi.snippet` (yours). So a plain selector in a theme beats the app's and a module's, a block's own settings in a note (inline) beat every theme, and `!important` in the app is the one thing a theme can't beat.
+
+**The filter** (`core/render` `css-safe.ts`) reads CSS as a browser does (comments, strings, escapes such as `\75 rl(`) and writes it back from what it read, so nothing slips through between two readings:
+
+- Nothing may load from outside: `url()`, `image-set()`, `src()`, `cross-fade()` keep only `data:` pictures and fonts; `@import`, `@namespace`, `@charset`, and `@layer` go. A rule that loads only when it matches (`.tree-item[data-path^="Diary/"] { background: url(…) }`) would tell a server what is on screen.
+- `expression()`, `behavior`, and `-moz-binding` go; a string can't close the `<style>` it is in; more than 256 KB is refused.
+- What went is said in a sentence (in the snippet's list, to the AI, on import). After the CSS is in the page, what the browser made of it is looked at again.
+
+**Names a theme's CSS may use (Hook 1).** Kept from version to version; anything else (other class names, the order of elements) can change. The list is one source (`app/web/src/hook-list.ts`, and each block type's `hookList`) for this table, the AI's `read_skill ThemeCss`, and a browser test that every name is on the page.
+
+| Name | What it marks |
+|---|---|
+| `:root[data-oi-theme]`, `[data-oi-mode]`, `[data-oi-ribbon]`, `[data-oi-tab]`, … | The theme in use, Light or Dark, its layout |
+| `:root[data-oi-on~="Calendar"]` | A module or plugin that is on: rules for one that is off do nothing |
+| `var(--oi-color-accent)`, `var(--oi-font-body)`, … | Every theme token (`Color.Accent` is `--oi-color-accent`); a theme's options as `--oi-option-<name>` |
+| `[data-oi-part="Ribbon"]`, `Sidebar`, `TabBar`, `ViewHeader`, `View`, `Start`, `NoteHead`, `StatusBar`, `Menu`, `Modal` | The app's parts |
+| `[data-oi-part="TreeRow"]` with `[data-kind]`, `[data-depth]`, `[data-active]`, `[data-path]` | A row of the file tree |
+| `[data-oi-part="Tab"][data-active]` | A tab, the open one |
+| `[data-oi-part="Page"]` with `[data-oi-tag~="Exam"]`, `[data-oi-folder]`, `[data-oi-property-status]` | A note's page, by its tags, folder, and properties |
+| `[data-command="Graph.Open"]` | A button, by its command (a plugin's too) |
+| `[data-oi-block="Plot"]`, `[data-oi-module]`, `[data-oi-property-kind="Pie"]` | A block that draws, its module, its simple properties |
+| `[data-oi-part="BlockOff"]` | A block whose module is off (shown as its text) |
+| `.oi-code[data-oi-language="Python"]`, `.oi-code-keyword`, … · `.oi-text :is(h1, …, h6)`, `.oi-tag`, `.oi-wikilink` · `.oi-table-grid td` · `.oi-callout-box` · … | Each block type's parts (its `hookList`) |
+
+**A theme's options** (`Option: {BannerHeight: {Title: Banner height, Kind: Length, Default: 160px}}`; kinds: Toggle, Choice, Length, Color, Number, Picture; a title may be given per language) are shown in the editor's *This theme* part and are on the page for its CSS: `--oi-option-banner-height`, and for a Toggle or a Choice `data-oi-option-banner-height` on `:root`. A value set on a built‑in theme makes your copy, as any change does. `Editor: [Color, Type, ThisTheme]` shows only those parts; `RibbonButton: [Note.Create, Graph.Open]` and `HeaderButton: [Back, View]` choose and order the buttons (Setting and the guide always stay; `Ctrl+,` opens Setting whatever a theme does).
+
+**Corners:** every rounded shape has continuous corners where the browser draws them (`corner-shape: superellipse(1.5)`, Chrome and Edge): the curve eases into the straight edge instead of meeting it with a kink. Circles and pills keep `corner-shape: round`; a theme's CSS may set `corner-shape` on anything (`round` for the classic circular corner). Shapes drawn in SVG, which CSS `corner-shape` doesn't reach (a plot's bars, a pie's legend swatches, the theme editor's previews), draw the same curve as paths (`smoothRectPath` in the SDK), with the theme's radius: a bar rounds its far end by `Radius.Control`, so a square theme keeps square bars.
+
+**What isn't there is ignored quietly:** a token, an option, or a button of a module or plugin that is off is kept in the theme and does nothing; the editor keeps it when it saves.
+
+**Plugins' buttons:** a module or plugin lists `buttonList` (`{command, place: 'Ribbon' | 'NoteMenu', title, icon}`); the app draws them as its own, so every theme styles them and a theme's `RibbonButton` can place them.
+
+**Safe mode:** `?safe` in the address, or `Ctrl+Shift+Alt+S` (handled before anything else, not rebindable), turns the theme's CSS and every snippet off for the session. Its notice is in a closed shadow root with its look inline, so no CSS can hide it.
+
 ---
 
 ## 12. Platform & packaging
+
+**In this section:** [12.1 Capability matrix](#121-capability-matrix) · [12.2 Target & distribution](#122-target--distribution) · [↑ Contents](#contents)
 
 ### 12.1 Capability matrix
 
@@ -1458,7 +1756,7 @@ Unavailable features appear **disabled with a one‑line reason**, never silentl
 
 **Versions** are `1.Update.Fix`, and every commit raises one of them: the second number for anything new or changed, the third for a fix to that update (1.1.0 → 1.1.1 → 1.2.0). The first stays 1. The number is written once, in the repository's [`package.json`](package.json); the app shows it on the start screen and in *Setting → About*.
 
-**Small core:** the desktop installer targets < 10 MB and the web core < 200 KB gzipped (with every module and plugin, 193 KB of JS gzipped; Table, Plot, Calendar (with their CSS, through `installStyle`), and the guide's notes load on first use, about 100 KB more). Everything beyond the core loads only when switched on or first used.
+**Small core:** the desktop installer targets < 10 MB and the web core < 200 KB gzipped (with every module and plugin, 192 KB of JS gzipped, checked by `npm run size` in CI; the drawing code of Table, Plot, Calendar, Chem, and TikZ, the settings, the graph, panes, the theme editor, and the guide's notes load on first use). Everything beyond the core loads only when switched on or first used.
 
 ---
 
@@ -1478,10 +1776,12 @@ Unavailable features appear **disabled with a one‑line reason**, never silentl
 
 ## 14. Security, privacy, testing
 
+**In this section:** [14.1 Security & privacy](#141-security--privacy) · [14.2 Testing](#142-testing) · [↑ Contents](#contents)
+
 ### 14.1 Security & privacy
 
 - **Local‑first:** no account, no telemetry, crash reports only if you opt in, no note encryption (your disk's applies). The web app never uploads notes, with one exception you start yourself: a request to the AI you connected sends the note you are on (or the selection) to that provider, from your browser, with your key.
-- **The AI's key** is kept in this browser's storage under its own name, never in a setting (settings travel with the vault), and is sent only to the address of the provider it belongs to; a provider's address can't be changed in storage, only a local or custom one. Answers are OI text: they pass the same parsers and the HTML cleaner as anything typed, and are never run. Text in a note can try to instruct the model (prompt injection), which is why nothing is written without Replace or Insert.
+- **The AI's key** is kept as a secret through the app's `Storage` (the system's keychain in a native shell; this browser's storage on the web), apart from the connection's other details, never in a setting (settings travel with the vault), and is sent only to the address of the provider it belongs to; a provider's address can't be changed in storage, only a local or custom one. Answers are OI text: they pass the same parsers and the HTML cleaner as anything typed, and are never run. Text in a note can try to instruct the model (prompt injection), which is why nothing is written without Replace or Insert.
 - **Headers** (`vercel.json`): a strict CSP (scripts only from the site, no `eval`, frames only for YouTube and Vimeo; `connect-src` is the site, `https:`, and localhost, opened for the AI plugin, as `img-src` already allowed `https:`), `nosniff`, a strict referrer policy, no camera, microphone, or location.
 - **Untrusted input:** HTML goes through our whitelist cleaner (fresh nodes, no scripts, forms, frames, handlers, `class`, `id`; `style` limited; links only `http(s)`, `mailto`, and relative, in a new tab). Pictures load through `<img>` (no scripts in SVG); videos play in sandboxed frames. Code doesn't auto‑run, macros are limited, zip imports are validated, and parsers are fuzzed.
 - **Transfer:** Noise E2E with keys pinned by QR or BLE, one‑time tokens that expire in 5 minutes, LAN only, no listener outside a session, a visible log; keys in the OS keychain. Modules and plugins have permissions, signatures, and sandboxes (§8.7).
@@ -1493,7 +1793,9 @@ Unavailable features appear **disabled with a one‑line reason**, never silentl
 | Format | Grammar and round‑trip tests on every sample, fuzzing, a backward‑compatibility corpus |
 | Modules and plugins | Unit tests per package, the conformance kit (§8.4) |
 | Vault and app | Workspace tests on an in‑memory vault (blank notes, autosave, rename, trash, Undo, quick notes, vault switches), setting and hotkey files, and app tests booting the real app in happy‑dom |
-| Engines | Scripted Playwright runs of the production build in Chromium, WebKit, and Firefox, at desktop and phone sizes, for every review's changes |
+| The app in a browser | `app/web/e2e` (Playwright, the production build in Chromium): every Guide note in English and Chinese draws with no problem; every ribbon place with every sidebar place, the window and the theme card's picture; each built-in theme's colors in Light and Dark against references in `e2e/snapshot`; the theme editor (a built-in theme made yours by its first change and back with `Ctrl+Z`, one Light/Dark, delete and Undo, each surface its own color and in the Surface picture, the status bar for a theme, the language in Type, text size, the plugin off); Section tabs in their folder's color over a band; the language switched and back with no word left; `Ctrl+Z` across a note and Setting; modules that load on first use |
+| On every push | The *Check* workflow: types, unit tests, the build, the main bundle's size, the app as one file, the browser tests |
+| Engines | WebKit and Firefox, and phone sizes, checked by hand for every review's changes |
 | Later | Visual snapshots in Light and Dark, performance benchmarks against §13 (a 10% regression fails), a device matrix for pen and transfer, end‑to‑end tests on desktop and mobile |
 
 ---
@@ -1524,7 +1826,7 @@ The decisions behind the design, by topic (from eight reviews; the history of ea
 | Product | Open source (MIT); a paid optional service (backup, sync, relay, verified registry) may come later. You + AI, no deadline, so small steps and this README as the source of truth |
 | Platforms | The web app first (it is also the native shells' frontend), then desktop and iPad, then Android and iPhone. Hosted at ink.octaether.com on Vercel |
 | Name, files | Octaether Ink (OI): notes `.oi`, bundles `.zip` (no custom compression), one `.oi/` folder. American spelling (*color*); singular labels everywhere; an acronym keeps its capitals (`HTML`) |
-| Format | Python‑style indentation and PascalCase names. One place for a block's settings: braces before the colon; a header argument takes only the main setting (`Code: Python`, `Image: Cell.png`). Markdown's symbols are aliases that modules own, each switchable. Inline blocks are `{Name: text}` (no `$` math). Blocks hold blocks. IDs only where something links. Version 1 is `Format: Oi 1` |
+| Format | Python‑style indentation and PascalCase names. One place for a block's settings: braces before the colon; a header argument takes only the main setting (`Code: Python`, `Image: Cell.png`). Markdown's symbols are aliases that modules own, each switchable. Inline blocks are `{Name: text}` (no `$` math). Blocks hold blocks. IDs only where something links. The first format is `Format: Oi 1` |
 | Data | A content‑addressed store in `.oi/` for files the app makes; your pictures in a visible `Attachment` folder. Ink as text, one stroke per line. Settings per vault, sent with transfers when you choose |
 | Accounts and devices | No account. Other devices are reached by keeping the vault in a cloud folder now, and by a direct, temporary link between two devices later (QR pairing, no server; an iPad's handwriting showing on a laptop that types into the same note). An account‑based sync may come as a separate, optional service if sponsors carry it |
 | Updates and versions | The cached app updates itself when nothing would be lost, and asks while you write. `1.Update.Fix`, raised with every commit |
@@ -1546,7 +1848,10 @@ The decisions behind the design, by topic (from eight reviews; the history of ea
 | Plot kinds | A plot is a graph or a chart: they don't share axes, so a line of the other kind is listed with the reason and a one‑click move to a plot of its own, never silently dropped. A 2D line in a 3D graph lies on z = 0 (`Z` moves it) |
 | Language | The English text is the key (`t('Cancel')`), so code reads as it did and a missing word shows in English; one file per language, loaded only when chosen; a test drives the app in each language and lists what is missing. Block types and properties are syntax and never translated. Changing the language restarts the app |
 | Export | Markdown keeps what Markdown can say and makes pictures of the rest, so nothing is lost and nothing is fenced as unreadable code when a picture can be made; a vault `.zip` trusts nothing it reads |
-| Themes | The app chooses (one list in *Appearance*); plugins and modules add themes. Module themes and whole layouts follow the same pattern next |
+| Themes | The app chooses (one list in *Appearance*); plugins and modules add themes. A theme is a whole design: a layout (Ribbon, Sidebar, Tab, Tree, Page) written as `data-oi-*` on `<html>` that CSS acts on, so the app's parts never change for a theme; shapes and fonts; and colors for Light and Dark with a separate Mode (Light, Dark, System of earlier settings read as Classic in that mode). All five designs are built; Classic stays the default until one is chosen. Yours live on the device and in `.oi/Theme/` (vault over device over built in), as theme files with a `Base`. A note's `Theme` changes its page only (block > note > app); the window keeps the app's |
+| Motion | One curve for the app (`--oi-ease-out`, a spring for small things), 160–240 ms; a dragged tab is a ghost on pointer events (not the OS's drag), panes morph with view transitions where the browser has them; nothing moves when the device asks for less |
+| Undo of settings | Settings keep a history of their own (a theme and its mode chosen together are one step; a color dragged is one step); `Ctrl+Z` takes back whichever is newer, the last setting or the note's last edit. A tag's or folder's color with a note open is a step of that note's history. In *Setting*, `Ctrl+Z` takes back settings; in the theme editor, the editor's own changes |
+| AI and the app | The AI changes settings through the app's own `SettingAccess` (its own connection excluded) and may write only `.oi/Theme/` inside `.oi/`; a note it creates gets the app's header; a picture a model draws is kept beside the chat and never sent back as a picture (no API takes one from the assistant) |
 | Tables | Rows as CSV in the note by default (readable, diffable); a table may instead show a `.csv`, `.tsv`, or an `.xlsx` sheet and edit it in place, the note keeping only the view. Excel files keep their styles: only changed cells are written. Tables of notes for database‑like use. Board, Gallery, and List layouts |
 | Plot | Desmos‑like lines (one thing each, style in braces at the end), sliders written back on release, our own sampler; 3D in WebGL 2 now (surfaces, implicit surfaces, curves, points); interactive by default, the wheel zooms only after a click so notes still scroll; *Keep this view* writes the view |
 | Calendar | Events are Event blocks inside the calendar by default; *Save as its own note* and both‑way conversion for Notion‑style event notes. Copies keep their name (no "(1)"). One day of a repeat asks this / following / all. `Alt` + drag copies inside the calendar |
@@ -1556,19 +1861,48 @@ The decisions behind the design, by topic (from eight reviews; the history of ea
 | Referencing a table | By its title only (`Data: Gym log`, then columns by name); the `^id.Column` form is gone, so there is one way. *Plot this table* writes it for you |
 | Time zones | The picker shows offsets with cities (as asked), but each entry is a place, so daylight saving follows it; a typed `UTC+9` stays fixed |
 | Editing a Plot | Three layers: the text (data), the stage (render), and a Desmos‑like panel (editing) whose every change is a text edit |
-| Plot look | No raw code on screen: axes named after columns (and how they are combined), lines typeset, colors picked from a dot. A Swiss (International Typographic) style may come as a theme |
+| Plot look | No raw code on screen: axes named after columns (and how they are combined), lines typeset, colors picked from a dot (a slice's or a bar's from the legend or a right‑click, `CategoryColor`); bars by value with a `Gradient` |
 | Planned content | Handwriting on `Page` by default (never over reflowing text); PDFs as `Page` backgrounds; `Audio` core, synced replay later; recognition off by default; TikZ presets from geometry to circuits; `Deck` and `Board` for slides and canvases; Jupyter‑like code (JavaScript and Python first); a calendar Timeline and `.ics` |
 | Sharing | No server needed: QR + LAN, Bluetooth, OS share; send or sync, your choice; collaboration (CRDT‑ready from the start) and a git‑like history tree; an open registry on GitHub, safe by permissions and sandbox |
+| Fonts in a theme | A font file imported in the editor goes into the theme file (`FontFile:`, base64, written last), so a shared theme brings its fonts; registered with `FontFace` from bytes (no URL, so the CSP needs nothing new); up to 2 MB, and a theme too big for the browser's storage is kept in the vault instead |
+| Corners by kind | Eight kinds (`Radius.Inline`, `Control`, `Highlight`, `Block`, `Card`, `Menu`, `Window`, `Tag`), each with where it shows, instead of Small and Large, which said nothing about what they changed; every corner in the app and its modules (about 260) uses one, so a theme reaches all of them. Circles, dots, and layout shapes (a Pill tab, the Dock) stay as they are. A block's `Radius` can name a kind |
+| A wallpaper, and glass | A picture or a CSS gradient behind the window; the frame, page, cards, and blocks see-through over it, each on one scale. The frosting blurs the wallpaper itself, once, behind the whole window: a blur per part left the gaps between parts (a floating sidebar's margin) sharp and of another tone, and a filter on a part would trap a pop-up fixed inside it. A text shadow is drawn only when it has a size: one of none still showed its color at the letters' edges. A web page can't see the desktop behind the browser; real see-through windows wait for the desktop app. No video wallpaper: a Light and a Dark picture is the dynamic part, at no cost to battery |
+| Liquid glass | Real refraction needs a backdrop filter through an SVG `feDisplacementMap`, which only Chromium draws, so it is a choice (`Glass.Style: Liquid`) that falls back to frosted. Each floating part's map is drawn once for its size on a canvas: the distance to its rounded edge, a squircle rim's slope, sides against the window's edge or another part left straight; red, green, and blue moved a little apart split the colors at the rim. Never the page: a lens over a tall, scrolling surface is drawn again on every frame of a scroll (measured: 28 ms a frame, 67 ms at worst, against 16.7 without). Frost is a layer per part, there only when it blurs, so a still part costs nothing. `glass.ts` loads only when wanted |
+| Chinese in a theme's fonts | A theme's fonts have no Chinese characters, and what a browser picks by itself may be a thin old Song or another language's shapes. Applying a theme adds a Chinese font before each stack's last word: for each kind of text its own (`Font.Chinese.Body`, `Font.Chinese.Heading`, …, picked by its Chinese name), else one of the same kind; a stack that names its own is left alone. A block with a font of its own (`Font: Georgia`) gets the text's after it. Scripts are a list (`fontScriptList`): another (Japanese) is an entry there and a column in the editor |
+| The app in files | `main.ts` had grown to 3,600 lines holding every feature. It now makes the parts and installs features from files of their own, each given one `AppContext` whose parts are getters (read when used, so the order they are made in doesn't matter) and each declaring what it gives the others as an interface. Not a framework: plain functions, so a feature is read top to bottom |
+| One way back | Two histories stay (a note's lives with it; Setting's spans notes), but one place decides which `Ctrl+Z` takes, by which step is newer, and makes them again in reverse; tested without a page and in the browser |
+| Where things are kept | The app asks `platform.ts`; plugins use the `Storage` extension, with secrets apart, so the desktop and phone apps change the place, not the plugins. A note another app changes reloads when you hadn't changed it (a step of its `Ctrl+Z`), and keeps yours with *Show theirs* when you had |
+| Loading | A module's drawing code loads on first use and is fetched when idle; the registry draws again when it arrives, so nothing waits on a placeholder. The main bundle's limit (200 kB gzipped) is checked in CI, not by hand |
+| Tests in the repository | The browser checks written for each review lived outside the repository and were lost; they are now Playwright tests run on every push, with each theme's colors as reference files, so a change that moves one color fails |
+| No Customize | A button to copy the theme before you could change it made you choose a theme to make before you knew what you wanted. The editor now shows any theme as it is; looking makes nothing, and the first change makes your copy (one step of `Ctrl+Z`, which takes it away again). The status bar's items are part of a theme's layout (a calm theme can show none), and the language sits in the editor's Type part, beside the fonts for each writing system, so Appearance is the cards and the editor |
+| Every action a step | A new note left blank went away by itself, but a new folder stayed, and `Ctrl+Z` after making either (or renaming a folder) took back something older. Now everything you do is a step of one of the two histories: a note's own (its edits, and its rename while it is in front) or the app's (settings, themes made, imported, edited, or deleted, keys and macros, modules switched on or off, and files: a note or folder made, anything renamed, moved, or deleted). `Ctrl+Z` closes a new note while it is blank, removes a new folder while it is empty, and puts a deleted file back; a delete's own Undo button and `Ctrl+Z` are the same step. A new folder left as it came (Escape, `Ctrl+Z` in its name, or clicked away from Untitled) goes, as a blank note does; once a new note is left, its making is no longer a step |
+| Scrolling that stays | A part, page, or folder that got shorter while you were near its end pulled the view up, so what you were looking at moved. `scroll-hold.ts` keeps the length that went as empty space at the end (Setting's page, the file tree, the note), which goes as you scroll up into the content; code that goes somewhere on purpose (another page, note, or vault) says so (`scrollBoxTo`). The kept space is never the browser's scroll anchor (`overflow-anchor: none`), or a folder opened above it would pull the view down to it. A row of the file tree starts at its own indent, so its highlight stays inside its folder's guide line |
+| The app as one file | To let someone try a version before it is deployed, `npm run single` builds the app with nothing loaded later (`codeSplitting: false`) and writes its script, styles, and icon into one HTML file (1.6 MB) that opens from a folder by double-click. A file page has no service worker (no offline copy, no update notice), keeps its settings in the browser's file pages, and opens folders as vaults only in Chrome and Edge; a browser test opens it from disk |
+| A copy when dragging | Tabs had a copy under the pointer; tags, property rows, and the theme editor's status chips only dimmed. They now lift a copy too (`startDragGhost` in the SDK, for any module or plugin), drawn as the original was, a note's own theme included, set down on the drop line |
+| Tabs as OneNote's sections | The Section tabs had a thin line of the folder's color; OneNote fills each tab with its section's color, the open one solid, over a band of that color under the row. White or near-black text on the open tab is picked in CSS from the color's lightness (`oklch(from …)`), so a light folder color stays readable |
+| A new language without a restart | A restart drew every part again surely, but it lost the undo history, flashed, and forgot where Setting was. Now the translator of what is drawn keeps what it changed (its English), so another language translates it all again in place, a word drawn in the language before goes back to its English through that language's words, and the parts that write their own (the sidebar, the tabs, the status bar, the blocks, Setting) draw again. It is a step of `Ctrl+Z` like any other |
+| One Light and Dark, one history | The theme editor's Light and Dark are Appearance's mode (one setting, one step). A choice made twice in a moment (Dark, then Light) is two steps; only a value dragged (a color, a number) joins into one. A theme deleted is a step too, and comes back in use, its editor open |
+| Delete without asking | A theme deleted can come back (Undo in its note, or `Ctrl+Z`), so it goes at one press; asking first would only add a step |
+| The theme in one place | A layer's color, transparency, and blur were in two parts (Color, Backdrop), and a floating sidebar quietly took the page's color. Now each layer is a row of the Surface part with all three, the sidebar and cards have colors of their own (`Color.Sidebar`, `Color.Card`), and no layout swaps colors. The editor stays in Appearance (the Theme plugin's page links there): one home, not two to keep apart. The two colors over every theme became the editor's *Start from one color*, kept as settings only for the fallback with the plugin off |
+| One block's theme from its menu | The block menu's *Theme* writes `Theme:` in the block's braces (the property existed); the colors every block of a kind takes stay in the app's theme, opened from the same menu |
+| Module colors on a picture | Each module draws a small sample of its block in its own tokens (`tokenSample`, parts marked `data-token`), so the editor shows which color is which and needs no knowledge of modules; a module without one gets a plain list |
+| The guide in folders | Basic, Block, and Example under Welcome (alphabetical in the sidebar, so the basics come first); every note has *Try it* steps, then reference tables; a language mirrors the paths |
+| Tokens first, CSS second | A theme's settings are safe to share, keep working after updates, and drive the editor, Light and Dark, a note's or a block's theme, and the AI; CSS can do anything but none of that. So themes stay settings, and CSS is a layer over them for the rest: in a theme's `CSS:` section or your snippets, made safe first (nothing loads from the web: a rule that loads only when it matches would tell a server what is on screen), in cascade layers after the app's so a plain selector wins, with safe mode for when it hides what you need |
+| Names for CSS, kept | A theme's CSS that named the app's class names would break on any change to them. The app marks its parts (`data-oi-part`), each block that draws (`data-oi-block`, never a turned‑off module's stand‑in), and each simple property (`data-oi-property-kind`, as steady as the notes, since they hold those names); the list (Hook 1) is one source for the README, the AI, and a test |
+| The app's picture off at first | A picture of the window shows file names and notes, and goes to the AI's provider. So it is a setting, off until you turn it on; in Manual mode each picture is shown and waits for Allow |
+| Widths by kind, not by hand | Dragging columns to the same width is fiddly. Columns of the same kind share one width, a column is never narrower than its header's words, and a width is a step (Narrow, Normal, Wide) when you want one |
+| Leaving a line is like Enter | A header typed in the Edit view became its block only on Enter, so leaving it saved escaped text (`\Table`), unlike the Source view. Now leaving a line that is just a header makes the block too, Backspace beside a block selects it rather than skipping it, and a property list that doesn't read is kept as typed rather than erased |
+| One step for many notes | A table of notes or a calendar wrote into other notes with no way back. Every write through the note index joins the step of its moment (each file's content before and after), so one `Ctrl+Z` puts them all back |
 | Other | Fully international, WCAG 2.2 AA, a customizable keymap with presets, no encryption, the smallest possible core, PDF as the main export |
 
 **Still open (defaults are in use until you say otherwise):**
-1. Licence: MIT (default) or AGPL‑3.0.
+1. License: MIT (default) or AGPL‑3.0.
 2. The hidden folder is `.oi/` (instead of `.octaetherink/`).
 3. Default math font: the system's (`Math.Font: Default`), or bundle STIX Two Math or Latin Modern Math.
 4. 10–20 real notes (LaTeX, chemfig, TikZJax, handwriting PDFs) would pin down the supported subsets.
 
 ---
 
-## Licence
+## License
 
 [MIT](LICENSE) © Octaether

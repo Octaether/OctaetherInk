@@ -5,10 +5,12 @@
 	"description": "OI AI plugin: connect an AI of your own (your key, straight from this device) to write and format notes as OI blocks",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},
 	"dependencies": {
+		"@octaether/core-format": "*",
 		"@octaether/core-sdk": "*"
 	}
 }

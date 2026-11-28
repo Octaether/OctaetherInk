@@ -53,12 +53,23 @@ describe('AI connection', () => {
 		expect(currentConnection()).toEqual(local);
 		// the first provider's key is still there to go back to
 		expect(connectionOf('Anthropic').key).toBe('sk-ant-test');
-		expect(Object.keys(localStorage)).toEqual(['OctaetherInk.AI']);
+		// the keys apart, as secrets (the system's keychain in the desktop app); the rest without them
+		expect(Object.keys(localStorage).sort()).toEqual(['OctaetherInk.AI', 'OctaetherInk.Secret.AI.Key.Anthropic']);
+		expect(localStorage.getItem('OctaetherInk.AI')).not.toContain('sk-ant-test');
 		forgetConnection('Ollama');
 		expect(currentConnection()).toBeUndefined();
 		expect(connectionOf('Anthropic').key).toBe('sk-ant-test');
 		forgetConnection();
 		expect(connectionOf('Anthropic').key).toBe('');
+		expect(localStorage.getItem('OctaetherInk.Secret.AI.Key.Anthropic')).toBeNull();
+	});
+
+	it('a key kept by an earlier version in the list moves to the secrets, once', () => {
+		localStorage.setItem('OctaetherInk.AI', JSON.stringify({ current: 'Anthropic', list: [{ ...claude, key: 'sk-ant-old' }] }));
+		expect(connectionOf('Anthropic').key).toBe('sk-ant-old');
+		expect(localStorage.getItem('OctaetherInk.Secret.AI.Key.Anthropic')).toBe('sk-ant-old');
+		expect(localStorage.getItem('OctaetherInk.AI')).not.toContain('sk-ant-old');
+		expect(currentConnection()?.key).toBe('sk-ant-old');
 	});
 
 	it('is ready with a key and a model; a model on this computer needs no key', () => {
@@ -201,6 +212,10 @@ describe('AI effort', () => {
 		expect(result.text).toBe('Math: x^2');
 		expect(effortList).toEqual(['high', undefined]);
 		expect(connectionOf('Anthropic').noEffortList).toEqual(['claude-haiku-4-5']);
+		// a 400 about something else (here: the history) keeps the effort, and the model isn't marked
+		saveConnection({ ...claude, effort: 'High' });
+		await expect(chat({ connection: currentConnection()!, system: 'S', messageList: [{ role: 'user', content: 'Hi' }], onText: () => undefined, fetch: (async () => new Response('{"error":{"message":"Invalid `signature` in `thinking` block"}}', { status: 400 })) as typeof fetch })).rejects.toBeInstanceOf(ProviderError);
+		expect(connectionOf('Anthropic').noEffortList ?? []).not.toContain(claude.model);
 		// another 400 without an effort is the provider's answer, as it was
 		await expect(chat({ connection: claude, system: 'S', messageList: [{ role: 'user', content: 'Hi' }], onText: () => undefined, fetch: (async () => new Response('{"error":{"message":"bad"}}', { status: 400 })) as typeof fetch })).rejects.toBeInstanceOf(ProviderError);
 	});
@@ -454,7 +469,7 @@ describe('AI panel', () => {
 	it('registers Ask AI and Connect, and loads the panel only when asked', async () => {
 		const { context, commandMap, ranList } = host();
 		const cleanup = aiPlugin.activate(context);
-		expect([...commandMap.keys()]).toEqual(['AI.Ask', 'AI.Connect', 'AI.Chat', 'AI.Memory']);
+		expect([...commandMap.keys()]).toEqual(['AI.Ask', 'AI.Connect', 'AI.Chat', 'AI.ExportSkill', 'AI.Memory']);
 		expect(document.querySelector('.oi-ai')).toBeNull();
 		commandMap.get('AI.Connect')!();
 		expect(ranList).toEqual([['Setting.Open', 'Module:AI']]);
@@ -469,7 +484,7 @@ describe('AI panel', () => {
 		if (typeof cleanup === 'function') cleanup();
 		expect(document.querySelector('.oi-ai')).toBeNull();
 		// the key is never a setting: settings travel with the vault
-		expect(aiPlugin.settingList!.map((setting) => setting.id)).toEqual(['AI.Connection', 'AI.Context', 'AI.Mode', 'AI.Web', 'AI.Memory']);
+		expect(aiPlugin.settingList!.map((setting) => setting.id)).toEqual(['AI.Connection', 'AI.Context', 'AI.Mode', 'AI.Web', 'AI.ViewApp', 'AI.Skill', 'AI.Memory']);
 		expect(aiPlugin.settingList![0]).toMatchObject({ type: 'Custom' });
 	});
 });

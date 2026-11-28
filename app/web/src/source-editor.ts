@@ -4,6 +4,7 @@
 // lines, so typing, selection, IME, and undo are the browser's own.
 
 import { type AliasMatch, type BlockAlias, matchAlias } from '@octaether/core-format';
+import { escapeHtml } from '@octaether/core-sdk';
 
 export interface SourceEditorOption {
 	/** The text changed (called a moment after typing stops, and on blur). */
@@ -33,10 +34,6 @@ interface TokenState {
 export interface TextMatch {
 	start: number;
 	end: number;
-}
-
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 interface Token {

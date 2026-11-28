@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { NoteModel } from '@octaether/core-model';
 import { Registry, RenderHost, ThemeRegistry } from '@octaether/core-render';
-import { type MenuEntry, type TableSnapshot, colorPickerExtension, menuExtension } from '@octaether/core-sdk';
+import { type MenuEntry, type TableSnapshot, colorPickerExtension, gradientPickerExtension, menuExtension } from '@octaether/core-sdk';
 import { tableModule } from '@octaether/module-table';
 import { textModule } from '@octaether/module-text';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { plotModule } from '../src';
 import { dateTickList, numberTickList } from '../src/axis';
-import { gridArrowList } from '../src/field';
+import { cachedSliderReference, gridArrowList } from '../src/field';
 import { fitTrend, trendText } from '../src/fit';
 import { implicitMesh, multiply, orbitMatrix, perspective, project, surfaceMesh } from '../src/mesh';
 import { parsePlot, splitStyle } from '../src/parse';
@@ -15,6 +15,7 @@ import { evaluateProgram, pointListOf, seriesOf } from '../src/program';
 import { joinSegment, marchSquare, sampleFunction } from '../src/sample';
 import { insertLine, removeLine, replaceSpan, setLine, setLineStyle, setSliderRange } from '../src/source';
 import { toTex } from '../src/tex';
+import { radiusCss } from '../src/view';
 
 const view = { xMin: -10, xMax: 10, yMin: -5, yMax: 5, width: 400, height: 200 };
 
@@ -248,13 +249,14 @@ describe('plots of tables, pies, colors, and sliders', () => {
 		document.body.innerHTML = '';
 	});
 
-	async function mountWith(text: string, picked?: string) {
+	async function mountWith(text: string, picked?: string, menuList?: MenuEntry[][]) {
 		document.body.innerHTML = '<div id="note"></div>';
 		const registry = new Registry();
 		registry.add(textModule, true);
 		registry.add(tableModule, true);
 		registry.add(plotModule, true);
 		registry.registerExtension(colorPickerExtension, { open: ({ onPick }: { onPick(color: string | undefined): void }) => onPick(picked), close: () => undefined });
+		if (menuList) registry.registerExtension(menuExtension, { open: ({ itemList }: { itemList: MenuEntry[] }) => menuList.push(itemList), close: () => undefined, prompt: async () => undefined });
 		registry.attach({ registerCommand: () => () => undefined, registerTheme: () => () => undefined, setting: () => undefined, theme: () => ({ name: 'Light', mode: 'Light', token: {} }), applyTheme: () => undefined, themeList: () => [] });
 		const model = NoteModel.fromText(text, registry.formatOption());
 		const host = new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry());
@@ -267,7 +269,7 @@ describe('plots of tables, pies, colors, and sliders', () => {
 
 	it('names the axes after the columns and says how they are combined; the list reads as words', async () => {
 		const { root } = await mountWith(`${table}Plot {Data: Spending}:\n\t(Date, Amount) {Kind: Bar, Group: Month}\n`);
-		for (let tries = 0; tries < 60 && root.querySelectorAll('svg rect[rx]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		for (let tries = 0; tries < 60 && root.querySelectorAll('svg path[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
 		const axis = [...root.querySelectorAll('.oi-plot-axis-name')].map((element) => element.textContent);
 		expect(axis).toEqual(['Date', 'Amount (sum by month)']);
 		expect(root.querySelector('.oi-plot-row')!.textContent).toBe('Amount by Datebar, sum by month');
@@ -277,7 +279,7 @@ describe('plots of tables, pies, colors, and sliders', () => {
 	it('draws a pie by category, with shares', async () => {
 		const { root } = await mountWith(`${table}Plot {Data: Spending}:\n\t(Category, Amount) {Kind: Pie}\n`);
 		for (let tries = 0; tries < 60 && !root.querySelector('.oi-plot-pie path'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
-		expect(root.querySelectorAll('.oi-plot-pie path')).toHaveLength(2);
+		expect(root.querySelectorAll('.oi-plot-slice path')).toHaveLength(2);
 		expect([...root.querySelectorAll('.oi-plot-pie-share')].map((element) => element.textContent)).toEqual(['77%', '23%']);
 	});
 
@@ -298,9 +300,11 @@ describe('plots of tables, pies, colors, and sliders', () => {
 
 	it('lights a bar under the pointer, with its value', async () => {
 		const { root } = await mountWith(`${table}Plot {Data: Spending}:\n\t(Category, Amount) {Kind: Bar}\n`);
-		for (let tries = 0; tries < 60 && root.querySelectorAll('rect[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
-		const bar = root.querySelector<SVGRectElement>('rect[data-bar="0"]')!;
-		const x = Number(bar.getAttribute('x')) + Number(bar.getAttribute('width')) / 2;
+		for (let tries = 0; tries < 60 && root.querySelectorAll('path[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		const bar = root.querySelector<SVGPathElement>('path[data-bar="0"]')!;
+		// the path starts after its left corner and runs to before its right one: the middle is between
+		const [, from, to] = /^M([\d.]+) [\d.]+H([\d.]+)/.exec(bar.getAttribute('d')!)!;
+		const x = (Number(from) + Number(to)) / 2;
 		root.querySelector('.oi-plot-stage')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x, clientY: 5 }));
 		expect(bar.hasAttribute('data-on')).toBe(true);
 		expect(root.querySelector('.oi-plot-hover-label')!.textContent).toBe('Food · 17');
@@ -313,6 +317,156 @@ describe('plots of tables, pies, colors, and sliders', () => {
 		expect(model.document.itemList[0]!.body).toBe('y = x {Width: 3, Color: #c0643c}\ny = 2x');
 		// and it reads back as that color
 		expect(parsePlot(model.document.itemList[0]!.body).itemList[0]!.style.get('Color')).toBe('#c0643c');
+	});
+
+	it('gives a slice its own color from the legend, and bars a color by their value', async () => {
+		const { model, root } = await mountWith(`${table}Plot {Data: Spending}:
+	(Category, Amount) {Kind: Pie, CategoryColor: {Bus: #3d8a7a}}
+`, '#b5546a');
+		for (let tries = 0; tries < 60 && !root.querySelector('.oi-plot-pie path'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(root.querySelector('.oi-plot-slice[data-slice="1"] path')!.getAttribute('fill')).toBe('#3d8a7a');
+		root.querySelector('.oi-plot-pie-swatch[data-swatch="0"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+		expect(model.document.itemList[1]!.body).toBe('(Category, Amount) {Kind: Pie, CategoryColor: {Bus: #3d8a7a, Food: #b5546a}}');
+		const bar = await mountWith(`${table}Plot {Data: Spending}:
+	(Category, Amount) {Kind: Bar, Gradient: [#000000, #ffffff]}
+`);
+		for (let tries = 0; tries < 60 && bar.root.querySelectorAll('path[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		// Food (17) is the highest, Bus (5) the lowest
+		expect([...bar.root.querySelectorAll('path[data-bar]')].map((rect) => rect.getAttribute('fill'))).toEqual(['#ffffff', '#000000']);
+	});
+
+	it('gives a bar of months its own color with a right-click, over the line’s gradient', async () => {
+		const { model, root } = await mountWith(`Table {Title: Money}:\n\tDate,Amount\n\t2026-10-03,61\n\t2026-10-09,35\n\t2026-11-02,20\nPlot {Data: Money}:\n\t(Date, Amount) {Kind: Bar, Group: Month, Combine: Sum, Gradient: [#000000, #ffffff]}\n`, '#b5546a');
+		for (let tries = 0; tries < 60 && root.querySelectorAll('path[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		const fillList = (): (string | null)[] => [...root.querySelectorAll('path[data-bar]')].map((rect) => rect.getAttribute('fill'));
+		expect(fillList()).toEqual(['#ffffff', '#000000']);
+		// the right-click is the palette, at once; that bar keeps its color, the other its gradient one
+		root.querySelector('path[data-bar="0"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+		expect(model.document.itemList[1]!.body).toContain('CategoryColor: {');
+		for (let tries = 0; tries < 60 && fillList()[0] !== '#b5546a'; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(fillList()).toEqual(['#b5546a', '#000000']);
+	});
+
+	it('offers a bar line a gradient from its dot, and one color back from the gradient', async () => {
+		document.body.innerHTML = '<div id="note"></div>';
+		const registry = new Registry();
+		registry.add(textModule, true);
+		registry.add(tableModule, true);
+		registry.add(plotModule, true);
+		const asked: string[] = [];
+		let gradientOpen: (() => void) | undefined;
+		registry.registerExtension(colorPickerExtension, { open: (option: { gradient?: { open(): void } }) => { asked.push('Color'); gradientOpen = option.gradient?.open; }, close: () => undefined });
+		registry.registerExtension(gradientPickerExtension, { open: (option: { onPick(list: string[] | undefined): void }) => { asked.push('Gradient'); option.onPick(['#000000', '#ffffff']); }, close: () => undefined });
+		registry.attach({ registerCommand: () => () => undefined, registerTheme: () => () => undefined, setting: () => undefined, theme: () => ({ name: 'Light', mode: 'Light', token: {} }), applyTheme: () => undefined, themeList: () => [] });
+		const model = NoteModel.fromText(`${table}Plot {Data: Spending}:\n\t(Category, Amount) {Kind: Bar}\n`, registry.formatOption());
+		new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry()).mount(model);
+		for (let tries = 0; tries < 60 && !document.querySelector('button.oi-plot-dot[data-dot="0"]'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).click();
+		expect(asked).toEqual(['Color']);
+		gradientOpen!();
+		expect(asked).toEqual(['Color', 'Gradient']);
+		expect(model.document.itemList[1]!.body).toContain('Gradient: [#000000, #ffffff]');
+	});
+
+	it('switches a field between its gradient and one color without closing: the theme’s gradient, None, or its own', async () => {
+		document.body.innerHTML = '<div id="note"></div>';
+		const registry = new Registry();
+		registry.add(textModule, true);
+		registry.add(plotModule, true);
+		const asked: string[] = [];
+		let colorOption: { gradient?: { open(): void }; onPick(color: string | undefined): void } | undefined;
+		let gradientOption: { color?: { open(): void }; noneTitle?: string; onPick(list: string[] | undefined): void } | undefined;
+		registry.registerExtension(colorPickerExtension, { open: (option: typeof colorOption) => (asked.push('Color'), (colorOption = option)), close: () => undefined });
+		registry.registerExtension(gradientPickerExtension, { open: (option: typeof gradientOption) => (asked.push('Gradient'), (gradientOption = option)), close: () => undefined });
+		registry.attach({ registerCommand: () => () => undefined, registerTheme: () => () => undefined, setting: () => undefined, theme: () => ({ name: 'Light', mode: 'Light', token: {} }), applyTheme: () => undefined, themeList: () => [] });
+		const model = NoteModel.fromText('Plot:\n\tF(x, y) = (-y, x)\n', registry.formatOption());
+		new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry()).mount(model);
+		const body = (): string => model.document.itemList[0]!.body;
+		const dot = async (): Promise<void> => {
+			for (let tries = 0; tries < 60 && !document.querySelector('button.oi-plot-dot[data-dot="0"]'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+			(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).click();
+		};
+		// colored along the theme's gradient: its dot opens the gradient, whose One color opens the color picker in its place
+		await dot();
+		expect(asked).toEqual(['Gradient']);
+		expect(gradientOption!.noneTitle).toBe('The theme’s gradient');
+		gradientOption!.color!.open();
+		expect(asked).toEqual(['Gradient', 'Color']);
+		// No color there: one color, the theme's for the line
+		colorOption!.onPick(undefined);
+		expect(body()).toBe('F(x, y) = (-y, x) {Gradient: None}');
+		// in one color, its dot is the color picker, whose Gradient goes back to a gradient of its own
+		await dot();
+		expect(asked.at(-1)).toBe('Color');
+		colorOption!.gradient!.open();
+		gradientOption!.onPick(['#000000', '#ffffff']);
+		expect(body()).toBe('F(x, y) = (-y, x) {Gradient: [#000000, #ffffff]}');
+		// and the theme's gradient again
+		await dot();
+		gradientOption!.onPick(undefined);
+		expect(body()).toBe('F(x, y) = (-y, x)');
+	});
+
+	it('draws again when its width was only passing (a Grid column mid-layout) and the observer never said', async () => {
+		const { root } = await mountWith(`${table}Plot {Data: Spending}:\n\t(Category, Amount) {Kind: Bar}\n`);
+		for (let tries = 0; tries < 60 && root.querySelectorAll('path[data-bar]').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		const stage = root.querySelector<HTMLElement>('.oi-plot-stage')!;
+		// narrow while it draws (a double-click draws it again), its full width right after
+		let narrow = true;
+		Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => (narrow ? ((narrow = false), 200) : 480) });
+		stage.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+		expect(root.querySelector('.oi-plot-svg')!.getAttribute('width')).toBe('200');
+		for (let tries = 0; tries < 20 && root.querySelector('.oi-plot-svg')!.getAttribute('width') !== '480'; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(root.querySelector('.oi-plot-svg')!.getAttribute('width')).toBe('480');
+	});
+
+	it('makes each move of the view one step of the note’s Undo, and Redo moves it again', async () => {
+		const { model, root } = await mountWith('Plot:\n\ty = x\n');
+		const tool = (): HTMLElement => root.querySelector<HTMLElement>('.oi-plot-tool')!;
+		expect(tool().querySelector('[data-action="Reset"]')).toBeNull();
+		tool().querySelector<HTMLElement>('[data-action="ZoomIn"]')!.click();
+		expect(tool().querySelector('[data-action="Reset"]')).not.toBeNull();
+		expect(model.undoAction()).toBe('Move the plot');
+		model.undo();
+		expect(tool().querySelector('[data-action="Reset"]')).toBeNull();
+		model.redo();
+		expect(tool().querySelector('[data-action="Reset"]')).not.toBeNull();
+		// Reset is a step too
+		tool().querySelector<HTMLElement>('[data-action="Reset"]')!.click();
+		expect(tool().querySelector('[data-action="Reset"]')).toBeNull();
+		model.undo();
+		expect(tool().querySelector('[data-action="Reset"]')).not.toBeNull();
+	});
+
+	it('takes corners for its dots and bars from the plot, then from a line (a length, a kind of the theme’s, or Round)', async () => {
+		expect([radiusCss(3), radiusCss('2px'), radiusCss('Card'), radiusCss('Round'), radiusCss('big'), radiusCss(-1)]).toEqual(['3px', '2px', 'var(--oi-radius-card)', '999px', undefined, undefined]);
+		const { root } = await mountWith('Plot {DotRadius: 0, BarRadius: Card}:\n\ty = x\n\ty = 2x {DotRadius: Round}\n');
+		expect(root.style.getPropertyValue('--oi-plot-dot-radius')).toBe('0px');
+		expect(root.style.getPropertyValue('--oi-plot-bar-radius')).toBe('var(--oi-radius-card)');
+		const dotList = [...root.querySelectorAll<HTMLElement>('.oi-plot-dot:not([data-empty])')];
+		expect(dotList[0]!.getAttribute('style')).not.toContain('--oi-plot-dot-radius');
+		expect(dotList[1]!.getAttribute('style')).toContain('--oi-plot-dot-radius:999px');
+	});
+
+	it('shows a surface’s colors by height on its dot: its own Gradient, else the theme’s', async () => {
+		const { root } = await mountWith('Plot {Dimension: 3}:\n\tz = x y\n\tz = x + y {Gradient: [Blue, Red]}\n\tz = x - y {Color: Green}\n');
+		for (let tries = 0; tries < 60 && root.querySelectorAll('.oi-plot-dot:not([data-empty])').length < 3; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		const [theme, own, one] = [...root.querySelectorAll<HTMLElement>('.oi-plot-dot:not([data-empty])')];
+		expect(theme!.classList.contains('oi-plot-dot-field')).toBe(true);
+		expect(theme!.getAttribute('style')).toContain('--oi-plot-dot:var(--oi-plot-gradient)');
+		expect(own!.classList.contains('oi-plot-dot-field')).toBe(true);
+		expect(own!.getAttribute('style')).not.toContain('var(--oi-plot-gradient)');
+		expect(one!.classList.contains('oi-plot-dot-field')).toBe(false);
+	});
+
+	it('colors a field by strength along the theme’s gradient until it has its own, or one color (a Color, or Gradient: None)', async () => {
+		const { root } = await mountWith('Plot:\n\tF(x, y) = (-y, x)\n\tG(x, y) = (y, x) {Gradient: None}\n\tH(x, y) = (1, y) {Color: Red}\n');
+		const [theme, none, red] = [...root.querySelectorAll<HTMLElement>('.oi-plot-dot:not([data-empty])')];
+		expect(theme!.classList.contains('oi-plot-dot-field')).toBe(true);
+		expect(theme!.getAttribute('style')).toContain('var(--oi-plot-gradient)');
+		// one color: a dot again, the theme's color for the line when it names none
+		expect(none!.classList.contains('oi-plot-dot-field')).toBe(false);
+		expect(red!.classList.contains('oi-plot-dot-field')).toBe(false);
 	});
 
 	it('plays a slider: it moves however small each frame’s step', async () => {
@@ -527,6 +681,23 @@ describe('the editing layer', () => {
 		const plotList = chart.model.document.itemList.filter((item) => item.type === 'Plot');
 		expect(plotList.map((item) => item.body)).toEqual(['(Date, Weight) {Kind: Line}', 'y = x']);
 		expect(plotList[1]!.property.get('Data')).toBe('Gym log');
+	});
+
+	it('measures a field’s arrows against its strongest over its sliders’ ranges, so a slider that scales it shows', () => {
+		const program = parsePlot('F(x, y) = (a y, -a x)\na = 1 {Slider: [0.5, 2]}');
+		const item = program.itemList[0]!;
+		const axis = [{ range: [-4, 4] as [number, number], count: 4 }, { range: [-4, 4] as [number, number], count: 4 }];
+		const longest = (value: number): number => {
+			const evaluated = evaluateProgram(program, new Map([['a', value]]), new Map());
+			return Math.max(...gridArrowList(item, evaluated, axis, [], (placeList) => cachedSliderReference(item, evaluated, placeList)).arrowList.map((arrow) => arrow.strength));
+		};
+		// the strongest arrow is as strong as a is over its range: half at 1, all at 2
+		expect(longest(2)).toBeCloseTo(1);
+		expect(longest(1)).toBeCloseTo(0.5);
+		// without sliders: against the longest in view, as before
+		const plain = parsePlot('F(x, y) = (3 y, -3 x)');
+		const plainEvaluated = evaluateProgram(plain, new Map(), new Map());
+		expect(Math.max(...gridArrowList(plain.itemList[0]!, plainEvaluated, axis, [], (placeList) => cachedSliderReference(plain.itemList[0]!, plainEvaluated, placeList)).arrowList.map((arrow) => arrow.strength))).toBeCloseTo(1);
 	});
 
 	it('puts a field’s arrows on the plot’s own grid: they stay put and grow with a zoom, until more fill in', () => {

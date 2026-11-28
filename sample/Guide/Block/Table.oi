@@ -1,0 +1,103 @@
+---
+Created: 2026-11-03 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Table
+
+The **Table** module keeps data in the note as CSV, and you type into it like a spreadsheet. Columns know their type, a footer sums or averages them, and a table can be a Board of cards or a list. [[Plot]] draws tables, and [[Calendar]] shows their dates.
+
+## Try it
+
+1. **Type into a cell:** click *Coffee* in the first table and type *Tea* (typing replaces it). `Enter` goes down, `Tab` right.
+2. **Add a row:** *New* in the table's bar adds a row and opens its first cell.
+3. **Sum a column:** click *Amount* (the column's name) → *Summary* → *Sum*. The footer shows it.
+4. **Select cells:** drag across a few amounts: their count, sum, and average show below.
+5. **Plot it:** the table's ⋯ → *Plot this table*.
+6. **Drag a card:** in the reading list at the end, drag *Flatland* to another lane: its status changes.
+
+## Typing into a table
+
+Table {Title: Expenses, Column: {Amount: {Unit: $, Summary: Sum}}}:
+	Date,Item,Category,Amount
+	2026-11-01,Groceries,Food,54.20
+	2026-11-03,Bus pass,Transport,30
+	2026-11-05,Coffee,Food,4.50
+	2026-11-08,Book,Other,18
+
+- **Click a cell** to pick it, as in a spreadsheet, and type to replace it. **Click it again** to type inside it: the caret goes where you click (the letter under the pointer lights). `Enter` goes down, `Tab` goes right, `Esc` leaves. A checkbox column ticks with a click.
+- **Drag across cells** (or `Shift`+click) to select them: the count, sum, and average show below. `Ctrl+C` copies them, `Delete` clears them.
+- **Whole rows and columns:** click a row's handle (left of it) or a column's name to pick all of it; `Shift`+click picks several. `Delete` takes them out, and one `Ctrl+Z` brings them back. Click what is picked again, or right-click anywhere, for its menu: insert rows above or below, duplicate, clear, delete.
+- **Paste** rows from Excel, Google Sheets, or Numbers onto a cell: the table grows to fit.
+- **Click a column's name twice** (or right-click it) to rename it, change its type, sort, filter, group, pick its summary, set a unit (kcal, $, kg), hide it, add columns, or *Analyze* it (mean, median, spread, and a histogram).
+- **The handle** on the left of a row drags it; a click picks the row, a second click opens its menu (the copy a duplicate makes keeps the same text).
+- **CSV** in the bar shows the text behind the table.
+- **A title** (*Add a title*, first in the bar) names the table: plots (`Plot {Data: Gym log}`), calendars (`Calendar {Data: Gym log}`), and other notes find it by it. The ⋯ menu → *Plot this table* puts a plot of it below.
+- **Choices:** a Choice (or List) cell opens its choices on a click: pick one, add one, or clear it. *Edit choices* (also in the column's menu → *Choices*) colors, renames (every cell follows), reorders, and deletes them.
+
+## Formulas, filters, and groups
+
+Table {Column: {Calorie: {Unit: kcal, Summary: Average}, Net: {Formula: "Calorie - Burned", Unit: kcal}}, Filter: "Calorie > 1900", Group: {Date: Week}}:
+	Date,Workout,Calorie,Burned
+	2026-11-02,Legs,2100,520
+	2026-11-03,Rest,1850,
+	2026-11-04,Push,1980,410
+	2026-11-06,Pull,2050,450
+	2026-11-09,Legs,2200,540
+
+- `Formula` makes a column from the others: `Calorie - Burned`, `round(Weight * 2.2, 1)`, `{Calorie > 2000: "High", "Normal"}`. A name with a space is written with `_` (`Body_fat`).
+- `Filter` keeps the rows that pass (`Workout = Legs and Calorie > 2000`), `Sort` orders them (`{Date: Down}`), and `Group` gathers them, by day, week, month, or year for dates, with a subtotal for each group.
+- The chips in the bar show what is on; × takes it off.
+
+## A table in a file
+
+Table {Column: {Amount: {Unit: $, Summary: Sum}}, Group: {Date: Month}}: Expense.csv
+
+- `Table: Expense.csv` shows a **file**: a `.csv`, a `.tsv`, or a sheet of an Excel `.xlsx` (`Sheet: Budget` picks one). What you type goes into the file, so Excel, Numbers, and Google Sheets see it too. In a workbook only the cells you change are written: its styles, formulas, and other sheets stay as Excel made them.
+- The note keeps how the table looks (units, summaries, filter, sort, group, layout); the file keeps the rows. Several notes can show one file in different ways.
+- The ⋯ menu moves a table's rows **to a CSV file**, or **brings** a file's rows into the note (the file stays). Open a `.csv` from the files on the left to see it as a table on its own.
+
+## A table as a database
+
+Table {Show: Board, Column: {Status: {Type: Choice, Choice: [To read, Reading, Done]}}}:
+	Title,Author,Status
+	Gödel Escher Bach,Douglas Hofstadter,Reading
+	The Feynman Lectures,Richard Feynman,To read
+	Flatland,Edwin Abbott,Done
+
+- **Board** puts the rows in lanes by a Choice column: drag a card to another lane to change it. **Gallery** shows cards, **List** one line each. Click a card to edit it as a form.
+- `Source: "Reading/"` (a folder) or `Source: "tag:Book"` makes **each note a row**: its properties are the columns, a cell you change is written into that note, and *New* makes a note in the folder.
+- Try it: every note of this guide is tagged *Guide*, so the table below lists them, one row each.
+
+Table {Source: "tag:Guide"}:
+
+- **Rows from** in the bar shows where the notes come from as chips: **×** takes a folder or tag away, **+** adds one of the vault's. Drag a row by its handle to give the table an order of its own (the notes stay as they are). Renaming a column renames that property in every note listed, after saying how many. `Ctrl+Z` takes back what a table of notes wrote, in every note at once.
+
+## Kinds of content
+
+Each column is one kind of content. A **Text** cell is drawn as a line of a paragraph: **bold**, links, [[links to notes]], #tags, and blocks in a line (`{Chem: …}`); a cell that is one block alone needs no braces (`Chem: -30 (<90 O) -330 -30`). A **Math**, **Chemistry**, or **Code** column draws each cell as that block, so its cells need no `Chem:` at all: a structure (`-30 (<90 O) -330 -30`) or a formula (`2H_2 + O_2 -> 2H_2O`) is told apart by itself. **Plain text** shows it as it is: a `.csv` from elsewhere starts so. Change a column's kind from its menu → *Type*.
+
+Table {Column: {Formula: {Type: Math}, Reaction: {Type: Chem}}}:
+	Name,Formula,Reaction
+	"**Water**, see [[Chemistry]]",E = mc^2,2H_2 + O_2 -> 2H_2O
+	"Benzene {Chem: &1 =30 -330 =270 -210 =150 -&1}",\frac{1}{2}mv^2,CH_4 + 2O_2 -> CO_2 + 2H_2O
+	Chem: -30 (<90 O) -330 -30,\sum__{k=1}^^n k,-30 (<90 O) -330 -30
+
+Widths are automatic: a column is never narrower than its header's words, columns of the same kind (dates, numbers) share one width, and text wraps instead of being cut. A column's menu → *Width* (Narrow, Normal, Wide) sets a step when you want one.
+
+## Settings
+
+| Setting | What it does |
+|:--|:--|
+| `Title` | A name plots, calendars, and other notes find it by |
+| `Column: {Name: {…}}` | Each column's `Type` (Text, Number, Date, Checkbox, Tag, Link), `Unit`, `Summary` (Sum, Average, Count, Min, Max), `Formula`, `Decimal` |
+| `Sort`, `Filter`, `Group` | `{Date: Down}`, `"Calorie > 1900"`, `{Date: Week}` |
+| `Show` | `Table` (the default), `Board`, `Gallery`, `List` |
+| `Source`, `Sheet` | Rows from notes (a folder, a tag), or a sheet of an Excel file |
+| `Wide: True` | Wider than the text (right-click → *Full width*) |
+
+The examples [[Tracker]] and [[Budget]] use tables with plots and a calendar.
+
+**Next:** [[Calendar]] · Back to [[Plot]] · [[Welcome]]

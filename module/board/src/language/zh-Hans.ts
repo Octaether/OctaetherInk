@@ -11,6 +11,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Empty board: open it to draw arrows and text, or put blocks inside it with X and Y.": "空白画板：打开它来画箭头和写字，或用 X 和 Y 把块放进去。",
 	"Empty wall: put blocks inside it, and each one becomes a card.": "空白卡片墙：把块放进去，每个块都会成为一张卡片。",
 	"Move, draw, and write on this board": "在这个画板上移动、绘制和书写",
+	"Card edge": "卡片边缘",
 };
 
 export default dictionary;

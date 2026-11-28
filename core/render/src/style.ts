@@ -1,7 +1,8 @@
 // Envelope (reserved block properties) → CSS. Every value is validated; unknown values are ignored.
 
 import type { PropertyMap, PropertyValue } from '@octaether/core-format';
-import { isLengthText } from './theme';
+import { themeRadiusList } from '@octaether/core-sdk';
+import { fontScriptList, isLengthText, tokenVariable } from './theme';
 
 export function resolveLength(value: PropertyValue | undefined): string | undefined {
 	if (typeof value === 'number' && Number.isFinite(value)) return `${value}px`;
@@ -19,7 +20,7 @@ function resolveSpacing(value: PropertyValue | undefined): string | undefined {
 	return resolveLength(value);
 }
 
-const fontTokenSet = new Set(['Body', 'Math', 'Code']);
+const fontTokenSet = new Set(['Body', 'Heading', 'UI', 'Math', 'Code']);
 const fontPattern = /^[\p{L}\p{N}\s,'"._-]+$/u;
 const alignMap: Readonly<Record<string, string>> = { Start: 'start', Center: 'center', End: 'end', Justify: 'justify' };
 const borderStyleSet = new Set(['Solid', 'Dashed', 'Dotted', 'Double', 'None']);
@@ -36,6 +37,8 @@ export interface EnvelopeOption {
 	resolveColor(value: string): string | undefined;
 	/** `Fixed` parents (Page, Board, Slide) honour Position/X/Y/Layer/Rotate. */
 	parentCoordinate: 'Flow' | 'Fixed';
+	/** The kind of text the block is (Code for a code block): what a script its `Font` leaves out falls to. */
+	fontRole?: 'Body' | 'Code';
 }
 
 export function envelopeStyle(property: PropertyMap, option: EnvelopeOption): EnvelopeStyle {
@@ -57,10 +60,29 @@ export function envelopeStyle(property: PropertyMap, option: EnvelopeOption): En
 
 	color('Color', 'color');
 	color('Background', 'background');
+	const role = option.fontRole ?? 'Body';
 	const font = text('Font');
+	const fontMap = property.get('Font');
+	let fontStack: string | undefined;
 	if (font !== undefined) {
-		if (fontTokenSet.has(font)) frame.set('font-family', `var(--oi-font-${font.toLowerCase()})`);
-		else if (fontPattern.test(font)) frame.set('font-family', font);
+		// a theme's font (Body, Heading, UI, Math, Code), else a family name (a font on the device, or one a theme brings)
+		if (fontTokenSet.has(font)) fontStack = `var(--oi-font-${font.toLowerCase()}, var(--oi-font-body))`;
+		// a family of its own, then each script's font for its kind of text (a Chinese character in it takes the theme's Chinese font)
+		else if (fontPattern.test(font)) fontStack = [font, ...fontScriptList.map((script) => `var(${tokenVariable(`Font.${script.name}.${role}`)}, sans-serif)`)].join(', ');
+	} else if (fontMap instanceof Map) {
+		// `Font: {Latin: "Fira Code", Chinese: "LXGW WenKai Mono"}`: each script its own; one left out takes the theme's for this kind of text
+		const latin = fontMap.get('Latin');
+		const latinStack = typeof latin === 'string' && fontPattern.test(latin) ? latin : `var(--oi-font-${role.toLowerCase()}-latin, var(--oi-font-${role.toLowerCase()}))`;
+		const scriptStack = fontScriptList.map((script) => {
+			const own = fontMap.get(script.name);
+			return typeof own === 'string' && fontPattern.test(own) ? own : `var(${tokenVariable(`Font.${script.name}.${role}`)}, sans-serif)`;
+		});
+		fontStack = [latinStack, ...scriptStack].join(', ');
+	}
+	if (fontStack) {
+		frame.set('font-family', fontStack);
+		// for a block whose text sets its own family (a code block's lines): the block's Font still reaches it
+		frame.set('--oi-block-font', fontStack);
 	}
 	length('Size', 'font-size');
 	const weight = property.get('Weight');
@@ -79,7 +101,10 @@ export function envelopeStyle(property: PropertyMap, option: EnvelopeOption): En
 	length('Margin', 'margin');
 	length('Width', 'width');
 	length('Height', 'height');
-	length('Radius', 'border-radius');
+	// a kind of corner the theme rounds (Radius: Card), or a length
+	const radius = text('Radius');
+	if (radius && (themeRadiusList as readonly string[]).includes(radius)) frame.set('border-radius', `var(--oi-radius-${radius.toLowerCase()})`);
+	else length('Radius', 'border-radius');
 	// Left and Right read as Start and End (a picture's {Align: Left}). Auto margins only place a frame
 	// that has a width: without one, inside a column (a flex box) they would shrink it to its content,
 	// so a video in a two-column layout ran out of its column; such a block lines itself up inside.

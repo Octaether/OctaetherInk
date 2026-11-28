@@ -25,6 +25,8 @@
 		"plugin/*/test",
 		"app/*/src",
 		"app/*/test",
+		"app/web/e2e",
+		"app/web/playwright.config.ts",
 		"app/web/vite.config.ts",
 		"vitest.config.ts"
 	]

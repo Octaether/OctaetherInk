@@ -1,6 +1,6 @@
 // The .zip download of the notes kept in the browser: read back the way an unzip tool reads it.
 import { describe, expect, it } from 'vitest';
-import { crc32, makeZip } from '../src/zip';
+import { crc32, makeZip } from '@octaether/core-sdk/zip';
 
 const encoder = new TextEncoder();
 

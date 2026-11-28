@@ -1,6 +1,8 @@
-// Browser storage, best effort: small preferences in localStorage, and IndexedDB for what
-// localStorage can't hold (folder and file handles, quick notes kept in the browser). Everything
-// still works when storage is blocked (private windows); it just isn't remembered.
+// Storage, best effort: small preferences through the platform's storage (localStorage in a browser,
+// platform.ts), and IndexedDB for what that can't hold (folder and file handles, quick notes kept in the
+// browser). Everything still works when storage is blocked (private windows); it just isn't remembered.
+
+import { platform } from './platform';
 
 export const storageKey = {
 	Draft: 'OctaetherInk.Draft',
@@ -11,19 +13,11 @@ export const storageKey = {
 
 export const storage = {
 	get(key: string): string | undefined {
-		try {
-			return localStorage.getItem(key) ?? undefined;
-		} catch {
-			return undefined;
-		}
+		return platform.storage.read(key);
 	},
+	/** Private mode or blocked storage: everything still works, it just isn't remembered. */
 	set(key: string, value: string | undefined): void {
-		try {
-			if (value === undefined) localStorage.removeItem(key);
-			else localStorage.setItem(key, value);
-		} catch {
-			// private mode or blocked storage: everything still works, it just isn't remembered
-		}
+		platform.storage.write(key, value);
 	},
 };
 

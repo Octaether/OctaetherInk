@@ -49,6 +49,10 @@ describe('hotkey', () => {
 		typing = false;
 		expect(manager.handle(keyEvent('z', 'KeyZ', { ctrlKey: true }))).toBe(true);
 		expect(ranList).toEqual(['Block.Insert', 'Style.Color.Pick', 'Edit.Undo']);
+		// only the commands let through (Setting open: the theme keys)
+		expect(manager.handle(keyEvent('M', 'KeyM', { ctrlKey: true, shiftKey: true }), (command) => command === 'Edit.Undo')).toBe(false);
+		expect(manager.handle(keyEvent('z', 'KeyZ', { ctrlKey: true }), (command) => command === 'Edit.Undo')).toBe(true);
+		expect(ranList).toEqual(['Block.Insert', 'Style.Color.Pick', 'Edit.Undo', 'Edit.Undo']);
 	});
 
 	it('reports keys bound twice in the same context', () => {

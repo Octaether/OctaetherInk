@@ -27,10 +27,10 @@ const markdownStyle = `
 .oi-markdown h4, .oi-markdown h5, .oi-markdown h6 { font-size: 1em; }
 .oi-markdown p { margin: 0 0 0.6em; }
 .oi-markdown a { color: var(--oi-color-accent); text-decoration: underline; text-underline-offset: 2px; }
-.oi-markdown code { font-family: var(--oi-font-code); font-size: 0.88em; background: var(--oi-color-surface2); padding: 0.1em 0.35em; border-radius: 4px; }
-.oi-markdown pre.oi-markdown-code { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--oi-color-border); background: var(--oi-code-background, var(--oi-color-surface1)); overflow-x: auto; }
+.oi-markdown code { font-family: var(--oi-font-code); font-size: 0.88em; background: var(--oi-color-surface2); padding: 0.1em 0.35em; border-radius: var(--oi-radius-inline, 4px); }
+.oi-markdown pre.oi-markdown-code { padding: 10px 12px; border-radius: var(--oi-radius-block, 8px); border: 1px solid var(--oi-color-border); background: var(--oi-code-background, var(--oi-color-surface1)); overflow-x: auto; }
 .oi-markdown pre.oi-markdown-code code { padding: 0; background: none; line-height: 1.5; }
-.oi-markdown mark { background: var(--oi-color-highlight); color: inherit; border-radius: 3px; padding: 0 0.15em; }
+.oi-markdown mark { background: var(--oi-color-highlight); color: inherit; border-radius: var(--oi-radius-inline, 4px); padding: 0 0.15em; }
 .oi-markdown blockquote { margin: 0 0 0.6em; padding-inline-start: 0.9em; border-inline-start: 3px solid var(--oi-color-border); color: var(--oi-color-text-muted); }
 .oi-markdown ul, .oi-markdown ol { padding-inline-start: 1.5em; }
 .oi-markdown li > ul, .oi-markdown li > ol { margin: 0; }
@@ -40,7 +40,7 @@ const markdownStyle = `
 .oi-markdown th, .oi-markdown td { border: 1px solid var(--oi-color-border); padding: 0.3em 0.6em; }
 .oi-markdown th { background: var(--oi-color-surface1); }
 .oi-markdown hr { border: none; border-top: 1px solid var(--oi-color-border); margin: 0.8em 0; }
-.oi-markdown img { max-width: 100%; height: auto; border-radius: 4px; }
+.oi-markdown img { max-width: 100%; height: auto; border-radius: var(--oi-radius-block, 8px); }
 .oi-markdown-empty { color: var(--oi-color-text-muted); opacity: 0.7; }
 .oi-read-only .oi-markdown-empty { display: none; }
 `;

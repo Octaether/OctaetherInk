@@ -5,6 +5,7 @@
 	"description": "OI Layout module (core): Flow, Grid, Column, and Callout via the layout protocol",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

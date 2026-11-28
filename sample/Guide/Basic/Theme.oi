@@ -1,0 +1,117 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Basic]
+
+A **theme** is a whole design: where the ribbon, the sidebar, and the tabs sit, the start screen, the fonts, the corners, the colors in light and dark, and how blocks such as plots and tables are drawn. The app has eight, you can change any of them, and one note, or one block, can have a theme of its own.
+
+## Try it
+
+1. **Pick a theme:** `Ctrl+,` → *Appearance*. The app starts in **Folio** (the ribbon across the top, underlined tabs, a hairline under headings). Click the **Classic** card: the ribbon moves to the left and the tabs sit on a line, as in Obsidian. The tab's icon in the browser changes with it.
+2. **Light and dark:** next to the cards, *Match system · Light · Dark*. Every theme has both.
+3. **Undo it:** `Ctrl+Z` in Setting takes the theme back.
+4. **Give this note its own:** close Setting, then this note's ⋯ menu (top right) → *Page theme* → **Desk**. Only this page changes; the sidebar and tabs keep the app's theme.
+5. **Give one block its own:** right-click the table below → *Theme* → **Notebook**. *Same as the page* takes it back.
+6. **Make your own:** change anything in the editor under the cards. The first change makes the theme yours (`MyFolio`), and the built-in one stays as it was.
+
+Table {Title: Theme sample, Column: {Score: {Summary: Average}}}:
+	Name,Score
+	Ada,92
+	Grace,88
+	Alan,95
+
+## The themes
+
+| Theme | Where things sit | Look |
+|:--|:--|:--|
+| **Folio** (the default) | Ribbon across the top, tabs underlined, folders numbered `01 02 03` | Swiss: grotesque type, red, square corners |
+| **Classic** (with the Theme plugin off too) | Ribbon on the left, file sidebar, tabs on a line | As in Obsidian: warm greys around gold |
+| **Desk** | A floating sidebar, rounded tabs, the note as a sheet of paper | A walnut desk, a serif page |
+| **Dock** | No tab row; the sidebar slides over the page; tools in a floating dock | Sage green, rounded type, one calm column |
+| **Notebook** | Folders as colored notebooks and sections, tabs in their folder's color | As in OneNote |
+| **Glass** | A floating sidebar, rounded tabs, the note as a sheet | Liquid glass over a warm wallpaper |
+| **Paper** | As Classic | Warm paper by day, cocoa by night |
+| **HighContrast** | As Classic | Pure black on white, or white on black; one vivid accent (blue, or yellow); every color at least 7:1 |
+
+Each has its own start screen too. On a phone every theme keeps the phone's layout (a bar at the bottom, the sidebar as a drawer) with its colors and fonts.
+
+## Start from one color
+
+In the editor's **Color** part, *Start from one color*: pick a **Background**, and every layer is tinted in its hue for light and dark, text kept readable; or an **Accent** (links, buttons, tags). Then change any one color.
+
+## Your own theme
+
+The editor under the cards always shows the theme in use. Look around a built-in theme freely; the first thing you change makes it yours, `MyFolio` for Folio, and `Ctrl+Z` takes that back too. Six parts:
+
+| Part | What it sets |
+|:--|:--|
+| **Layout** | Ribbon (Left, Right, Top, Bottom, Dock, Hidden), Sidebar (Left, Right, Float, Overlay), Tabs (Line, Underline, Pill, Section, Breadcrumb), File tree (Plain, Index, Notebook), Page (Flat, Sheet), Start screen |
+| **Surface** | Each layer you see, a row each: the *Window* (ribbon, tab row, status bar), the *Sidebar*, the *Page*, *Cards*, and *Blocks*, with its **Color** and, over a wallpaper, its **Transparency** and **Blur**. Above: a wallpaper (Warm, Sage, Ember, Ocean, Stone, or your own picture), or **take the backdrop from** another theme in one step. *Style: Liquid* makes the layers that float bend what is behind them, like a thick lens (Chrome and Edge): *Depth* is how chunky the edge looks, *Lift* how far it floats |
+| **Color** | *Start from one color*, then every other color for light and for dark, grouped (Control, Text, Accent, Signal, Link and cursor: the link, the text cursor, the focus ring), each saying where it shows. A dot marks yours; right-click one to take it back. *Gradient*: the theme's own, made in the gradient picker; plots color their vector fields and surfaces along it. *Pointer*: Character lights the letter under the pointer in the Edit view; Caret draws a bar where a click puts the cursor |
+| **Type** | *Text size*, a slider. A table: text, headings, the interface, and code each have a **Latin** font and a **Chinese** one. A character one has no shape for takes the other's, so Chinese in English text (or English in Chinese) still looks right. Each theme has Chinese faces that suit it, and you can pick another by its own name (苹方, 微软雅黑, 宋体, 楷体, and more). Each font shown in itself; a font on this device by name; or **Import a font file**, which goes into the theme. Heading weight, capitals, and a rule under headings, then each level its own size, weight, and color (H1 to H6). *Text*: line height, the space between blocks, the page's width, the title's size and place. *Lists, quotes, and marks*: links, to-dos, bullets, numbers, quotes, callouts, tags, and dividers, each in a few styles |
+| **Shape** | Eight kinds of corner, each on a small picture with where it shows: Inline, Control, Highlight (the outline around a block you point at), Block, Card (Masonry and Board cards), Menu, Window, Tag. *All corners* sets them at once: Square, Soft, Round. And the page's shadow. *Frame*: how much room (Normal, Compact, Roomy), the sidebar's width, icons' size and line, scrollbars, motion |
+| **Block** | Each kind of block's colors on a live picture of it: point at a part (a plot's grid, a table's total row, a callout's kind, a heading, an oxygen atom) to see its color, click it to change it. A plot also has its gradient and the corners of its dots and bars; code has a rule per language, with its own colors and fonts |
+| **This theme** | Only for a theme that gives itself options: its own switches, choices, sizes, colors, and pictures, which its CSS reads |
+
+- `Ctrl+Z` and the arrows at the top of the editor take changes back.
+- **Where it is kept:** *In this browser* (every vault opened here sees it; it isn't a file, so clearing the site's data deletes it) or *In this vault* (`.oi/Theme/MyFolio.oi`, so it travels with the folder).
+- **Share it:** *Export* saves the theme as a file; *Import* reads one. ⋯ on your theme's card duplicates, reorders, or deletes it.
+- A block's menu → *Theme* → *Colors of every block of this kind* opens the editor on that block's colors.
+
+## A theme for one note or one block
+
+Three reaches, and the narrowest wins:
+
+| Reach | How | Written as |
+|:--|:--|:--|
+| The app | *Setting → Appearance* | the setting `Theme.Active` |
+| One note's page | note ⋯ → *Page theme* | `Theme: Desk` in the note's header |
+| One block, and the blocks in it | right-click → *Theme* | `Theme: Folio` in the block's braces |
+
+Callout {Kind: Note, Theme: Folio}: This callout is in Folio
+	Its colors, fonts, and corners come from Folio, whatever theme the app is in. In the Source view it reads `Callout {Kind: Note, Theme: Folio}:`.
+
+To change just one thing about a block, give it a setting instead of a theme: `Color`, `Background`, `Font`, `Border`, `Radius`. `Radius` takes a length (`Radius: 12px`) or a kind of the theme's corners (`Radius: Card`), and a block's `Font` can name a theme's font by its role:
+
+Text {Font: Heading, Size: 1.25em}: This line uses the theme's heading font: `Text {Font: Heading, Size: 1.25em}:`.
+
+## Folder colors
+
+Right-click a folder in the sidebar → *Folder color*. Its notes take that color in the graph, and in **Notebook** its notebook, its sections, and its notes' tabs do too.
+
+## A theme as a file
+
+A theme is a short text file that names the theme it builds on (`Base`) and holds only what it changes:
+
+Code: OI
+	Kind: Theme
+	Name: Forest
+	Format: Oi 1
+	Base: Desk
+
+	Layout:
+		Tab: Underline
+	Light:
+		Color:
+			Accent: #2f6b4f
+			Chrome: #e3e9e0
+	Dark:
+		Color:
+			Accent: #7cc39a
+
+## CSS of your own
+
+For what the editor can't do, write CSS. Setting → *Appearance* → **CSS snippets** → *New snippet*: it starts with an example and applies as you type. A theme can bring CSS too (a `CSS:` section at the end of its file).
+
+- Nothing in CSS can load from the web: such parts are taken out, and the snippet says what went.
+- It names the app's parts by names kept from version to version, such as `[data-oi-part="Page"][data-oi-tag~="Exam"]` for the notes tagged #Exam, so it keeps working after an update.
+- If CSS hides what you need, **Ctrl+Shift+Alt+S** turns all of it off (safe mode); the same keys turn it on again.
+
+A theme can also give itself controls (`Option:` in its file), shown in the editor's *This theme* part, and choose the ribbon's and the header's buttons.
+
+The [[AI]] can write one for you: "design a forest theme" makes the file and switches to it.
+
+**Next:** [[AI]] · Back to [[Organize]] · [[Welcome]]

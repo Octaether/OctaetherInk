@@ -17,6 +17,10 @@ export interface Evaluated {
 	columnType(node: ExpressionNode): string | undefined;
 	/** A part that is just a column of the plot's tables (`Weight`): its name, type, and unit. */
 	columnInfo(node: ExpressionNode | undefined): { name: string; type: string; unit: string | undefined } | undefined;
+	/** The plot worked out again with these slider values (the rest as written): a field's arrows over its sliders' ranges. */
+	withValue(override: ReadonlyMap<string, number>): Evaluated;
+	/** Its sliders, by name, with their ranges. */
+	sliderList: readonly { name: string; min: number; max: number }[];
 }
 
 /** Table cells as expression values: numbers stay, text stays (categories), lists join, gaps are NaN. */
@@ -117,6 +121,8 @@ export function evaluateProgram(program: PlotProgram, override: ReadonlyMap<stri
 		compiled,
 		columnType: (node) => columnInfo(node)?.type,
 		columnInfo,
+		withValue: (next) => evaluateProgram(program, next, snapshotMap, dataList),
+		sliderList: defineList.flatMap((item) => (item.slider && item.name ? [{ name: item.name, min: item.slider.min, max: item.slider.max }] : [])),
 	};
 }
 

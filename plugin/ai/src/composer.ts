@@ -116,7 +116,7 @@ export function openModelMenu(context: HostContext, anchor: HTMLElement, onChang
 							.join('')
 					: `<div class="oi-model-none">${escapeHtml(t('Nothing matches'))}</div>`
 			}</div>` +
-			`<div class="oi-model-effort${noEffort ? ' off' : ''}" title="${escapeHtml(noEffort ? t('This model refused an effort setting; it answers with its own') : t('How long the model thinks before it answers (← →)'))}">` +
+			`<div class="oi-model-effort${noEffort ? ' off' : ''}" title="${escapeHtml(noEffort ? t('This model refused an effort setting; it answers with its own. Choose one to try again') : t('How long the model thinks before it answers (← →)'))}">` +
 			`<span class="oi-model-effort-name">${escapeHtml(t('Effort'))} <span>(${escapeHtml(noEffort ? t('this model has none') : t(effortTitle[effort]))})</span></span>` +
 			`<div class="oi-effort" role="slider" tabindex="0" aria-label="${escapeHtml(t('Effort'))}" aria-valuemin="0" aria-valuemax="${effortList.length - 1}" aria-valuenow="${level}" aria-valuetext="${escapeHtml(t(effortTitle[effort]))}"${noEffort ? ' aria-disabled="true"' : ''} style="--oi-effort: ${level / (effortList.length - 1)}">` +
 			`<span class="oi-effort-fill"></span>${effortList.map((item, index) => `<button type="button" class="oi-effort-stop${index <= level ? ' on' : ''}${index === level ? ' now' : ''}" data-effort="${item}" tabindex="-1" title="${escapeHtml(t(effortTitle[item]))}" aria-label="${escapeHtml(t(effortTitle[item]))}"></button>`).join('')}</div></div>` +
@@ -142,8 +142,10 @@ export function openModelMenu(context: HostContext, anchor: HTMLElement, onChang
 
 	const setEffort = (effort: Effort): void => {
 		const connection = currentConnection();
-		if (!connection || connection.noEffortList?.includes(connection.model)) return;
-		updateConnection(connection.provider, { effort });
+		if (!connection) return;
+		// a model once marked as having no effort is asked with one again (the mark may be old or wrong)
+		const noEffortList = connection.noEffortList?.filter((model) => model !== connection.model);
+		updateConnection(connection.provider, { effort, ...(noEffortList ? { noEffortList } : {}) });
 		onChange();
 		draw();
 		picker.querySelector<HTMLElement>('.oi-effort')?.focus();

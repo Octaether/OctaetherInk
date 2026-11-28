@@ -104,6 +104,16 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Save": "保存",
 	"Notes": "备注",
 	"A note": "单独的笔记",
+	// the calendar tokens in the theme editor (1.2)
+	"Weekday row": "星期行",
+	"Grid lines": "网格线",
+	"Weekend": "周末",
+	"Days of another month": "其他月份的日期",
+	"The time now": "当前时间",
+	"Notes from": "笔记来自",
+	"No other folder or tag": "没有其他文件夹或标签",
+	"Show notes from a folder or tag": "显示某个文件夹或标签的笔记",
+	"Notes with a Start date appear as events": "带 Start 日期的笔记会显示为事件",
 };
 
 export default dictionary;

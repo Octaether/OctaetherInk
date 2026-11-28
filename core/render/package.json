@@ -5,6 +5,7 @@
 	"description": "OI render layer: render host, registry, theme and layout protocols",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

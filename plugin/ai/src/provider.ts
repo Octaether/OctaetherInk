@@ -4,7 +4,8 @@
 //   OpenAI      POST {base}/chat/completions  Bearer key, server-sent events (choices[0].delta…)
 // The second shape is what OpenAI, Gemini, OpenRouter, Ollama, LM Studio and most gateways take.
 
-import { tr } from '@octaether/core-sdk';
+import { t, tr } from '@octaether/core-sdk';
+import { pictureListOf, textOfContent } from './picture';
 import { type Connection, type Effort, type ModelEntry, effortOf, hostOf, markNoEffort, providerOf } from './connection';
 
 export type { ModelEntry };
@@ -87,16 +88,19 @@ export function effortBody(connection: Connection): Record<string, unknown> {
 	return { reasoning_effort: level };
 }
 
+/** A refusal that is about the effort itself (not any other 400: a bad history, a tool, a size). */
+const effortRefusal = /effort|output_config|reasoning/i;
+
 /**
- * Sends a request built for a connection; when the provider refuses it (400) while it carries an
- * effort, the model is remembered as having none and the request goes again without it.
+ * Sends a request built for a connection; when the provider refuses it (400) for the effort it
+ * carries, the model is remembered as having none and the request goes again without it.
  */
 export async function post(connection: Connection, build: (connection: Connection) => { url: string; header: Record<string, string>; body: Record<string, unknown> }, signal: AbortSignal | null, fetcher: typeof fetch): Promise<Response> {
 	const built = build(connection);
 	try {
 		return await send(connection, built.url, { method: 'POST', headers: built.header, body: JSON.stringify(built.body), signal }, fetcher);
 	} catch (error) {
-		if (!(error instanceof ProviderError) || error.status !== 400 || effortOf(connection) === 'Default') throw error;
+		if (!(error instanceof ProviderError) || error.status !== 400 || !effortRefusal.test(error.message) || effortOf(connection) === 'Default') throw error;
 		markNoEffort(connection);
 		const without = { ...connection, noEffortList: [...(connection.noEffortList ?? []), connection.model] };
 		const again = build(without);
@@ -218,7 +222,7 @@ interface AnthropicEvent {
 }
 
 interface OpenAIEvent {
-	choices?: { delta?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null }; finish_reason?: string | null }[];
+	choices?: { delta?: { content?: unknown; reasoning?: string | null; reasoning_content?: string | null; images?: unknown }; finish_reason?: string | null }[];
 	error?: { message?: string } | string;
 }
 
@@ -229,6 +233,7 @@ export async function chat(request: ChatRequest): Promise<ChatResult> {
 	if (!response.body) throw new ProviderError('Server', tr`${hostOf(connection)} sent no answer.`);
 	let text = '';
 	let stop: StopKind = 'End';
+	let drewPicture = false;
 	const add = (piece: string | null | undefined): void => {
 		if (!piece) return;
 		text += piece;
@@ -256,7 +261,15 @@ export async function chat(request: ChatRequest): Promise<ChatResult> {
 				const choice = item.choices?.[0];
 				if (!choice) continue;
 				if (!choice.delta?.content && (choice.delta?.reasoning || choice.delta?.reasoning_content)) request.onThink?.();
-				add(choice.delta?.content);
+				const content = choice.delta?.content;
+				add(typeof content === 'string' ? content : textOfContent(content));
+				// a model that draws: the quick answer is text only, the chat keeps pictures
+				if (!drewPicture && (pictureListOf(choice.delta?.images).length > 0 || (Array.isArray(content) && pictureListOf(content.filter((part) => (part as { type?: string })?.type !== 'text')).length > 0))) {
+					drewPicture = true;
+					add(`
+
+${t('(The model drew a picture: Open in chat to see and keep it.)')}`);
+				}
 				if (choice.finish_reason) stop = choice.finish_reason === 'length' ? 'Length' : choice.finish_reason === 'content_filter' ? 'Refusal' : 'End';
 			}
 		}

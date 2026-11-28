@@ -177,3 +177,16 @@ describe('hydrogens on an atom on its own', () => {
 		expect(writeStructure(graph)).toBe('C[#C0392B] -30[#2f5fd0] O');
 	});
 });
+
+describe('inline Chem: a structure or a formula, told apart by the text', () => {
+	it('draws bonds at angles as a structure, without Kind: Structure', async () => {
+		const { isInlineStructure } = await import('../src/view');
+		expect(isInlineStructure('-30 (<90 O) -330 -30', undefined)).toBe(true);
+		expect(isInlineStructure('&1 =30 -330 =270 -210 =150 -&1', undefined)).toBe(true);
+		expect(isInlineStructure('H_2O', undefined)).toBe(false);
+		expect(isInlineStructure('2H_2 + O_2 -> 2H_2O', undefined)).toBe(false);
+		expect(isInlineStructure('CH_4 + 2O_2 -> CO_2 + 2H_2O', undefined)).toBe(false);
+		expect(isInlineStructure('H_2O', 'Structure')).toBe(true);
+		expect(isInlineStructure('-30 -330', 'Formula')).toBe(false);
+	});
+});

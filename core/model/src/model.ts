@@ -303,6 +303,12 @@ export class NoteModel {
 		this.redoList.length = 0;
 	}
 
+	/** When the step Undo would take back was made (ms), or undefined when there is none. */
+	undoTime(): number | undefined {
+		const last = this.undoList[this.undoList.length - 1];
+		return last ? last.time || 1 : undefined;
+	}
+
 	/** The label of the step Undo would take back, when it isn't a text change. */
 	undoAction(): string | undefined {
 		return this.undoList[this.undoList.length - 1]?.action?.label;
@@ -340,6 +346,12 @@ export class NoteModel {
 
 	canUndo(): boolean {
 		return this.undoList.length > 0;
+	}
+
+	/** Starts the history over (a note just made: its first empty paragraph is not a step to take back). */
+	forgetHistory(): void {
+		this.undoList.length = 0;
+		this.redoList.length = 0;
 	}
 
 	canRedo(): boolean {
@@ -426,6 +438,14 @@ export class NoteModel {
 			}
 			case 'Block.Property.Set': {
 				const node = this.require(operation.key);
+				if (node.propertyText !== undefined) {
+					// its `{…}` doesn't read: the change replaces it, and undo brings the text back as typed
+					const before = ownSourceText(node, this.option);
+					delete node.propertyText;
+					if (operation.value !== undefined) node.property.set(operation.name, cloneValue(operation.value));
+					markChanged(this.document, node);
+					return { kind: 'Block.Source.Set', key: operation.key, text: before };
+				}
 				const previous = node.property.get(operation.name);
 				if (!valueEqual(previous, operation.value)) {
 					if (operation.value === undefined) node.property.delete(operation.name);
@@ -449,6 +469,8 @@ export class NoteModel {
 				node.version = next.version;
 				node.id = next.id;
 				node.property = next.property;
+				if (next.propertyText === undefined) delete node.propertyText;
+				else node.propertyText = next.propertyText;
 				node.body = next.body;
 				node.content = next.content;
 				if (next.alias === undefined) delete node.alias;

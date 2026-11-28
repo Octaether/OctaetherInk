@@ -145,6 +145,7 @@ describe('the Calendar block', () => {
 			pathOf: () => 'Plan.oi',
 			subscribe: () => () => undefined,
 			setProperty: async () => undefined,
+			change: async (run) => run(),
 			createNote: async (option: { folder: string; name: string; property: Map<string, unknown>; body?: string }) => {
 				created.push(option);
 				return `${option.folder}/${option.name}.oi`;

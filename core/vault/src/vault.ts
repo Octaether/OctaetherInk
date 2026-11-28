@@ -7,7 +7,7 @@
 //   rename    renames or moves, and rewrites [[links]] to the note when its name changed
 //   index     every note's links and tags → backlinks, the graph, and search
 
-import { type Entry, type EntryKind, type FileSystem, baseName, extensionOf, isInside, joinPath, nameProblem, parentPath, stemOf } from './file-system';
+import { type Entry, type EntryKind, type FileChange, type FileSystem, baseName, extensionOf, isInside, joinPath, nameProblem, parentPath, stemOf } from './file-system';
 import { type LinkReference, linkList, linkTargetOf, tagList } from './link';
 
 export const systemFolder = '.oi';
@@ -119,6 +119,39 @@ export class Vault {
 	subscribe(listener: () => void): () => void {
 		this.listenerSet.add(listener);
 		return () => this.listenerSet.delete(listener);
+	}
+
+	/**
+	 * Files another app changes, as its file system tells (FileSystem.watch): a file added or removed
+	 * lists the folder again; a note changed is read again, so links, tags, and search follow. Then
+	 * `listener` hears which, for what is open. Returns: stop (nothing to stop where none is told).
+	 */
+	watchOutside(listener: (changeList: readonly FileChange[]) => void): () => void {
+		if (!this.fs.watch) return () => undefined;
+		let stopped = false;
+		const stop = this.fs.watch((changeList) => {
+			void (async () => {
+				const visible = changeList.filter((change) => !isHidden(change.path) || change.path.startsWith('.oi/Theme/'));
+				if (visible.length === 0) return;
+				if (visible.some((change) => change.kind !== 'Changed')) await this.load();
+				else {
+					for (const change of visible) {
+						if (!isNote(change.path)) continue;
+						try {
+							this.textMap.set(change.path, await this.fs.read(change.path));
+						} catch {
+							this.textMap.delete(change.path);
+						}
+					}
+					this.emit();
+				}
+				if (!stopped) listener(visible);
+			})();
+		});
+		return () => {
+			stopped = true;
+			stop();
+		};
 	}
 
 	// ------------------------------------------------------------ entries

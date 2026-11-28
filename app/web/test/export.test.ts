@@ -2,7 +2,7 @@ import { parseNote } from '@octaether/core-format';
 import { describe, expect, it } from 'vitest';
 import { inlineMarkdown, noteMarkdown } from '../src/export-markdown';
 import { ImportError, importBytes, importLimit, isExported, planImport, vaultZip } from '../src/vault-zip';
-import { makeZip } from '../src/zip';
+import { makeZip } from '@octaether/core-sdk/zip';
 
 const rawTypeSet = new Set(['Math', 'Code', 'Chem', 'TikZ', 'Table', 'Plot', 'Image', 'Video', 'Markdown', 'HTML', 'Property']);
 const argumentMap = new Map([['Code', 'Language'], ['Image', 'Source'], ['Video', 'Source'], ['Table', 'File']]);

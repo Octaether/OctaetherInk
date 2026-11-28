@@ -1,0 +1,41 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: TikZ
+
+**TikZ** 模块绘制 TikZ 的一个子集。节点标注中可以包含文字和公式，按 TikZ 的写法书写（`$x$`）。需要可以缩放和移动的函数图像，或者需要绘制数据时，请看 [[Plot]]。
+
+## 动手试试
+
+1. 点击第一幅图，把 `samples=80` 改成 `samples=8`：曲线会变成一段段直线。
+2. 把 `\draw[thick, Accent, …]` 中的 `Accent` 改成 `Danger`：主题颜色在 TikZ 中也能用。
+3. 把 LaTeX 文件中的 `tikzpicture` 粘贴到 `TikZ:` 后面（`\begin` 和 `\end` 两行可以保留）。
+
+TikZ:
+	\draw[->] (-3.2,0) -- (3.4,0) node[right] {$x$};
+	\draw[->] (0,-1.4) -- (0,1.6) node[above] {$y$};
+	\draw[thick, Accent, domain=-3:3, samples=80] plot (\x, {sin(\x r)});
+	\node[Accent] at (2.2,1.2) {$\sin x$};
+
+## 节点和箭头
+
+TikZ:
+	\node[draw, circle] (a) at (0,0) {A};
+	\node[draw] (b) at (3,0) {B};
+	\node[draw, circle] (c) at (1.5,-1.6) {C};
+	\draw[->, thick] (a) -- (b);
+	\draw[->] (b) -- (c);
+	\draw[->, dashed] (c) -- (a);
+	\foreach \x in {0,...,4} { \fill[Accent] (\x*0.75, 1) circle (0.08); }
+
+绘图的大小在“设置 → 模块 → TikZ”中。较早的笔记可能写的是 `Diagram:`；这样的块绘制方式相同。
+
+## 能画什么
+
+`\draw`、`\fill`、`\filldraw`、`\path`、`\node`、`\coordinate` 和 `\foreach`；带 `--`、`-|`、`.. controls ..`、`rectangle`、`circle`、`ellipse`、`arc`、`grid` 和 `plot` 的路径；箭头（`->`、`<->`）、`thick`、`dashed`、`dotted`、透明度；按名称（`blue!40`）或主题颜色（`Accent`）指定的颜色；以及标注中的公式（`$x$`）。不支持库和 pgfplots：函数图像或图表请用 [[Plot]]。
+
+**下一篇：** [[Plot]] · 返回 [[Code]] · [[Welcome]]

@@ -1,0 +1,53 @@
+---
+Created: 2026-11-03 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example]
+
+一个由协同工作的块组成的**健身记录**：一张 [[Table]] 记录训练，两个 [[Plot]]（体重及其趋势、训练类型），再加一个 [[Calendar]] 显示训练。图像和日历通过标题 *Gym log* 找到这张表格。
+
+## 动手试试
+
+1. **记一次训练：** 点击表格栏中的*新建*，然后输入 `2026-11-05`、`Legs`、`530`、`72.4`。折线图多了一个点，趋势随之改变；环形图里 Legs 多一次；日历在 11 月 5 日显示这次训练。
+2. **排序：** 点击 *Weight* → 排序。图像不受表格顺序影响。
+3. **看看数字：** 拖过 Weight 列的单元格，表格下方会显示它们的平均值。
+
+## 它是怎么搭的
+
+Table {Title: Gym log, Column: {Calorie: {Unit: kcal, Summary: Average}, Weight: {Unit: kg, Summary: Average}, Workout: {Type: Choice}}, Sort: {Date: Down}}:
+	Date,Workout,Calorie,Weight
+	2026-10-05,Legs,520,74.2
+	2026-10-08,Push,430,74.0
+	2026-10-12,Pull,470,73.6
+	2026-10-15,Legs,540,73.7
+	2026-10-19,Push,410,73.8
+	2026-10-22,Pull,480,73.3
+	2026-10-26,Legs,560,73.1
+	2026-10-29,Push,440,72.9
+	2026-11-02,Pull,500,72.6
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		Plot {Data: Gym log}:
+			(Date, Weight) {Kind: Line, Trend: Linear}
+	Column {Width: 50%}:
+		Plot {Data: Gym log}:
+			(Workout, Workout) {Kind: Donut, Combine: Count, Label: 训练}
+
+Calendar {Show: Month, Date: 2026-10-01, Data: Gym log}:
+
+## 各部分
+
+| 块 | 在这里的作用 |
+|:--|:--|
+| `Table {Title: Gym log, …}` | 保存各行；`Unit` 和 `Summary` 让表尾显示平均值 |
+| `Plot {Data: Gym log}` 加 `(Date, Weight) {Kind: Line, Trend: Linear}` | 体重随时间的变化，带一条直线趋势及其方程 |
+| `(Workout, Workout) {Kind: Donut, Combine: Count}` | 每种训练的次数 |
+| `Calendar {Data: Gym log}` | 每一行显示在它的日期上 |
+| 带两个 `Column` 的 `Grid` | 两个图像并排 |
+
+从你自己的表格开始：表格的 ⋯ 菜单 → *为此表格绘图*。
+
+**下一篇：** [[Budget]] · 返回 [[Welcome]]

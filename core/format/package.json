@@ -5,6 +5,7 @@
 	"description": "OI file format: .oi note and property documents, lossless parse and serialize",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	}

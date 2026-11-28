@@ -6,7 +6,7 @@
 import type { PropertyValue } from '@octaether/core-format';
 import { type RenderContext, type ResolvedBlock, escapeHtml } from '@octaether/core-sdk';
 import { numberTickList } from './axis';
-import { densityOf, gradientRgb, gradientStepCount, gradientStopOf, gridArrowList } from './field';
+import { type Rgb, cachedSliderReference, densityOf, gradientOff, gradientRgb, gradientStepCount, gradientStopOf, gridArrowList, lineGradientStop, themeGradientStop } from './field';
 import { type Box, type Matrix, type Mesh, contourList, curveList, fromBox, implicitMesh, multiply, orbitMatrix, perspective, project, surfaceMesh, toBox } from './mesh';
 import type { PlotItem, PlotProgram } from './parse';
 import { type Evaluated, localScope, pointListOf, seriesOf, toNumber } from './program';
@@ -15,8 +15,9 @@ import { type Stage, type StageHost, keepNumber } from './view';
 interface Drawable {
 	kind: 'Mesh' | 'Line' | 'Point';
 	color: [number, number, number];
-	/** Surfaces colored by height (no Color given). */
+	/** Surfaces colored by height (no Color given): along `stopList` (the line's Gradient, else the theme's). */
 	ramp: boolean;
+	stopList?: { rgb: Rgb; at: number }[];
 	opacity: number;
 	mesh?: Mesh;
 	lineList?: number[][];
@@ -73,12 +74,20 @@ void main() { vNormal = aNormal; vHeight = aHeight; gl_Position = uMatrix * vec4
 const meshFragment = `#version 300 es
 precision mediump float;
 in vec3 vNormal; in float vHeight;
-uniform vec3 uColor; uniform vec3 uLow; uniform vec3 uHigh; uniform float uRamp; uniform float uOpacity; uniform vec3 uLight;
+uniform vec3 uColor; uniform vec3 uStop[8]; uniform float uAt[8]; uniform int uStopCount; uniform float uRamp; uniform float uOpacity; uniform vec3 uLight;
 out vec4 color;
+vec3 ramp(float h) {
+	vec3 c = uStop[0];
+	for (int i = 1; i < 8; i++) {
+		if (i >= uStopCount) break;
+		if (h > uAt[i - 1]) c = mix(uStop[i - 1], uStop[i], clamp((h - uAt[i - 1]) / max(uAt[i] - uAt[i - 1], 1e-5), 0.0, 1.0));
+	}
+	return c;
+}
 void main() {
 	vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
 	float light = 0.5 + 0.55 * max(dot(n, uLight), 0.0) + 0.12 * pow(max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0), 24.0);
-	vec3 base = mix(uColor, mix(uLow, uHigh, vHeight), uRamp);
+	vec3 base = mix(uColor, ramp(vHeight), uRamp);
 	color = vec4(base * light, uOpacity);
 }`;
 const lineVertex = `#version 300 es
@@ -123,6 +132,9 @@ class Stage3D implements Stage {
 	private readonly resize: ResizeObserver | undefined;
 	private readonly pointerMap = new Map<number, { x: number; y: number }>();
 	private gesture: { kind: 'Turn' | 'Move' | 'Pinch'; x: number; y: number; distance: number; camera: { yaw: number; pitch: number; distance: number }; box: Box } | undefined;
+	/** A drag turned or moved it (an Undo step when let go); the wheel's pause before its step. */
+	private moving = false;
+	private wheelTimer: ReturnType<typeof setTimeout> | undefined;
 	private problem: string | undefined;
 
 	constructor(private readonly host: StageHost) {
@@ -155,11 +167,30 @@ class Stage3D implements Stage {
 		this.observer?.disconnect();
 		this.resize?.disconnect();
 		cancelAnimationFrame(this.frame);
+		clearTimeout(this.wheelTimer);
 		this.sleep(false);
 	}
 
 	moved(): boolean {
 		return this.camera !== undefined || this.ownBox !== undefined;
+	}
+
+	viewState(): unknown {
+		if (!this.moved()) return undefined;
+		const copy = (box: Box): Box => ({ x: [...box.x], y: [...box.y], z: [...box.z] });
+		return { camera: this.camera ? { ...this.camera } : undefined, box: this.ownBox ? copy(this.ownBox) : undefined };
+	}
+
+	setViewState(state: unknown): void {
+		const view = state as { camera?: { yaw: number; pitch: number; distance: number }; box?: Box } | undefined;
+		this.camera = view?.camera ? { ...view.camera } : undefined;
+		this.ownBox = view?.box ? { x: [...view.box.x], y: [...view.box.y], z: [...view.box.z] } : undefined;
+		this.rebuild?.();
+		this.host.viewChanged();
+	}
+
+	repaint(): void {
+		this.rebuild?.();
 	}
 
 	resetView(): void {
@@ -183,6 +214,7 @@ class Stage3D implements Stage {
 
 	zoom(factor: number): void {
 		this.scaleBox(factor);
+		this.host.viewSettled();
 	}
 
 	private scaleBox(factor: number): void {
@@ -212,6 +244,14 @@ class Stage3D implements Stage {
 	private build(program: PlotProgram, evaluated: Evaluated, colorOf: (item: PlotItem) => string, block: ResolvedBlock, context: RenderContext): void {
 		this.noteMap.clear();
 		const resolve = (color: string): [number, number, number] => rgbOf(computedColor(this.element, context.resolveColor(color) ?? color));
+		// a surface by height: its own Gradient, else the theme's (Plot's, else the theme's own), unless it has one color
+		const theme = themeGradientStop(this.element);
+		if (theme) this.themeStop = theme.slice(0, 8).map((stop) => ({ rgb: rgbOf(computedColor(this.element, stop.color)), at: stop.at }));
+		const rampOf = (item: PlotItem): Pick<Drawable, 'ramp' | 'stopList'> => {
+			const stopList = gradientStopOf(item, (color) => context.resolveColor(color) ?? color)?.map((stop) => ({ rgb: rgbOf(computedColor(this.element, stop.color)), at: stop.at }));
+			if (stopList) return { ramp: true, stopList: stopList.slice(0, 8) };
+			return { ramp: !item.style.has('Color') && !gradientOff(item) };
+		};
 		const own = this.ownBox;
 		const x = own?.x ?? rangeOf(block.property.get('X')) ?? [-5, 5];
 		const y = own?.y ?? rangeOf(block.property.get('Y')) ?? [-5, 5];
@@ -263,7 +303,7 @@ class Stage3D implements Stage {
 		const opacityOf = (item: PlotItem): number => (typeof item.style.get('Opacity') === 'number' ? Math.max(0.05, Math.min(1, item.style.get('Opacity') as number)) : 1);
 		for (const { item, work } of surfaceList) {
 			if (item.style.get('Hidden') === true) continue;
-			list.push({ kind: 'Mesh', color: resolve(colorOf(item)), ramp: !item.style.has('Color'), opacity: opacityOf(item), mesh: surfaceMesh(work, box, 72) });
+			list.push({ kind: 'Mesh', color: resolve(colorOf(item)), ...rampOf(item), opacity: opacityOf(item), mesh: surfaceMesh(work, box, 72) });
 		}
 		const cssOf = (color: string): string => context.resolveColor(color) ?? color;
 		for (const item of program.itemList) {
@@ -281,7 +321,7 @@ class Stage3D implements Stage {
 						variable.z = pz;
 						return toNumber(runLeft(scope)) - toNumber(runRight(scope));
 					}, box, 36);
-					list.push({ kind: 'Mesh', color: resolve(colorOf(item)), ramp: !item.style.has('Color'), opacity: opacityOf(item), mesh });
+					list.push({ kind: 'Mesh', color: resolve(colorOf(item)), ...rampOf(item), opacity: opacityOf(item), mesh });
 				} else if (item.kind === 'Parametric' && item.partList?.length === 3) {
 					const [nx, ny, nz] = item.partList.map((part) => evaluated.compiled(part));
 					const { scope, variable } = localScope(evaluated.scope);
@@ -309,8 +349,6 @@ class Stage3D implements Stage {
 			list.push({ kind: 'Point', color: resolve(colorOf(item)), ramp: false, opacity: 1, pointList: flat, width: 7 });
 		}
 		this.drawableList = list;
-		this.lowColor = rgbOf(computedColor(this.element, '#3d8a7a'));
-		this.highColor = rgbOf(computedColor(this.element, context.resolveColor('Accent') ?? '#d4a84b'));
 		this.boxColor = rgbOf(computedColor(this.element, 'var(--oi-color-text-muted)'));
 		this.gridColor = rgbOf(computedColor(this.element, 'var(--oi-color-border)'));
 	}
@@ -442,8 +480,11 @@ class Stage3D implements Stage {
 			evaluated,
 			flat ? [{ range: box.x, count }, { range: box.y, count }] : [{ range: box.x, count }, { range: box.y, count }, { range: box.z, count }],
 			flat ? [height] : [],
+			// against its strongest over the sliders' ranges: a slider making it stronger grows the arrows
+			(placeList) => cachedSliderReference(item, evaluated, placeList),
 		);
-		const stopList = gradientStopOf(item, resolve)?.map((stop) => ({ rgb: rgbOf(computedColor(this.element, stop.color)), at: stop.at }));
+		// by strength along its own gradient, else the theme's, unless it has one color
+		const stopList = lineGradientStop(item, resolve, true, () => themeGradientStop(this.element))?.map((stop) => ({ rgb: rgbOf(computedColor(this.element, stop.color)), at: stop.at }));
 		const own = rgbOf(computedColor(this.element, css));
 		// a cell of the grid in box space (each axis its own scale): the longest arrow fills it
 		const cell = Math.min(...stepList.map((step, axis) => (step * 2) / ((axis === 0 ? box.x : axis === 1 ? box.y : box.z)[1] - (axis === 0 ? box.x : axis === 1 ? box.y : box.z)[0])));
@@ -454,7 +495,8 @@ class Stage3D implements Stage {
 			const d = [(arrow.vector[0]! * 2) / (box.x[1] - box.x[0]), (arrow.vector[1]! * 2) / (box.y[1] - box.y[0]), flat ? 0 : ((arrow.vector[2] ?? 0) * 2) / (box.z[1] - box.z[0])];
 			const size = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
 			const u = d.map((value) => value / size) as [number, number, number];
-			const length = Math.max(cell * 0.12, cell * 0.82 * arrow.strength);
+			// colored by strength, each the same length (its color says how strong); in one color, as long as its strength
+			const length = stopList ? cell * 0.7 : Math.max(cell * 0.12, cell * 0.82 * arrow.strength);
 			const middle = [toBox(arrow.at[0]!, box.x), toBox(arrow.at[1]!, box.y), toBox(arrow.at[2]!, box.z)];
 			const from = middle.map((value, axis) => value - (u[axis]! * length) / 2);
 			const to = middle.map((value, axis) => value + (u[axis]! * length) / 2);
@@ -473,8 +515,11 @@ class Stage3D implements Stage {
 		for (const [bucket, lineList] of bucketMap) list.push({ kind: 'Line', color: stopList ? gradientRgb(stopList, bucket / (gradientStepCount - 1)) : own, ramp: false, opacity, lineList, width });
 	}
 
-	private lowColor: [number, number, number] = [0.35, 0.24, 0.17];
-	private highColor: [number, number, number] = [0.83, 0.66, 0.29];
+	/** The theme's gradient by height (low to high). */
+	private themeStop: { rgb: Rgb; at: number }[] = [
+		{ rgb: [0.24, 0.54, 0.48], at: 0 },
+		{ rgb: [0.83, 0.66, 0.29], at: 1 },
+	];
 	private boxColor: [number, number, number] = [0.5, 0.5, 0.5];
 	private gridColor: [number, number, number] = [0.85, 0.85, 0.85];
 
@@ -631,8 +676,10 @@ class Stage3D implements Stage {
 				keep(this.attribute(gl, program, 'aHeight', item.mesh.height, 1));
 				gl.uniformMatrix4fv(gl.getUniformLocation(program, 'uMatrix'), false, matrix);
 				gl.uniform3fv(gl.getUniformLocation(program, 'uColor'), item.color);
-				gl.uniform3fv(gl.getUniformLocation(program, 'uLow'), this.lowColor);
-				gl.uniform3fv(gl.getUniformLocation(program, 'uHigh'), this.highColor);
+				const stopList = item.stopList ?? this.themeStop;
+				gl.uniform3fv(gl.getUniformLocation(program, 'uStop'), new Float32Array(Array.from({ length: 8 }, (_, index) => stopList[Math.min(index, stopList.length - 1)]!.rgb).flat()));
+				gl.uniform1fv(gl.getUniformLocation(program, 'uAt'), new Float32Array(Array.from({ length: 8 }, (_, index) => stopList[Math.min(index, stopList.length - 1)]!.at)));
+				gl.uniform1i(gl.getUniformLocation(program, 'uStopCount'), stopList.length);
 				gl.uniform1f(gl.getUniformLocation(program, 'uRamp'), item.ramp ? 1 : 0);
 				gl.uniform1f(gl.getUniformLocation(program, 'uOpacity'), item.opacity);
 				const camera = this.camera ?? this.blockCamera;
@@ -727,6 +774,7 @@ class Stage3D implements Stage {
 			known.y = event.clientY;
 			const list = [...this.pointerMap.values()];
 			const { camera, box } = this.gesture;
+			this.moving = true;
 			if (this.gesture.kind === 'Pinch' && list.length >= 2) {
 				const distance = Math.hypot(list[0]!.x - list[1]!.x, list[0]!.y - list[1]!.y) || 1;
 				this.ownBox = box;
@@ -757,6 +805,10 @@ class Stage3D implements Stage {
 			if (!this.pointerMap.delete(event.pointerId)) return;
 			this.gesture = undefined;
 			if (this.pointerMap.size > 0) this.startGesture(false);
+			else if (this.moving) {
+				this.moving = false;
+				this.host.viewSettled();
+			}
 		};
 		element.addEventListener('pointerup', end);
 		element.addEventListener('pointercancel', end);
@@ -766,6 +818,8 @@ class Stage3D implements Stage {
 				if (!this.host.interactive() || !(this.host.focused() || event.ctrlKey)) return;
 				event.preventDefault();
 				this.scaleBox(Math.exp(event.deltaY * (event.ctrlKey ? 0.01 : 0.0015) * (event.deltaMode === 1 ? 16 : 1)));
+				clearTimeout(this.wheelTimer);
+				this.wheelTimer = setTimeout(() => this.host.viewSettled(), 400);
 			},
 			{ passive: false },
 		);
@@ -773,6 +827,7 @@ class Stage3D implements Stage {
 			if (!this.host.interactive()) return;
 			event.preventDefault();
 			this.resetView();
+			this.host.viewSettled();
 		});
 	}
 

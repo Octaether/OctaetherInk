@@ -2,14 +2,18 @@
 	"name": "@octaether/plugin-theme",
 	"version": "0.1.0",
 	"private": true,
-	"description": "OI Theme plugin: Paper and HighContrast presets, theme files, theme commands",
+	"description": "OI Theme plugin: the Folio, Desk, Dock, Notebook, Paper, and HighContrast themes, and your own themes as files",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},
 	"dependencies": {
 		"@octaether/core-format": "*",
 		"@octaether/core-sdk": "*"
+	},
+	"devDependencies": {
+		"@octaether/core-render": "*"
 	}
 }

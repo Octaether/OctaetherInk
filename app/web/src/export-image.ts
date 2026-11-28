@@ -26,16 +26,26 @@ function dataUrl(blob: Blob): Promise<string> {
 }
 
 /** Every style rule of the page, as text (the app's and each module's are all the page's own). */
-function pageStyle(): string {
+function pageStyle(asWindow = false): string {
 	const partList: string[] = [];
 	for (const sheet of document.styleSheets) {
 		try {
-			for (const rule of sheet.cssRules) partList.push(rule.cssText);
+			for (const rule of sheet.cssRules) partList.push(asWindow ? windowRuleText(rule) : rule.cssText);
 		} catch {
 			// a sheet from elsewhere can't be read: there is none in this app
 		}
 	}
 	return partList.join('\n');
+}
+
+/**
+ * A rule for the picture of the window: a media query answered by the window itself (inside the
+ * picture it would be asked of the picture), its rules kept when it holds and dropped when not.
+ */
+function windowRuleText(rule: CSSRule): string {
+	if (rule instanceof CSSMediaRule) return matchMedia(rule.conditionText || rule.media.mediaText).matches ? [...rule.cssRules].map(windowRuleText).join('\n') : '';
+	if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) return `@layer ${rule.name} {\n${[...rule.cssRules].map(windowRuleText).join('\n')}\n}`;
+	return rule.cssText;
 }
 
 /** A box of the same size where something can't be copied. */
@@ -56,6 +66,15 @@ async function settle(original: Element, copy: Element): Promise<void> {
 		if (!target) return;
 		// marks of the moment (a selected or edited block, a hover) are not part of the note
 		for (const name of ['data-oi-selected', 'data-oi-editing', 'data-oi-editing-parent']) target.removeAttribute(name);
+		// what is private never goes into a picture: a key's field, the AI's connection (data-oi-private)
+		if (source instanceof HTMLElement && source.hasAttribute('data-oi-private')) {
+			target.replaceWith(placeholder(source));
+			return;
+		}
+		if (source instanceof HTMLInputElement && source.type === 'password') {
+			target.setAttribute('value', '');
+			return;
+		}
 		if (source instanceof HTMLCanvasElement) {
 			const image = document.createElement('img');
 			const rect = source.getBoundingClientRect();
@@ -98,6 +117,60 @@ async function settle(original: Element, copy: Element): Promise<void> {
 		}
 	});
 	await Promise.all(workList);
+}
+
+/**
+ * The whole window as it is (the app, its menus and dialogs), for the AI's view_app when you allow it:
+ * at most about 1600 px wide. The page's root markers (the theme's layout, `data-oi-ribbon`) are put on
+ * the picture's page, and `:root` in the styles is read as it, so the theme draws as on screen.
+ */
+export async function windowPicture(): Promise<Blob> {
+	const width = window.innerWidth;
+	const height = window.innerHeight;
+	{
+		const copy = document.body.cloneNode(true) as HTMLElement;
+		const { svg } = await documentSvg(copy, width, height);
+		const scale = Math.min(1, 1600 / width);
+		const image = new Image();
+		image.decoding = 'sync';
+		await new Promise<void>((resolve, reject) => {
+			image.onload = () => resolve();
+			image.onerror = () => reject(new Error('the browser could not draw the picture'));
+			image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+		});
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.round(width * scale);
+		canvas.height = Math.round(height * scale);
+		const context = canvas.getContext('2d');
+		if (!context) throw new Error('no canvas');
+		context.fillStyle = getComputedStyle(document.body).backgroundColor || '#ffffff';
+		context.fillRect(0, 0, canvas.width, canvas.height);
+		context.drawImage(image, 0, 0, canvas.width, canvas.height);
+		return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('the browser made no picture'))), 'image/png'));
+	}
+}
+
+/** The window's copy in an SVG: the root's markers and inline style on its page, `:root` rules pointed at it. */
+async function documentSvg(copy: HTMLElement, width: number, height: number): Promise<{ svg: string }> {
+	await settle(document.body, copy);
+	const page = document.createElement('div');
+	page.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+	for (const attribute of document.documentElement.attributes) if (attribute.name !== 'xmlns') page.setAttribute(attribute.name, attribute.value);
+	page.classList.add('oi-shot-root');
+	page.setAttribute('style', `${document.documentElement.getAttribute('style') ?? ''};width:${width}px;height:${height}px;margin:0;overflow:hidden;position:relative`);
+	const style = document.createElement('style');
+	// the page's root and body are divs in the picture: their rules are pointed at them
+	style.textContent = pageStyle(true)
+		.replace(/:root\b/g, '.oi-shot-root')
+		.replace(/(^|[\s,>+~(])(?:html|body)(?=[\s.[:#,>+~){])/gm, '$1.oi-shot-body');
+	const body = document.createElement('div');
+	for (const attribute of copy.attributes) body.setAttribute(attribute.name, attribute.value);
+	body.classList.add('oi-shot-body');
+	body.setAttribute('style', `${copy.getAttribute('style') ?? ''};width:${width}px;height:${height}px;margin:0;position:relative;overflow:hidden`);
+	body.append(...copy.childNodes);
+	page.append(style, body);
+	const text = new XMLSerializer().serializeToString(page);
+	return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="100%" height="100%">${text}</foreignObject></svg>` };
 }
 
 /** The SVG that draws `element` as the page does: for the canvas below, and for tests. */

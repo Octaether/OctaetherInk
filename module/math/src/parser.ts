@@ -258,6 +258,10 @@ export class Parser {
 			(base.kind === 'Accent' && (base.accent === '⏞' || base.accent === '⏟') ? 'Always' : 'Never');
 		let sub: MathNode | undefined;
 		let sup: MathNode | undefined;
+		// ^^ and __: right above or right below, whatever the symbol and wherever the math is
+		let subStacked = false;
+		let supStacked = false;
+		let chosen = false;
 		let end = base.span.end;
 		for (;;) {
 			this.skipSpace();
@@ -266,6 +270,7 @@ export class Parser {
 			if (token.kind === 'Command' && (token.text === 'limits' || token.text === 'nolimits')) {
 				this.position++;
 				limit = token.text === 'limits' ? 'Always' : 'Never';
+				chosen = true;
 				continue;
 			}
 			if (token.kind === 'Prime') {
@@ -281,7 +286,12 @@ export class Parser {
 			}
 			if (token.kind === 'Super' || token.kind === 'Sub') {
 				this.position++;
-				const argument = this.parseScriptArgument(token);
+				const twin = this.peek();
+				const stacked = twin !== undefined && twin.kind === token.kind && twin.start === token.end;
+				if (stacked) this.position++;
+				if (token.kind === 'Super') supStacked = stacked;
+				else subStacked = stacked;
+				const argument = this.parseScriptArgument(stacked ? twin! : token);
 				end = Math.max(end, argument.span.end);
 				if (token.kind === 'Super') {
 					if (sup && !(sup.kind === 'Operator' && '′″‴⁗'.includes(sup.text))) this.report(token, 'double superscript');
@@ -295,7 +305,14 @@ export class Parser {
 			break;
 		}
 		if (!sub && !sup) return base;
-		return { kind: 'Script', base, ...(sub ? { sub } : {}), ...(sup ? { sup } : {}), limit, span: { start: base.span.start, end } };
+		const span = { start: base.span.start, end };
+		if (subStacked || supStacked) {
+			// both stacked, or one alone: above and below; one stacked and one not: the stacked one on the symbol, the other at its side
+			if ((subStacked || !sub) && (supStacked || !sup)) return { kind: 'Script', base, ...(sub ? { sub } : {}), ...(sup ? { sup } : {}), limit: 'Always', chosen: true, span };
+			const inner: MathNode = { kind: 'Script', base, ...(subStacked ? { sub: sub! } : { sup: sup! }), limit: 'Always', chosen: true, span };
+			return { kind: 'Script', base: inner, ...(subStacked ? { sup: sup! } : { sub: sub! }), limit: 'Never', chosen: true, span };
+		}
+		return { kind: 'Script', base, ...(sub ? { sub } : {}), ...(sup ? { sup } : {}), limit, ...(chosen ? { chosen } : {}), span };
 	}
 
 	private parseScriptArgument(at: Token): MathNode {

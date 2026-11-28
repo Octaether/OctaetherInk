@@ -18,32 +18,35 @@
 // order. A whole note can be one: `Layout: Board {Arrange: Masonry}`.
 
 import type { BlockNode, PropertyValue } from '@octaether/core-format';
-import { type BlockTypeDefinition, type BoardEditor, type BoardItem, type ChildFrame, type LayoutContext, type RenderContext, type ResolvedBlock, boardEditorExtension, t } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type BoardEditor, type BoardItem, type ChildFrame, type LayoutContext, type RenderContext, type ResolvedBlock, boardEditorExtension, smoothRectPath, t } from '@octaether/core-sdk';
 import { type ArrowCurve, type Point, arrowCurve, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, readAt, readHead, readKind, sampleCurve } from './arrow';
 
 export const boardStyle = `
 .oi-board-area { position: relative; margin: 0.4em auto 0; gap: 0; display: block; }
-.oi-board-area > .oi-frame { position: absolute; width: max-content; max-width: 28em; margin: 0; }
+.oi-board-area > .oi-frame { position: absolute; width: max-content; max-width: 28em; }
+/* a block placed by X and Y, or as a card, has no margin: a heading's space above it or a list item's pull
+   toward the one before (the Text module's) would move it off the place it was measured for */
+.oi-board-area > .oi-frame, .oi-masonry > .oi-frame { margin: 0 !important; }
 .oi-board-area > .oi-frame[data-oi-editing] { min-width: 18em; z-index: 5; }
 .oi-board-area > .oi-frame .oi-chem { padding: 0; overflow: visible; }
 .oi-board-area > .oi-frame[data-oi-type="Arrow"] { pointer-events: none; max-width: none; }
 .oi-frame[data-oi-type="Arrow"] > .oi-child { display: block; margin: 0; position: static; }
 .oi-frame[data-oi-type="Arrow"] > .oi-child > .oi-frame { position: absolute; width: max-content; max-width: 16em; pointer-events: auto; font-size: 0.85em; line-height: 1.3; text-align: center; }
-.oi-arrow-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.oi-arrow-svg { position: absolute; left: 0; top: 0; overflow: visible; color: var(--oi-chem-arrow, inherit); }
 .oi-arrow-svg .oi-arrow-shape > * { pointer-events: visibleStroke; }
-.oi-arrow-alone { display: block; overflow: visible; }
+.oi-arrow-alone { display: block; overflow: visible; color: var(--oi-chem-arrow, inherit); }
 .oi-board-head { min-height: 0; }
 .oi-board-empty { color: var(--oi-color-text-muted); margin: 0; }
-.oi-board-edit { position: absolute; top: 2px; inset-inline-end: 2px; z-index: 6; height: 24px; padding: 0 8px; font: 500 12px/1 var(--oi-font-body); color: var(--oi-color-text-muted); background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: 6px; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.oi-board-edit { position: absolute; top: 2px; inset-inline-end: 2px; z-index: 6; height: 24px; padding: 0 8px; font: 500 12px/1 var(--oi-font-body); color: var(--oi-color-text-muted); background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .oi-frame:hover > .oi-content > .oi-board-head > .oi-board-edit, .oi-board-empty + .oi-board-edit { opacity: 1; }
 .oi-board-edit:hover { color: var(--oi-color-accent); border-color: var(--oi-color-accent); }
 .oi-read-only .oi-board-edit, .oi-frame[data-oi-editing] > .oi-content .oi-board-edit { display: none; }
 @media (hover: none) { .oi-board-edit { opacity: 1; } }
 .oi-masonry { position: relative; display: block; margin-top: 0.4em; }
-.oi-masonry > .oi-frame { position: absolute; box-sizing: border-box; margin: 0; padding: 0.6em 0.8em; background: var(--oi-color-surface1); border: 1px solid var(--oi-color-border); border-radius: 10px; overflow: hidden; }
+.oi-masonry > .oi-frame { position: absolute; box-sizing: border-box; padding: 0.6em 0.8em; background: var(--oi-color-card, var(--oi-color-surface1)); border: 1px solid var(--oi-board-card-border, var(--oi-color-border)); border-radius: var(--oi-radius-card, 10px); overflow: hidden; }
 .oi-masonry > .oi-frame > .oi-content > :first-child { margin-top: 0; }
 .oi-masonry > .oi-frame > .oi-content > :last-child { margin-bottom: 0; }
-.oi-masonry > .oi-frame img { max-width: 100%; border-radius: 6px; }
+.oi-masonry > .oi-frame img { max-width: 100%; border-radius: max(0px, var(--oi-radius-card, 10px) - 4px); }
 `;
 
 /** A length → px: a number is px; em, px, mm, cm, and pt are read; anything else is 0. */
@@ -382,8 +385,22 @@ function drawBoardHead(frame: HTMLElement, block: ResolvedBlock, context: Render
 	frame.querySelector('.oi-board-head')!.append(button);
 }
 
+/** Three cards of a Masonry page in the board tokens, for the theme editor. */
+function boardTokenSample(): string {
+	const card = (x: number, y: number, height: number, lineList: readonly number[]): string =>
+		`<path d="${smoothRectPath(x, y, 80, height, 9)}" fill="var(--oi-color-card)"/>` +
+		`<g data-token="Board.CardBorder" fill="none"><path d="${smoothRectPath(x + 0.5, y + 0.5, 79, height - 1, 9)}" stroke="var(--oi-board-card-border)"/><path d="${smoothRectPath(x + 0.5, y + 0.5, 79, height - 1, 9)}" stroke="transparent" stroke-width="6"/></g>` +
+		`<g class="plain" fill="var(--oi-color-text-muted)" opacity="0.5">${lineList.map((width, index) => `<rect x="${x + 10}" y="${y + 12 + index * 12}" width="${width}" height="5" rx="2.5"/>`).join('')}</g>`;
+	return '<svg viewBox="0 0 280 130" role="img">' + card(12, 10, 70, [56, 40, 48]) + card(100, 10, 110, [60, 44, 52, 36, 50]) + card(188, 10, 56, [50, 34]) + card(12, 88, 34, [46]) + card(188, 74, 48, [58, 30]) + '</svg>';
+}
+
 export const boardType: BlockTypeDefinition = {
 	name: 'Board',
+	// a theme can draw cards: a Masonry page's, and a table's shown as a board or a gallery
+	token: {
+		'Board.CardBorder': { Light: 'var(--oi-color-border)', Dark: 'var(--oi-color-border)', title: 'Card edge' },
+	},
+	tokenSample: boardTokenSample,
 	content: 'Item',
 	guide: () => import('./guide').then((module) => module.boardGuide),
 	style: boardStyle,

@@ -5,6 +5,7 @@
 	"description": "OI Math module: own TeX parser and macro engine → MathML with source maps",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

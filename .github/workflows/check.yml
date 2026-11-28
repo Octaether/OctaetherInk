@@ -1,0 +1,49 @@
+# Every push and pull request: types, unit tests, the build and its size, the app as one file, then the
+# browser tests on the build (and on that file). A failing browser test uploads its trace (open it with `npx playwright show-trace`).
+
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Main bundle size
+        run: npm run size
+      - name: The app as one file
+        run: npm run single
+      - name: Browser for the browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run e2e
+      - name: Trace of a failed browser test
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace
+          path: app/web/test-results/
+          retention-days: 7

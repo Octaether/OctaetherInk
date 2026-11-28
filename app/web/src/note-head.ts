@@ -27,7 +27,7 @@ export interface NoteHeadOption {
 }
 
 /** Fields of the note's header that the app manages (Layout: the page layout, in the note's menu). */
-export const systemKeySet: ReadonlySet<string> = new Set(['Id', 'Format', 'Created', 'Layout']);
+export const systemKeySet: ReadonlySet<string> = new Set(['Id', 'Format', 'Created', 'Layout', 'Theme']);
 
 /** The first Property block of a note, at any depth. */
 export function propertyBlockOf(model: NoteModel): BlockNode | undefined {

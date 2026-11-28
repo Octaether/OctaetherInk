@@ -1,0 +1,53 @@
+---
+Created: 2026-11-03 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example]
+
+A **gym tracker** made of blocks that work together: a [[Table]] to log workouts, two [[Plot]]s (the weight with its trend, and the kinds of workout), and a [[Calendar]] of the workouts. The plots and the calendar find the table by its title, *Gym log*.
+
+## Try it
+
+1. **Log a workout:** *New* in the table's bar, then type `2026-11-05`, `Legs`, `530`, `72.4`. The line plot gains a point and its trend changes; the donut counts one more Legs; the calendar shows it on Nov 5.
+2. **Sort it:** click *Weight* → sort. The plots don't care about the table's order.
+3. **See the numbers:** drag across the Weight cells for their average below the table.
+
+## How it is built
+
+Table {Title: Gym log, Column: {Calorie: {Unit: kcal, Summary: Average}, Weight: {Unit: kg, Summary: Average}, Workout: {Type: Choice}}, Sort: {Date: Down}}:
+	Date,Workout,Calorie,Weight
+	2026-10-05,Legs,520,74.2
+	2026-10-08,Push,430,74.0
+	2026-10-12,Pull,470,73.6
+	2026-10-15,Legs,540,73.7
+	2026-10-19,Push,410,73.8
+	2026-10-22,Pull,480,73.3
+	2026-10-26,Legs,560,73.1
+	2026-10-29,Push,440,72.9
+	2026-11-02,Pull,500,72.6
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		Plot {Data: Gym log}:
+			(Date, Weight) {Kind: Line, Trend: Linear}
+	Column {Width: 50%}:
+		Plot {Data: Gym log}:
+			(Workout, Workout) {Kind: Donut, Combine: Count, Label: Workouts}
+
+Calendar {Show: Month, Date: 2026-10-01, Data: Gym log}:
+
+## The pieces
+
+| Block | What it does here |
+|:--|:--|
+| `Table {Title: Gym log, …}` | Keeps the rows; `Unit` and `Summary` give the footer its averages |
+| `Plot {Data: Gym log}` with `(Date, Weight) {Kind: Line, Trend: Linear}` | The weight over time, with a straight trend line and its equation |
+| `(Workout, Workout) {Kind: Donut, Combine: Count}` | How many of each workout |
+| `Calendar {Data: Gym log}` | Each row on its date |
+| `Grid` with two `Column`s | The two plots side by side |
+
+Make your own from the table: its ⋯ menu → *Plot this table*.
+
+**Next:** [[Budget]] · Back to [[Welcome]]

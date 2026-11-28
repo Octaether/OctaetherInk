@@ -46,7 +46,8 @@ export function tagColorCss(value: PropertyValue | undefined): string {
 			const css = cssColorOf(color);
 			if (!css) return '';
 			const name = quoted(tag);
-			return `[data-oi-tag=${name} i], [data-oi-label=${name} i] { --oi-tag-back: color-mix(in srgb, ${css} 22%, transparent); --oi-tag-text: color-mix(in srgb, ${css} 75%, var(--oi-color-text)); }`;
+			// a tag itself, not a page whose note has it (the page carries its tags for CSS)
+			return `[data-oi-tag=${name} i]:not([data-oi-part]), [data-oi-label=${name} i] { --oi-tag-back: color-mix(in srgb, ${css} 22%, transparent); --oi-tag-text: color-mix(in srgb, ${css} 75%, var(--oi-color-text)); }`;
 		})
 		.filter(Boolean)
 		.join('\n');

@@ -1,0 +1,58 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example]
+	Term: Fall 2026
+
+一份**学期计划**：每周重复的课程放在 [[Calendar]] 中，作业放在 [[Table]] 中并按状态显示为卡片看板，作业的截止日期显示在第二个日历上，还有一面目标卡片墙。
+
+## 动手试试
+
+1. **推进一项作业：** 在看板中把 *Lab report 3* 从 *To do* 拖到 *Doing*。
+2. **添加一项：** 点击看板中的*新建*，填写标题、课程和截止日期。它会显示在月历的对应日期上。
+3. **安排一周：** 在周历中拖过一个空闲的下午，输入 *Study group*。
+4. **放个假：** 课程跳过了 11 月 23 日那一周；右键点击一节课 → *跳过这一天*，再加一个假日。
+
+## 课程
+
+Calendar {Show: Week, Date: 2026-11-16, Wide: True}:
+	Event {Start: 2026-09-07 09:00, End: 10:30, Repeat: {Every: Week, On: [Mon, Wed]}, Skip: [2026-11-23..2026-11-29], Place: Room 204}: Linear Algebra
+	Event {Start: 2026-09-08 13:00, Duration: 2h, Repeat: {Every: Week, On: [Tue]}, Skip: [2026-11-23..2026-11-29], Color: '#3d8a7a'}: Chemistry lab
+	Event {Start: 2026-09-10 11:00, End: 12:00, Repeat: {Every: Week, On: [Thu]}, Skip: [2026-11-23..2026-11-29], Color: '#c0643c'}: Kinetics seminar
+
+## 作业
+
+Table {Title: Assignments, Show: Board, Column: {Status: {Type: Tag, Tag: [To do, Doing, Done]}, Due: {Type: Date}}}:
+	Title,Course,Due,Status
+	Problem set 7,Linear Algebra,2026-11-18,Doing
+	Lab report 3,Chemistry lab,2026-11-20,To do
+	Seminar reading,Kinetics seminar,2026-11-19,To do
+	Problem set 6,Linear Algebra,2026-11-11,Done
+
+Calendar {Show: Month, Date: 2026-11-01, Data: Assignments}:
+
+## 目标
+
+Board {Arrange: Masonry, ColumnWidth: 11em}:
+	上课的晚上午夜前**睡觉**。
+
+	每周四去答疑时间。
+
+	- [ ] 提前一天做完习题
+
+	Callout {Kind: Success}: 目前已完成
+		六份习题、两份实验报告。
+
+## 各部分
+
+| 块 | 在这里的作用 |
+|:--|:--|
+| 带 `Event` 的 `Calendar {Show: Week}` | 用 `Repeat: {Every: Week, On: […]}` 表示每周的课，用 `Skip` 表示假期 |
+| `Table {Title: Assignments, Show: Board}` | 各行按 `Status` 标签分到泳道中成为卡片；拖动卡片就能改变状态 |
+| `Calendar {Data: Assignments}` | 每项作业显示在它的第一个日期列 *Due* 上 |
+| `Board {Arrange: Masonry}` | 目标卡片墙 |
+
+**返回** [[Welcome]] · 各个块：[[Calendar]] · [[Table]] · [[Board]]

@@ -306,6 +306,49 @@ export function parseFlowMapText(text: string): { value: PropertyMap; problem?: 
 	return { value: new Map(), problem: result.problem ?? 'expected {Key: value}' };
 }
 
+/**
+ * The common slip in `{…}`, mended: a bare value after a pair belongs to that pair as a list
+ * (`{Source: tag:Guide, Basic}` → `{Source: [tag:Guide, Basic]}`). Undefined when that isn't the slip.
+ */
+export function repairPropertyText(text: string): string | undefined {
+	const trimmed = text.trim();
+	if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return undefined;
+	const inner = trimmed.slice(1, -1);
+	// split on the commas outside brackets and quotes
+	const partList: string[] = [];
+	let depth = 0;
+	let quote: string | undefined;
+	let start = 0;
+	for (let index = 0; index < inner.length; index++) {
+		const character = inner[index]!;
+		if (quote) {
+			if (character === '\\') index++;
+			else if (character === quote) quote = undefined;
+		} else if (character === '"' || character === "'") quote = character;
+		else if (character === '[' || character === '{') depth++;
+		else if (character === ']' || character === '}') depth--;
+		else if (character === ',' && depth === 0) {
+			partList.push(inner.slice(start, index).trim());
+			start = index + 1;
+		}
+	}
+	partList.push(inner.slice(start).trim());
+	const pairList: { key: string; valueList: string[] }[] = [];
+	let mended = false;
+	for (const part of partList) {
+		if (part === '') continue;
+		const pair = /^([A-Z][A-Za-z0-9]*):\s*(.*)$/s.exec(part);
+		if (pair) pairList.push({ key: pair[1]!, valueList: pair[2]!.trim() === '' ? [] : [pair[2]!.trim()] });
+		else if (pairList.length > 0) {
+			pairList.at(-1)!.valueList.push(part);
+			mended = true;
+		} else return undefined;
+	}
+	if (!mended) return undefined;
+	const written = `{${pairList.map(({ key, valueList }) => `${key}: ${valueList.length === 1 ? valueList[0] : `[${valueList.join(', ')}]`}`).join(', ')}}`;
+	return parseFlowMapText(written).problem ? undefined : written;
+}
+
 // ---------------------------------------------------------------- header arguments
 
 /**

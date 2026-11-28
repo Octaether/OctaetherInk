@@ -12,7 +12,14 @@ async function open(fileMap: Record<string, string> = {}, settingMap: Record<str
 	const messageList: string[] = [];
 	const actionList: NotifyAction[] = [];
 	const questionList: string[] = [];
+	/** The app's own history (Setting's), as main.ts gives it. */
+	const stepList: { key: string; undo(): void; redo(): void }[] = [];
 	const workspace = new Workspace({
+		record: (key, undo, redo) => void stepList.push({ key, undo, redo }),
+		forgetStep: (key) => {
+			const at = stepList.findIndex((step) => step.key === key);
+			if (at >= 0) stepList.splice(at, 1);
+		},
 		formatOption: () => ({}),
 		setting: (id) => settingMap[id],
 		confirm: async (message) => {
@@ -25,7 +32,7 @@ async function open(fileMap: Record<string, string> = {}, settingMap: Record<str
 		},
 	});
 	await workspace.openVault(fs, { kind, id: 'test', name: 'Test' });
-	return { fs, workspace, vault: workspace.vault!, messageList, actionList, questionList };
+	return { fs, workspace, vault: workspace.vault!, messageList, actionList, questionList, stepList };
 }
 
 /** Lets the promise a toast's button starts (Undo) finish. */
@@ -78,6 +85,120 @@ describe('Workspace', () => {
 		expect(vault.has('Untitled.oi')).toBe(false);
 		// removed for good: not in the trash either
 		expect(vault.trashList()).toEqual([]);
+	});
+
+	it('makes a note as a step of Ctrl+Z: taken back while blank, made again; one left blank leaves no step', async () => {
+		const { workspace, vault, stepList } = await open({ 'Lab.oi': 'Titration\n' });
+		await workspace.openNote('Lab.oi');
+		const note = (await workspace.newNote())!;
+		expect(workspace.note).toBe(note);
+		expect(stepList.map((step) => step.key)).toEqual(['New:Note:1']);
+		// Ctrl+Z: the new note's tab closes, and the note before it is in front again
+		stepList[0]!.undo();
+		await settle();
+		expect(workspace.note?.path).toBe('Lab.oi');
+		expect(workspace.tabList.some((tab) => tab.note === note)).toBe(false);
+		// Ctrl+Shift+Z: a new note again, and Ctrl+Z takes that one back
+		stepList[0]!.redo();
+		await settle();
+		expect(workspace.note?.path).toBe('Untitled.oi');
+		stepList[0]!.undo();
+		await settle();
+		expect(workspace.note?.path).toBe('Lab.oi');
+		// a new note written and then made blank again (named, so it was kept): Ctrl+Z takes its file too
+		stepList.length = 0;
+		const named = (await workspace.newNote())!;
+		await workspace.rename(named.path, 'Plan', { history: false });
+		expect(vault.has('Plan.oi')).toBe(true);
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Plan.oi')).toBe(false);
+		// one left blank goes by itself, and so does the step that made it
+		stepList.length = 0;
+		await workspace.newNote();
+		expect(stepList).toHaveLength(1);
+		await workspace.closeTab();
+		expect(stepList).toHaveLength(0);
+	});
+
+	it('keeps a new folder once named, as a step of Ctrl+Z; one left as it came goes', async () => {
+		const { workspace, vault, stepList } = await open();
+		const path = (await workspace.createFolder(''))!;
+		expect(path).toBe('Untitled');
+		await workspace.settleNewFolder(path, 'Biology');
+		expect(vault.kindOf('Biology')).toBe('Folder');
+		expect(vault.has('Untitled')).toBe(false);
+		expect(stepList).toHaveLength(1);
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Biology')).toBe(false);
+		stepList[0]!.redo();
+		await settle();
+		expect(vault.kindOf('Biology')).toBe('Folder');
+		// not empty any more: Ctrl+Z leaves it (and what is in it) alone
+		await vault.write('Biology/Cell.oi', 'Cell\n');
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Biology/Cell.oi')).toBe(true);
+		// left as it came (Escape, or clicked away from Untitled): it goes, and is no step
+		const again = (await workspace.createFolder(''))!;
+		await workspace.settleNewFolder(again, undefined);
+		expect(vault.has(again)).toBe(false);
+		expect(stepList).toHaveLength(1);
+	});
+
+	it('renames, moves, and deletes as steps of Ctrl+Z: a folder, a note not in front, and the trash', async () => {
+		const { workspace, vault, stepList, actionList } = await open({ 'Lab/Titration.oi': 'pH\n', 'Plan.oi': 'x\n', 'Notes/Keep.oi': 'k\n' });
+		await workspace.openNote('Notes/Keep.oi');
+		// a folder renamed
+		await workspace.rename('Lab', 'Chemistry');
+		expect(vault.has('Chemistry/Titration.oi')).toBe(true);
+		expect(stepList).toHaveLength(1);
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Lab/Titration.oi')).toBe(true);
+		stepList[0]!.redo();
+		await settle();
+		expect(vault.has('Chemistry/Titration.oi')).toBe(true);
+		// a note not in front renamed: the app's step too
+		stepList.length = 0;
+		await workspace.rename('Plan.oi', 'Schedule');
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Plan.oi')).toBe(true);
+		// the note in front: a step of its own history, in order with its edits
+		stepList.length = 0;
+		await workspace.rename('Notes/Keep.oi', 'Kept');
+		expect(stepList).toHaveLength(0);
+		expect(workspace.note!.model.undoAction()).toBe('Rename');
+		// moved into a folder, and back with Ctrl+Z
+		await workspace.move('Plan.oi', 'Chemistry');
+		expect(vault.has('Chemistry/Plan.oi')).toBe(true);
+		stepList.at(-1)!.undo();
+		await settle();
+		expect(vault.has('Plan.oi')).toBe(true);
+		stepList.at(-1)!.redo();
+		await settle();
+		expect(vault.has('Chemistry/Plan.oi')).toBe(true);
+		// deleted to the trash: Ctrl+Z brings it back, Ctrl+Shift+Z deletes it again without asking
+		stepList.length = 0;
+		await workspace.delete('Chemistry/Plan.oi');
+		expect(stepList).toHaveLength(1);
+		stepList[0]!.undo();
+		await settle();
+		expect(vault.has('Chemistry/Plan.oi')).toBe(true);
+		stepList[0]!.redo();
+		await settle();
+		expect(vault.has('Chemistry/Plan.oi')).toBe(false);
+		// the note's own Undo button takes the same step: it leaves the history
+		stepList[0]!.undo();
+		await settle();
+		await workspace.delete('Chemistry/Plan.oi');
+		const key = stepList.at(-1)!.key;
+		actionList.at(-1)!.run();
+		await settle();
+		expect(vault.has('Chemistry/Plan.oi')).toBe(true);
+		expect(stepList.some((step) => step.key === key)).toBe(false);
 	});
 
 	it('saves by itself a moment after a change', async () => {
@@ -274,5 +395,45 @@ describe('Workspace', () => {
 		expect(workspace.note!.path).toBe('Archive/Lab/Titration.oi');
 		expect(vault.has('Archive/Lab/Titration.oi')).toBe(true);
 		expect(await vault.read('Index.oi')).toBe('[[Archive/Lab/Titration]]\n');
+	});
+});
+
+describe('a file changed by another app', () => {
+	it('an open note without changes shows the file as it is now; Ctrl+Z goes back to what it showed', async () => {
+		const { fs, workspace, vault } = await open({ 'Lab.oi': 'First\n', 'Other.oi': 'See [[Lab]]\n' });
+		await workspace.openNote('Lab.oi');
+		fs.changeOutside('Lab.oi', 'Changed elsewhere, see [[Other]]\n');
+		await settle();
+		expect(workspace.note!.model.serialize()).toBe('Changed elsewhere, see [[Other]]\n');
+		expect(workspace.isDirty()).toBe(false);
+		// links follow it
+		expect(vault.backlinkList('Other.oi')).toContain('Lab.oi');
+		workspace.note!.model.undo();
+		expect(workspace.note!.model.serialize()).toBe('First\n');
+	});
+
+	it('one with your changes keeps yours, and offers the file’s', async () => {
+		const { fs, workspace, messageList, actionList } = await open({ 'Lab.oi': 'First\n' });
+		await workspace.openNote('Lab.oi');
+		workspace.note!.model.setText('Mine\n');
+		fs.changeOutside('Lab.oi', 'Theirs\n');
+		await settle();
+		expect(workspace.note!.model.serialize()).toBe('Mine\n');
+		expect(messageList.at(-1)).toMatch(/changed in another app/);
+		actionList.at(-1)!.run();
+		expect(workspace.note!.model.serialize()).toBe('Theirs\n');
+		expect(workspace.isDirty()).toBe(false);
+	});
+
+	it('what the app just wrote is no change; a file added elsewhere shows in the tree', async () => {
+		const { fs, workspace, vault } = await open({ 'Lab.oi': 'First\n' });
+		await workspace.openNote('Lab.oi');
+		workspace.note!.model.setText('Saved\n');
+		await workspace.save(true);
+		fs.changeOutside('Lab.oi', 'Saved\n');
+		fs.changeOutside('New.oi', 'From the phone\n');
+		await settle();
+		expect(workspace.note!.model.serialize()).toBe('Saved\n');
+		expect(vault.has('New.oi')).toBe(true);
 	});
 });

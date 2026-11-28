@@ -9,7 +9,7 @@
 //   	Event {Start: 2026-09-02 09:00, End: 10:30, Repeat: {Every: Week, On: [Mon, Wed], Until: 2026-12-15}, Skip: [2026-11-23..2026-11-29]}: Linear Algebra
 //   		Room 204
 
-import { type BlockTypeDefinition, type ModuleDefinition, escapeHtml, lazyRenderer, t } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ModuleDefinition, escapeHtml, lazyRenderer, smoothRectPath, t } from '@octaether/core-sdk';
 import { calendarCommandList } from './command';
 import { eventOf } from './event';
 import { clockText, dateText, dayOfMoment, minutePerDay, repeatTitle } from './time';
@@ -18,7 +18,7 @@ export { blockEventList, eventOf, eventSource, occurrenceList, splitFollowing, s
 export { durationOf, durationText, momentOf, repeatDayList, repeatOf, skipOf } from './time';
 
 const calendarStyleOwn = `
-.oi-event-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--oi-calendar-color, var(--oi-color-accent)) 12%, var(--oi-color-background)); border-left: 3px solid var(--oi-calendar-color, var(--oi-color-accent)); }
+.oi-event-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 10px; border-radius: var(--oi-radius-inline, 4px); background: color-mix(in srgb, var(--oi-calendar-color, var(--oi-color-accent)) 12%, var(--oi-color-background)); border-left: 3px solid var(--oi-calendar-color, var(--oi-color-accent)); }
 .oi-event-card-name { font-weight: 600; }
 .oi-event-card-when, .oi-event-card-repeat { color: var(--oi-color-text-muted); font-size: 0.9em; }
 @media (max-width: 640px) {
@@ -49,9 +49,70 @@ function eventCardHtml(block: { property: Map<string, unknown>; body: string }, 
 	);
 }
 
+/** A small month in the calendar tokens, for the theme editor: the weekday row and today. */
+function calendarTokenSample(): string {
+	const width = 256 / 7;
+	const center = (column: number): string => (12 + width * column + width / 2).toFixed(1);
+	let weekday: Intl.DateTimeFormat | undefined;
+	try {
+		weekday = new Intl.DateTimeFormat(typeof document === 'undefined' ? undefined : document.documentElement.lang || undefined, { weekday: 'narrow' });
+	} catch {
+		weekday = undefined;
+	}
+	const head = Array.from({ length: 7 }, (_, column) => `<text x="${center(column)}" y="25">${escapeHtml(weekday?.format(new Date(2024, 0, 1 + column)) ?? 'MTWTFSS'[column]!)}</text>`).join('');
+	const today = 17;
+	let date = '';
+	for (let day = 1; day <= 31; day++) {
+		if (day === today) continue;
+		date += `<text x="${center((day - 1) % 7)}" y="${54 + Math.floor((day - 1) / 7) * 27}">${day}</text>`;
+	}
+	// the next month's first days, after the 31st
+	const other = [1, 2, 3, 4].map((day, index) => `<text x="${center(index + 3)}" y="162">${day}</text>`).join('');
+	// the lines between the weeks
+	const grid = [32, 59, 86, 113, 140].map((y) => `M12.5 ${y + 8}H267.5`).join('') + Array.from({ length: 6 }, (_, index) => `M${(12.5 + width * (index + 1)).toFixed(1)} 32V167.5`).join('');
+	const x = center((today - 1) % 7);
+	const y = 54 + Math.floor((today - 1) / 7) * 27;
+	return (
+		'<svg viewBox="0 0 280 176" role="img">' +
+		`<path class="plain" d="${smoothRectPath(12.5, 8.5, 255, 159, 6)}" fill="var(--oi-color-background)" stroke="var(--oi-color-border)"/>` +
+		// Saturday and Sunday (the week starts on Monday here), the next month's days, the grid
+		`<g data-token="Calendar.Weekend"><rect x="${(12.5 + width * 5).toFixed(1)}" y="32" width="${(width * 2 - 0.5).toFixed(1)}" height="135" fill="var(--oi-calendar-weekend)"/><rect x="${(12.5 + width * 5).toFixed(1)}" y="32" width="${(width * 2 - 0.5).toFixed(1)}" height="135" fill="transparent"/></g>` +
+		`<rect data-token="Calendar.OtherMonth" x="${(12.5 + width * 3).toFixed(1)}" y="148" width="${(width * 4 - 0.5).toFixed(1)}" height="19" fill="color-mix(in srgb, var(--oi-calendar-other-month) 60%, transparent)"/>` +
+		`<g data-token="Calendar.OtherMonth" fill="var(--oi-color-text-muted)" font-size="11" text-anchor="middle">${other}</g>` +
+		`<g data-token="Calendar.Grid" fill="none"><path d="${grid}" stroke="color-mix(in srgb, var(--oi-calendar-grid) 75%, transparent)"/><path d="${grid}" stroke="transparent" stroke-width="6"/></g>` +
+		'<path data-token="Calendar.Head" d="M18.5 8.5H261.5A6 6 0 0 1 267.5 14.5V32H12.5V14.5A6 6 0 0 1 18.5 8.5Z" fill="var(--oi-calendar-head)"/>' +
+		'<path class="plain" d="M12.5 32H267.5" stroke="var(--oi-color-border)"/>' +
+		`<g class="plain" fill="var(--oi-color-text-muted)" font-size="10" font-weight="600" text-anchor="middle">${head}</g>` +
+		`<g class="plain" fill="var(--oi-color-text)" font-size="11" text-anchor="middle">${date}</g>` +
+		`<g data-token="Calendar.Today"><circle cx="${x}" cy="${y - 4}" r="11" fill="var(--oi-calendar-today)"/><text x="${x}" y="${y}" fill="var(--oi-color-background)" font-size="11" font-weight="650" text-anchor="middle">${today}</text></g>` +
+		// the time now, as a week shows it: a line across the day, a dot at its start
+		`<g data-token="Calendar.Now"><path d="M${(12.5 + width * 2).toFixed(1)} ${y + 10}H${(12.5 + width * 3).toFixed(1)}" stroke="var(--oi-calendar-now)" stroke-width="2"/><circle cx="${(12.5 + width * 2).toFixed(1)}" cy="${y + 10}" r="3.5" fill="var(--oi-calendar-now)"/><path d="M${(12.5 + width * 2).toFixed(1)} ${y + 10}H${(12.5 + width * 3).toFixed(1)}" stroke="transparent" stroke-width="8"/></g>` +
+		'</svg>'
+	);
+}
+
 const calendarType: BlockTypeDefinition = {
 	name: 'Calendar',
+	// its parts a theme's CSS may name (Hook 1)
+	hookList: [
+		{ selector: '.oi-calendar-bar', explain: 'The bar: Today, the arrows, the title, the views' },
+		{ selector: '.oi-calendar-event', explain: 'An event in the Week and Day views' },
+		{ selector: '.oi-calendar-chip', explain: 'An event in the Month view' },
+		{ selector: '.oi-calendar-cell', explain: 'A day of the Month view' },
+		{ selector: '.oi-calendar-agenda', explain: 'The Agenda view' },
+		{ selector: '.oi-source-chip', explain: 'A folder or tag its notes come from' },
+	],
 	content: 'Item',
+	// a theme can redraw calendars: today, and the grid's head
+	token: {
+		'Calendar.Today': { Light: 'var(--oi-color-accent)', Dark: 'var(--oi-color-accent)', title: 'Today' },
+		'Calendar.Head': { Light: 'var(--oi-color-surface1)', Dark: 'var(--oi-color-surface1)', title: 'Weekday row' },
+		'Calendar.Grid': { Light: 'var(--oi-color-border)', Dark: 'var(--oi-color-border)', title: 'Grid lines' },
+		'Calendar.Weekend': { Light: 'transparent', Dark: 'transparent', title: 'Weekend' },
+		'Calendar.OtherMonth': { Light: 'var(--oi-color-surface1)', Dark: 'var(--oi-color-surface1)', title: 'Days of another month' },
+		'Calendar.Now': { Light: 'var(--oi-color-danger)', Dark: 'var(--oi-color-danger)', title: 'The time now' },
+	},
+	tokenSample: calendarTokenSample,
 	guide: () => import('./guide').then((module) => module.calendarGuide),
 	render: lazyRenderer(() => import('./view').then((module) => module.calendarRenderer)),
 	edit: { kind: 'Structured' },

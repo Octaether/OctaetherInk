@@ -1,0 +1,66 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Lab]
+	Experiment: Beer–Lambert law
+	Date: 2026-11-10
+	Partner: [Ada, Grace]
+
+一份**实验报告**：目的、反应、表格中的读数（含一个计算列）、带拟合直线的图像，以及用代码完成的计算。每个数只在表格中输入一次，其余的都由它得出。
+
+## 动手试试
+
+1. **修正一个读数：** 把 0.40 那份样品的吸光度改成 `0.95`。图像下方的拟合直线、方程和 R² 都会改变。
+2. **看看计算列：** *Ratio* 是一个公式，`Absorbance / Concentration`；点击它的列名 → *公式* 查看。
+3. **分析一列：** 点击 *Absorbance* → *分析*，查看平均值、离散程度和直方图。
+
+## 目的
+
+用比尔–朗伯定律，从铜(II)溶液在 810 nm 处的吸光度求出它的摩尔吸光系数 {Math: \varepsilon}：
+
+Math {Numbered: True}: A = \varepsilon\,\ell\,c
+
+光程 {Math: \ell = 1\ \text{cm}}。
+
+## 溶液
+
+Chem: CuSO_4 + 4NH_3 -> [Cu(NH_3)_4]^{2+} + SO_4^{2-}
+
+## 读数
+
+Table {Title: Absorbance, Column: {Concentration: {Unit: mol/L}, Absorbance: {Summary: Average, Decimal: 3}, Ratio: {Formula: "Absorbance / Concentration", Decimal: 2}}}:
+	Concentration,Absorbance
+	0.10,0.247
+	0.20,0.501
+	0.30,0.738
+	0.40,0.989
+	0.50,1.236
+
+Plot {Data: Absorbance}:
+	(Concentration, Absorbance) {Kind: Scatter, Trend: Linear}
+
+趋势线的斜率是 {Math: \varepsilon\ell}，光程 {Math: \ell = 1} cm 时它就是 {Math: \varepsilon} 本身，约为 2.47 L mol⁻¹ cm⁻¹。
+
+## 计算
+
+Code: Python
+	concentration = [0.10, 0.20, 0.30, 0.40, 0.50]
+	absorbance = [0.247, 0.501, 0.738, 0.989, 1.236]
+	n = len(concentration)
+	mean_c = sum(concentration) / n
+	mean_a = sum(absorbance) / n
+	slope = sum((c - mean_c) * (a - mean_a) for c, a in zip(concentration, absorbance)) / sum((c - mean_c) ** 2 for c in concentration)
+	print(f"molar absorptivity = {slope:.2f} L/(mol·cm)")
+
+Callout {Kind: Warning}: 误差来源
+	- 比色皿上的指纹会让每个读数都偏高。
+	- 读数超过约 1.5 时仪器不再线性：请先稀释。
+
+## 结论
+
+读数落在一条过原点的直线上，正如定律所说，得到 {Math: \varepsilon \approx 2.47} L mol⁻¹ cm⁻¹。
+
+**下一篇：** [[Planner]] · 返回 [[Lecture]] · [[Welcome]]

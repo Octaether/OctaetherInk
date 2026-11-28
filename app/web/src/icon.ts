@@ -55,14 +55,13 @@ export const icon = {
 	Fit: svg('<path d="M3 9V5a2 2 0 0 1 2-2h4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/>'),
 } as const;
 
-/** The app's mark (an ink drop in an octagon, as in public/icon.svg), white for a colored tile. */
-/** The app's mark (as public/icon.svg, on its black tile): the octahedron of octaether.com, whose lower half is a pen nib. */
+/**
+ * The official mark, D Facet (logo.ts's `logoSvg('D', 'Folio', …)` without its tile), in the theme's own colors, so
+ * it stays right on any start screen. Here as text so the main bundle doesn't load logo.ts; a test keeps it equal.
+ */
 export const logoMark =
-	'<svg viewBox="0 0 512 512" width="58" height="58" aria-hidden="true"><defs>' +
-	'<linearGradient id="oiLogoGold" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#e6c76a"/><stop offset="0.55" stop-color="#c8a032"/><stop offset="1" stop-color="#9a7720"/></linearGradient>' +
-	'<linearGradient id="oiLogoTine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8a032" stop-opacity="0.34"/><stop offset="1" stop-color="#c8a032" stop-opacity="0.08"/></linearGradient></defs>' +
-	'<rect width="512" height="512" rx="112" fill="#0c0b09"/>' +
-	'<path d="M84 244 256 300 256 420Z M428 244 256 300 256 420Z" fill="url(#oiLogoTine)"/>' +
-	'<path d="M256 92 256 188M84 244 256 188 428 244M256 188 256 420" fill="none" stroke="#c8a032" stroke-opacity="0.26" stroke-width="7" stroke-linecap="round"/>' +
-	'<path d="M256 92 84 244 256 420 428 244Z M84 244 256 300 428 244 M256 92 256 300 256 420" fill="none" stroke="url(#oiLogoGold)" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>' +
-	'<circle cx="256" cy="300" r="16" fill="#0c0b09" stroke="url(#oiLogoGold)" stroke-width="9"/></svg>';
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true">' +
+	'<path d="M256 92 84 244 256 420 428 244Z" fill="var(--oi-color-text)" stroke="var(--oi-color-text)" stroke-width="18.2" stroke-linejoin="miter" stroke-linecap="square" stroke-miterlimit="2.2"/>' +
+	'<path d="M84 244 256 300 256 420Z" fill="var(--oi-color-accent)"/>' +
+	'<path d="M84 244 256 300 428 244 M256 92 256 420" fill="none" stroke="var(--oi-color-background)" stroke-width="10.92" stroke-linecap="round"/>' +
+	'<circle cx="256" cy="300" r="22.1" fill="var(--oi-color-background)"/></svg>';

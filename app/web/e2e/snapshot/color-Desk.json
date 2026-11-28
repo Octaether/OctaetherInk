@@ -1,0 +1,32 @@
+{
+	"Light": {
+		"ribbon": "rgb(235, 229, 218)",
+		"sidebar": "rgb(255, 253, 249)",
+		"tabBar": "rgba(0, 0, 0, 0)",
+		"tab": "rgb(255, 253, 249)",
+		"viewHeader": "rgba(0, 0, 0, 0)",
+		"viewContent": "rgb(235, 229, 218)",
+		"page": "rgb(255, 253, 249)",
+		"status": "rgb(235, 229, 218)",
+		"viewMode": "rgb(246, 242, 234)",
+		"callout": "color(srgb 0.247059 0.490196 0.172549 / 0.09)",
+		"masonryCard": "rgb(246, 242, 234)",
+		"tableCard": "rgb(246, 242, 234)",
+		"lane": "rgb(246, 242, 234)"
+	},
+	"Dark": {
+		"ribbon": "rgb(15, 14, 12)",
+		"sidebar": "rgb(28, 26, 23)",
+		"tabBar": "rgba(0, 0, 0, 0)",
+		"tab": "rgb(28, 26, 23)",
+		"viewHeader": "rgba(0, 0, 0, 0)",
+		"viewContent": "rgb(15, 14, 12)",
+		"page": "rgb(28, 26, 23)",
+		"status": "rgb(15, 14, 12)",
+		"viewMode": "rgb(35, 33, 29)",
+		"callout": "color(srgb 0.341176 0.670588 0.352941 / 0.09)",
+		"masonryCard": "rgb(35, 33, 29)",
+		"tableCard": "rgb(35, 33, 29)",
+		"lane": "rgb(35, 33, 29)"
+	}
+}

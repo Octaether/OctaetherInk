@@ -4,6 +4,8 @@ import type { MathNode } from './parse';
 
 export interface EmitOption {
 	display: boolean;
+	/** Where ^ and _ go: Auto as TeX (sums above and below on their own line); Above for every big operator, in line too; Side always at the side. */
+	limit?: 'Auto' | 'Above' | 'Side';
 	resolveColor(value: string): string | undefined;
 }
 
@@ -101,7 +103,13 @@ class Emitter {
 	}
 
 	private script(node: Extract<MathNode, { kind: 'Script' }>): string {
-		const under = node.limit === 'Always' || (node.limit === 'Display' && this.option.display);
+		const big = node.limit !== 'Never' || (node.base.kind === 'Operator' && node.base.large === true);
+		const under =
+			node.chosen || !this.option.limit || this.option.limit === 'Auto'
+				? node.limit === 'Always' || (node.limit === 'Display' && this.option.display)
+				: this.option.limit === 'Above'
+					? big
+					: false;
 		const base = this.wrap(node.base);
 		const sub = node.sub ? this.wrap(node.sub) : '';
 		const sup = node.sup ? this.wrap(node.sup) : '';

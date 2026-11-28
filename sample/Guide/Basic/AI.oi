@@ -1,0 +1,65 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Basic]
+
+The **AI** plugin lets a model you connect write and format notes as real blocks (equations, tables, plots, calendars), and work in your vault in a chat. There is no Octaether account and no Octaether server: your browser talks straight to the provider, with your own key.
+
+## Try it
+
+1. **Connect a model:** *Setting → Plugin → AI*. Pick a provider, paste your key, press *List models* (which also tests the key), pick a model, and *Save*.
+2. **Format messy text:** select the list below (or press `Esc` in it to select the block), press `Ctrl+J`, and choose *Format*.
+3. **Look before it goes in:** the answer is drawn as blocks in a *Preview*. **Replace** puts it in place of the selection, **Insert below** after it. `Ctrl+Z` takes it back in one step.
+4. **Ask for anything:** with nothing selected, `Ctrl+J` and type "a table of the first ten elements with their masses", or "plot sin x and its derivative".
+5. **Work in the vault:** the ✦ button in the ribbon opens the chat beside the note. Ask "make a note summarizing my Lecture note, with a quiz".
+
+- reaction rate depends on concentration temperature catalyst
+- rate = k [A]^m [B]^n, m and n found by experiment not from the equation
+- arrhenius k = A e^(-Ea/RT)
+
+## Providers
+
+| Provider | Needs |
+|:--|:--|
+| Anthropic (Claude), OpenAI, Google Gemini, DeepSeek, OpenRouter | An API key from the provider (*Get a key* opens its page). A chat subscription such as Claude Pro or ChatGPT Plus is not an API key |
+| Ollama, on this computer | No key, and nothing leaves the computer |
+| Another, OpenAI-compatible | Its address, and a key if it wants one (LM Studio, Groq, Mistral, a company gateway) |
+
+**Effort** (Default, Low, Medium, High, Extra high, Max) is how long the model thinks before it answers.
+
+## Ask: about what you selected
+
+`Ctrl+J`, or *Ask AI* in a block's right-click menu. The request is about **what is selected**: highlighted text, a selected block, or, with nothing selected, the whole note.
+
+| Ready request | What it does |
+|:--|:--|
+| *Format* | Pasted or messy text → headings, lists, equations, code, tables, callouts, every word kept |
+| *Fix writing*, *Shorten*, *Continue* | As they say |
+| *Summarize*, *Explain* | A summary or an explanation, to insert or copy |
+
+Type a change after an answer ("shorter", "in French", "as a table") to revise it.
+
+## The chat: work in your vault
+
+The chat sits in a pane beside the note. There the AI lists, reads, searches, creates, edits, moves, and deletes notes; reads how each kind of block is written before writing one; changes any setting when you ask ("use Folio in dark", "make the Biology folder green", "turn on my Exam snippet"); designs whole themes with everything the theme editor has ("design a forest theme with round bullets and a green gradient"); writes CSS snippets, colors for a code language of yours, and your keys and macros ("a key for lecture mode"), each checked before it is written; and, with *Search the web* on, searches the web and gives its sources. Every picture it takes (a note as drawn, or the window when you let it see the app) stays in the chat, so you see what it saw: it never controls your window, it draws a copy of the page.
+
+**Another AI app, with your subscription:** *Setting → Plugin → AI → Skill for other AI apps → Export* downloads what this AI knows as a skill. Unzip it into `~/.claude/skills/` for Claude Code, or upload the zip as a skill in the Claude app, and that AI can work in your vault's files with no key here. Export it again after the app updates.
+
+| Mode | What happens |
+|:--|:--|
+| **Manual** (the default) | Each change is shown first, with the lines it removes and adds, and waits for **Allow** or **Deny** |
+| **Plan** | It only looks, then proposes a numbered plan for you to carry out |
+| **Auto** | Changes are made at once |
+
+- Every change has its **Undo** in the chat, and a deleted note goes to the vault's trash.
+- **+** attaches a note, or a file from your computer: text or code, a picture, a PDF.
+- **Memory** is a note the AI reads before every chat: what it should always know about this vault and how you like to work.
+- Pictures from a model that draws come with **Save to vault** and **Insert in note**.
+
+Callout {Kind: Info}: Privacy and cost
+	The key stays in this browser, never in a note or the vault. A request sends the note you are on (or only the selection), the AI's memory, and what it reads with its tools, to the provider you chose and nowhere else. The provider bills your key: give the key a spending limit.
+
+**Next:** [[Text]] · Back to [[Theme]] · [[Welcome]]

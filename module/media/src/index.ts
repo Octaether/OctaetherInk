@@ -33,7 +33,7 @@ const mediaStyle = `
 .oi-media-end .oi-media-box { margin-inline-start: auto; }
 .oi-media-center .oi-media-caption { text-align: center; }
 .oi-media-end .oi-media-caption { text-align: end; }
-.oi-image { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.oi-image { display: block; max-width: 100%; height: auto; border-radius: var(--oi-radius-block, 8px); }
 .oi-media-box:has(> .oi-image) { width: fit-content; }
 .oi-media-sized .oi-media-box, .oi-media-sized .oi-image { width: 100%; }
 .oi-read-only .oi-image.oi-zoomable { cursor: zoom-in; }
@@ -42,13 +42,13 @@ const mediaStyle = `
 .oi-read-only .oi-media-source { display: none; }
 .oi-video .oi-media-box { width: var(--oi-media-width, 100%); }
 .oi-video.oi-media-sized .oi-media-box { width: 100%; }
-.oi-video-frame { aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; }
+.oi-video-frame { aspect-ratio: 16 / 9; border-radius: var(--oi-radius-block, 8px); overflow: hidden; background: #000; }
 .oi-video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.oi-video-file { display: block; width: 100%; max-height: 80vh; border-radius: 8px; background: #000; }
-.oi-media-empty, .oi-media-missing { padding: 18px 16px; border: 1px dashed var(--oi-color-border); border-radius: 8px; color: var(--oi-color-text-muted); font-size: 0.9em; text-align: center; }
+.oi-video-file { display: block; width: 100%; max-height: 80vh; border-radius: var(--oi-radius-block, 8px); background: #000; }
+.oi-media-empty, .oi-media-missing { padding: 18px 16px; border: 1px dashed var(--oi-color-border); border-radius: var(--oi-radius-block, 8px); color: var(--oi-color-text-muted); font-size: 0.9em; text-align: center; }
 .oi-media-missing { border-color: var(--oi-color-warning); }
 .oi-media-zoom { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.82); cursor: zoom-out; }
-.oi-media-zoom img { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.oi-media-zoom img { max-width: 100%; max-height: 100%; border-radius: var(--oi-radius-block, 8px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
 `;
 
 function sourceOf(block: ResolvedBlock): string {

@@ -1,7 +1,7 @@
 // How the blocks of this module are written, for an AI (BlockTypeDefinition.guide). Kept apart from the
 // module so it loads only when an AI is first asked; examples stand between <example> lines.
 
-export const boardGuide = String.raw`A block that holds blocks, in one of two arrangements. Free (the default): each block sits at its X and Y (px from the Board's top left), for whiteboards, diagrams, and reaction mechanisms, with Arrow blocks between them. Masonry: a wall of cards in columns (ColumnWidth, 15em by default; Gap, 12px), each block one card, with a blank line between cards.
+export const boardGuide = String.raw`A block that holds blocks, in one of two arrangements. Free (the default): each block sits at its X and Y (px from the Board's top left), or beside a named point of another block (Near: c, Side: Below), for whiteboards, diagrams, and reaction mechanisms, with Arrow blocks between them. Masonry: a wall of cards in columns (ColumnWidth, 15em by default; Gap, 12px), each block one card, with a blank line between cards.
 
 <example>
 Board:

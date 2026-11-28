@@ -26,6 +26,7 @@ import type {
 	ThemeContext,
 	ThemeDefinition,
 } from '@octaether/core-sdk';
+import { codeLoaded } from '@octaether/core-sdk';
 
 /** Characters an alias can't start with: they start Markdown or OI (headings, lists, quotes, tables, properties, escapes). */
 const reservedAliasStart = '#-*+>|[]!{}\\^=_<(';
@@ -71,8 +72,10 @@ export interface HostService {
 	registerTheme(theme: ThemeDefinition): () => void;
 	setting(id: string): PropertyValue | undefined;
 	theme(): ThemeContext;
-	applyTheme(name: string): void;
+	applyTheme(name: string, option?: { history?: boolean }): void;
 	themeList(): readonly ThemeDefinition[];
+	/** The app's Undo history, shared with note edits (see HostContext.history). */
+	history?: HostContext['history'];
 }
 
 export interface RegistryProblem {
@@ -98,6 +101,11 @@ export class Registry {
 	private readonly extensionMap = new Map<string, { value: unknown; feature: string | undefined }>();
 	private readonly listenerSet = new Set<() => void>();
 	private service: HostService | undefined;
+
+	constructor() {
+		// a module's code that loads on first use has arrived (lazyCode): what drew a placeholder draws itself
+		codeLoaded.addEventListener('loaded', () => this.touch());
+	}
 
 	add(definition: Definition, enabled = true): void {
 		if (this.definitionMap.has(definition.name)) throw new Error(`"${definition.name}" is already registered`);
@@ -318,6 +326,11 @@ export class Registry {
 		});
 	}
 
+	/** Every enabled block type with tokens of its own (for the theme editor). */
+	tokenBlockList(): BlockTypeDefinition[] {
+		return this.enabledBlockTypeList().filter((blockType) => blockType.token !== undefined);
+	}
+
 	moduleTokenList(): ModuleToken[] {
 		return this.enabledBlockTypeList().flatMap((blockType) => (blockType.token ? [blockType.token] : []));
 	}
@@ -375,8 +388,9 @@ export class Registry {
 			feature: (id) => this.isFeatureActive(id),
 			setting: (id) => service.setting(id),
 			theme: () => service.theme(),
-			applyTheme: (themeName) => service.applyTheme(themeName),
+			applyTheme: (themeName, option) => service.applyTheme(themeName, option),
 			themeList: () => service.themeList(),
+			...(service.history ? { history: service.history } : {}),
 		};
 	}
 

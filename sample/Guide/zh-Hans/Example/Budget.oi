@@ -1,0 +1,61 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Budget]
+	Budget: 250
+	Month: 2026-11
+
+一份**预算**：支出记在一张标题为 *Spending* 的表格中，按月汇总，再用两种方式展示：按类别的饼图，以及按每月总额着色的柱状图。
+
+## 动手试试
+
+1. **记一笔支出：** 点击表格中的*新建*，然后输入 `2026-11-12`、`Lunch`、`Food`、`12.50`。11 月的小计、饼图和 11 月的柱子都会随之更新。
+2. **给类别上色：** 右键点击 *Transport* 扇区 → 选一种颜色。图像会记住它（`CategoryColor`）。
+3. **筛选：** 点击 *Category* → *筛选* → *Food*，只看食物。
+4. **打开文件版本：** 点击侧边栏中的 `Expense.csv`。它会以整页表格打开，Excel 也能打开它。
+
+## 各行，按月
+
+Table {Title: Spending, Column: {Amount: {Unit: $, Summary: Sum}, Category: {Type: Tag}}, Group: {Date: Month}}:
+	Date,Item,Category,Amount
+	2026-10-03,Groceries,Food,61.40
+	2026-10-09,Phone,Bills,35
+	2026-10-15,Cinema,Fun,14
+	2026-10-21,Groceries,Food,48.75
+	2026-11-02,Bus pass,Transport,30
+	2026-11-06,Groceries,Food,52.10
+	2026-11-09,Concert,Fun,40
+
+## 钱花在哪里
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		Plot {Data: Spending}:
+			(Category, Amount) {Kind: Pie, CategoryColor: {Food: '#c0643c', Bills: '#3d8a7a'}}
+	Column {Width: 50%}:
+		Plot {Data: Spending}:
+			(Date, Amount) {Kind: Bar, Group: Month, Combine: Sum, Gradient: [Success, Danger]}
+
+## 各部分
+
+| 块 | 在这里的作用 |
+|:--|:--|
+| `Table {Title: Spending, …}` | 保存各行；`Group: {Date: Month}` 给出每月小计，`Summary: Sum` 给出总计 |
+| `(Category, Amount) {Kind: Pie}` | 每个类别一个扇区，按金额求和；`CategoryColor` 给其中两个类别指定颜色 |
+| `(Date, Amount) {Kind: Bar, Group: Month, Combine: Sum}` | 每月一根柱子 |
+| `Gradient: [Success, Danger]` | 按柱子高度着色：花得少的月份是绿色，花得多的是红色 |
+| 带 `Budget` 和 `Month` 的 `Property` | 这篇笔记的字段，以后可以用一张表格列出你所有的预算笔记（`Table {Source: "tag:Budget"}`） |
+
+## 文件中的同样数据
+
+Table {Column: {Amount: {Unit: $, Summary: Sum}}, Group: {Date: Month}}: Expense.csv
+
+Plot {Data: Expense.csv}:
+	(Category, Amount) {Kind: Donut}
+
+`Table: Expense.csv` 显示一个电子表格文件，并把你输入的内容写回文件，所以 Excel、Numbers 或 Google Sheets 看到的是同样的数据。绘图也能读它：上面的 `Plot {Data: Expense.csv}`，或者在表格显示该文件时写表格的标题（`Table {Title: Spending}: Expense.csv`）。`Table {Sheet: Budget}: Money.xlsx` 显示工作簿中的一个工作表，只写入你修改的单元格。
+
+**下一篇：** [[Lecture]] · 返回 [[Tracker]] · [[Welcome]]

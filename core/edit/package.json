@@ -5,6 +5,7 @@
 	"description": "OI edit layer: commands, hotkeys, click-to-edit session",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

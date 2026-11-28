@@ -5,6 +5,7 @@
 	"description": "OI Palette plugin: one color picker (theme colors, presets, your swatches, recent colors, any hex code) for every module",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

@@ -107,8 +107,11 @@ export class HotkeyManager {
 			.map(([groupKey, commandList]) => ({ key: groupKey.split('|')[0]!, commandList }));
 	}
 
-	/** Handles a keydown; returns true (and prevents the default) when a command ran or a chord is pending. */
-	handle(event: KeyboardEvent): boolean {
+	/**
+	 * Handles a keydown; returns true (and prevents the default) when a command ran or a chord is pending.
+	 * With `allow`, only the commands it lets through (the rest of the keys are left alone).
+	 */
+	handle(event: KeyboardEvent, allow?: (command: string) => boolean): boolean {
 		const chord = eventChord(event, this.option.apple ?? isApplePlatform());
 		if (!chord) return false;
 		const now = Date.now();
@@ -116,7 +119,7 @@ export class HotkeyManager {
 		const sequence = [...this.pendingList, chord];
 		const active = (binding: HotkeyBinding): boolean => !binding.when || (this.option.isActive?.(binding.when) ?? false);
 		const candidateList = this.bindingList.filter(
-			({ chordList, binding }) => active(binding) && sequence.every((item, index) => chordList[index] === item),
+			({ chordList, binding }) => active(binding) && (!allow || allow(binding.command)) && sequence.every((item, index) => chordList[index] === item),
 		);
 		const exact = candidateList.find(({ chordList }) => chordList.length === sequence.length);
 		if (exact && this.commandRegistry.get(exact.binding.command)) {

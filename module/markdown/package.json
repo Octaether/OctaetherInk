@@ -5,6 +5,7 @@
 	"description": "OI Markdown module: a whole Markdown document kept as one block",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

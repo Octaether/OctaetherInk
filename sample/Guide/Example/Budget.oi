@@ -1,0 +1,61 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Budget]
+	Budget: 250
+	Month: 2026-11
+
+A **budget**: the spending in a table titled *Spending*, summed by month, then shown two ways: by category as a pie, and each month's total as bars colored by how much it was.
+
+## Try it
+
+1. **Add a purchase:** *New* in the table, then `2026-11-12`, `Lunch`, `Food`, `12.50`. The November subtotal, the pie, and the November bar all follow.
+2. **Color a category:** right-click the *Transport* slice → pick a color. The plot keeps it (`CategoryColor`).
+3. **Filter:** click *Category* → *Filter* → *Food* for the food alone.
+4. **Open the file version:** click `Expense.csv` in the sidebar. It opens as a table over the whole page, and Excel could open it too.
+
+## The rows, by month
+
+Table {Title: Spending, Column: {Amount: {Unit: $, Summary: Sum}, Category: {Type: Tag}}, Group: {Date: Month}}:
+	Date,Item,Category,Amount
+	2026-10-03,Groceries,Food,61.40
+	2026-10-09,Phone,Bills,35
+	2026-10-15,Cinema,Fun,14
+	2026-10-21,Groceries,Food,48.75
+	2026-11-02,Bus pass,Transport,30
+	2026-11-06,Groceries,Food,52.10
+	2026-11-09,Concert,Fun,40
+
+## Where it went
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		Plot {Data: Spending}:
+			(Category, Amount) {Kind: Pie, CategoryColor: {Food: '#c0643c', Bills: '#3d8a7a'}}
+	Column {Width: 50%}:
+		Plot {Data: Spending}:
+			(Date, Amount) {Kind: Bar, Group: Month, Combine: Sum, Gradient: [Success, Danger]}
+
+## The pieces
+
+| Block | What it does here |
+|:--|:--|
+| `Table {Title: Spending, …}` | Keeps the rows; `Group: {Date: Month}` gives a subtotal per month, `Summary: Sum` the total |
+| `(Category, Amount) {Kind: Pie}` | One slice per category, summed; `CategoryColor` gives two of them their own colors |
+| `(Date, Amount) {Kind: Bar, Group: Month, Combine: Sum}` | One bar per month |
+| `Gradient: [Success, Danger]` | Bars colored by their height: green for a small month, red for a big one |
+| `Property` with `Budget` and `Month` | Fields of this note, so a table of all your budget notes can list them (`Table {Source: "tag:Budget"}`) |
+
+## The same rows in a file
+
+Table {Column: {Amount: {Unit: $, Summary: Sum}}, Group: {Date: Month}}: Expense.csv
+
+Plot {Data: Expense.csv}:
+	(Category, Amount) {Kind: Donut}
+
+`Table: Expense.csv` shows a spreadsheet file and writes what you type back into it, so Excel, Numbers, or Google Sheets see the same rows. A plot reads it too: `Plot {Data: Expense.csv}` above, or a table's title when the table shows the file (`Table {Title: Spending}: Expense.csv`). `Table {Sheet: Budget}: Money.xlsx` shows one sheet of a workbook, writing only the cells you change.
+
+**Next:** [[Lecture]] · Back to [[Tracker]] · [[Welcome]]

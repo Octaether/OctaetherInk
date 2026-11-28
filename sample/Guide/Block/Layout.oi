@@ -1,0 +1,61 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Layout
+
+The **Layout** module arranges blocks: a **callout** puts a titled box around them, and a **grid** puts them side by side in columns. Both hold any blocks, so a callout can hold an equation, and a column a table.
+
+## Try it
+
+1. **Make a callout:** on an empty line type `/callout` and `Enter`. Type its title after the colon, then `Enter` and `Tab` for a line inside it.
+2. **Change its kind:** click it and change `Kind: Note` to `Kind: Warning` in its header.
+3. **Make columns:** hold `Alt` and drag the *Right column* block below onto the left edge of the *Left column* block, or right-click a block → *Add column to the right*.
+4. **Fold one:** add `Collapsed: True` to a callout's braces; a click on its arrow opens it.
+
+## Callouts
+
+Callout {Kind: Note}: A note
+	A callout holds any blocks. Its title is the text after the colon.
+
+Callout {Kind: Tip}: A tip with an equation
+	Math: \sum_{k=1}^{n} k = \frac{n(n+1)}{2}
+
+Callout {Kind: Warning}: Ten kinds
+	Note, Info, Tip, Success, Question, Warning, Danger, Bug, Example, and Quote. Obsidian's names such as hint, caution, and faq work too.
+
+Callout {Kind: Example, Collapsed: True}: A folded example (click the arrow)
+	It stays hidden until you open it: good for answers to a quiz.
+
+Obsidian's `> [!tip] A title` is a callout too, so pasted notes keep theirs.
+
+## Columns
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		**Left column.** Columns stack on a narrow screen (*Setting → Module → Layout*).
+	Column {Width: 50%}:
+		**Right column.** Any block fits here:
+		```Python
+		print("side by side")
+		```
+
+- `Alt` + drag a block onto the left or right edge of another to put the two side by side; onto a column's edge for a new column.
+- A column you empty goes away, and a grid down to one column becomes its blocks again.
+- `Alt` + the scroll wheel picks a whole column (or the whole grid) to move.
+- A column's width is its `Width`, in its braces.
+
+## Settings
+
+| Block | Settings |
+|:--|:--|
+| `Callout` | `Kind` (Note, Info, Tip, Success, Question, Warning, Danger, Bug, Example, Quote), `Collapsed: True`; the title after the colon |
+| `Grid` | `Gap` (space between columns, such as `16px`) |
+| `Column` | `Width` (`50%`, `240px`) |
+
+For blocks placed freely, or a wall of cards, see [[Board]].
+
+**Next:** [[Board]] · Back to [[Text]] · [[Welcome]]

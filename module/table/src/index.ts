@@ -7,7 +7,7 @@
 //   	Date,Workout,Calorie
 //   	2026-11-01,Legs,520
 
-import { type BlockTypeDefinition, type ModuleDefinition, type NoteIndex, type TableData, lazyRenderer, noteIndexExtension, tableDataExtension } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ModuleDefinition, type NoteIndex, type TableData, escapeHtml, lazyRenderer, noteIndexExtension, t, tableDataExtension } from '@octaether/core-sdk';
 import { findTableNode, parseReference } from './reference';
 
 export { parseCsv, parsePasted, recordText, writeCsv, writeTsv } from './csv';
@@ -38,15 +38,62 @@ const tableData: TableData = {
 	},
 };
 
+/** A small table in the table tokens, for the theme editor: its header, its lines, and every other row. */
+function tableTokenSample(): string {
+	const left = [12, 108, 188, 268];
+	const top = [10, 38, 64, 90, 116, 142, 168];
+	const widthList = [[58, 40, 24], [44, 46, 30], [66, 38, 20], [50, 44, 34]];
+	const line = `${top
+		.slice(1, -1)
+		.map((y) => `M12 ${y}H268`)
+		.join('')}M108 10V168M188 10V168`;
+	return (
+		'<svg viewBox="0 0 280 178" role="img">' +
+		'<rect class="plain" x="12" y="10" width="256" height="158" fill="var(--oi-color-background)"/>' +
+		'<rect data-token="Table.HeaderBackground" x="12" y="10" width="256" height="28" fill="var(--oi-table-header-background)"/>' +
+		[1, 3].map((row) => `<rect data-token="Table.Stripe" x="12" y="${top[row + 1]}" width="256" height="26" fill="var(--oi-table-stripe)"/>`).join('') +
+		// the row under the pointer, a selected cell, and the total row
+		`<rect data-token="Table.Hover" x="12" y="${top[3]}" width="256" height="26" fill="var(--oi-table-hover)"/><rect data-token="Table.Hover" x="12" y="${top[3]}" width="256" height="26" fill="transparent"/>` +
+		`<rect data-token="Table.Selected" x="188" y="${top[2]}" width="80" height="26" fill="var(--oi-table-selected)"/>` +
+		`<rect data-token="Table.Footer" x="12" y="${top[5]}" width="256" height="26" fill="var(--oi-table-footer)"/><rect data-token="Table.Footer" x="12" y="${top[5]}" width="256" height="26" fill="transparent"/>` +
+		`<text data-token="Table.Footer" x="258" y="${top[5]! + 17}" text-anchor="end" font-size="10.5" fill="var(--oi-color-text-muted)">${escapeHtml(t('Sum'))} 42</text>` +
+		`<g data-token="Table.HeaderText" fill="var(--oi-table-header-text, var(--oi-color-text))" font-size="11" font-weight="600">${['Name', 'Date', 'Number'].map((word, index) => `<text x="${left[index]! + 10}" y="28">${escapeHtml(t(word))}</text>`).join('')}</g>` +
+		`<g class="plain" fill="var(--oi-color-text-muted)" opacity="0.5">${widthList.map((row, rowIndex) => row.map((width, column) => `<rect x="${left[column]! + 10}" y="${top[rowIndex + 1]! + 10}" width="${width}" height="6" rx="3"/>`).join('')).join('')}</g>` +
+		`<g data-token="Table.Border" fill="none"><rect x="12.5" y="10.5" width="255" height="157" stroke="var(--oi-table-border)"/><path d="${line}" stroke="var(--oi-table-border)"/><path d="${line}" stroke="transparent" stroke-width="8"/></g>` +
+		'</svg>'
+	);
+}
+
 const tableType: BlockTypeDefinition = {
 	name: 'Table',
+	// its parts a theme's CSS may name (Hook 1)
+	hookList: [
+		{ selector: '.oi-table-grid', explain: 'The grid of the Table layout' },
+		{ selector: '.oi-table-grid th', explain: 'A column’s header' },
+		{ selector: '.oi-table-grid td', explain: 'A cell; [data-type="Number"] for a kind of column' },
+		{ selector: '.oi-table-footer', explain: 'The summary row' },
+		{ selector: '.oi-table-chip', explain: 'A chip in the bar (Filter, Sort, Group)' },
+		{ selector: '.oi-source-chip', explain: 'A folder or tag its notes come from' },
+		{ selector: '.oi-table-card', explain: 'A card of the Board and Gallery layouts' },
+		{ selector: '.oi-table-lane', explain: 'A lane of the Board layout' },
+	],
 	content: 'Raw',
 	guide: () => import('./guide').then((module) => module.tableGuide),
 	render: lazyRenderer(() => import('./view').then((module) => module.tableRenderer)),
 	edit: { kind: 'Structured' },
 	// Table: Data/Gym.csv shows (and edits) a data file
 	argument: 'File',
-	token: { 'Table.HeaderBackground': { Light: '#f1efea', Dark: '#2a2927' } },
+	// a theme can redraw tables: the header, the lines, every other row
+	token: {
+		'Table.HeaderBackground': { Light: '#f1efea', Dark: '#2a2927', title: 'Header' },
+		'Table.Border': { Light: 'var(--oi-color-border)', Dark: 'var(--oi-color-border)', title: 'Border' },
+		'Table.Stripe': { Light: 'transparent', Dark: 'transparent', title: 'Every other row' },
+		'Table.HeaderText': { Light: 'inherit', Dark: 'inherit', title: 'Header text' },
+		'Table.Hover': { Light: 'transparent', Dark: 'transparent', title: 'Row under the pointer' },
+		'Table.Selected': { Light: 'var(--oi-color-accent-soft)', Dark: 'var(--oi-color-accent-soft)', title: 'Selected cell' },
+		'Table.Footer': { Light: 'transparent', Dark: 'transparent', title: 'Total row' },
+	},
+	tokenSample: tableTokenSample,
 	frameClassList: () => ['oi-table-frame'],
 	fillPage: true,
 	templateList: [

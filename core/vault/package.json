@@ -5,6 +5,7 @@
 	"description": "OI vault: files and folders, trash, rename with link updates, link graph, and search over any file system",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

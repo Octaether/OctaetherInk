@@ -4,7 +4,7 @@
 //                         too): the quick notes, with no folder needed
 // Both implement core-vault's FileSystem, like the memory one the tests use.
 
-import { type Entry, type FileSystem, FileSystemError, baseName, isInside, joinPath, mediaTypeOf, parentPath } from '@octaether/core-vault';
+import { type Entry, type FileChange, type FileSystem, FileSystemError, baseName, isInside, joinPath, mediaTypeOf, parentPath } from '@octaether/core-vault';
 import { idbDelete, idbGet, idbPickList, idbSet } from './storage';
 
 /** Whether this browser can open a folder with read and write access. */
@@ -50,6 +50,27 @@ export class DirectoryFileSystem implements FileSystem {
 		};
 		await walk(this.root, '');
 		return list;
+	}
+
+	/** Files another app changed, through the browser's FileSystemObserver (Chromium); none told without it. */
+	watch(listener: (changeList: readonly FileChange[]) => void): () => void {
+		const Observer = (globalThis as { FileSystemObserver?: new (callback: (recordList: FileSystemChangeRecord[]) => void) => { observe(handle: FileSystemHandle, option: { recursive: boolean }): Promise<void>; disconnect(): void } }).FileSystemObserver;
+		if (!Observer) return () => undefined;
+		const observer = new Observer((recordList) => {
+			const changeList: FileChange[] = [];
+			for (const record of recordList) {
+				const path = record.relativePathComponents.join('/');
+				if (record.type === 'modified') changeList.push({ kind: 'Changed', path });
+				else if (record.type === 'appeared') changeList.push({ kind: 'Created', path });
+				else if (record.type === 'disappeared') changeList.push({ kind: 'Removed', path });
+				else if (record.type === 'moved') changeList.push({ kind: 'Removed', path: (record.relativePathMovedFrom ?? []).join('/') }, { kind: 'Created', path });
+				// unknown or errored: some changes were missed; the folder is listed again
+				else changeList.push({ kind: 'Created', path: '' });
+			}
+			if (changeList.length) listener(changeList);
+		});
+		observer.observe(this.root, { recursive: true }).catch(() => observer.disconnect());
+		return () => observer.disconnect();
 	}
 
 	async read(path: string): Promise<string> {
@@ -263,4 +284,11 @@ export async function writeHandle(handle: FileSystemFileHandle, text: string): P
 	} catch {
 		return false;
 	}
+}
+
+/** What the browser's FileSystemObserver tells of one change (not in TypeScript's DOM types yet). */
+interface FileSystemChangeRecord {
+	type: 'appeared' | 'disappeared' | 'modified' | 'moved' | 'unknown' | 'errored';
+	relativePathComponents: readonly string[];
+	relativePathMovedFrom?: readonly string[];
 }

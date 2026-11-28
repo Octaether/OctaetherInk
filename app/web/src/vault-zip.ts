@@ -5,8 +5,7 @@
 // skipped. Loaded only when a vault is exported or imported.
 
 import { nameProblem } from '@octaether/core-vault';
-import { type ZipEntry as PackedEntry, entryBytes, readZip } from '@octaether/module-table/zip';
-import { type ZipEntry, makeZip } from './zip';
+import { type ZipEntry as PackedEntry, type ZipFile, entryBytes, makeZip, readZip } from '@octaether/core-sdk/zip';
 
 /** What a vault's .zip leaves out: what was deleted, and what is rebuilt anyway. */
 export function isExported(path: string): boolean {
@@ -14,7 +13,7 @@ export function isExported(path: string): boolean {
 }
 
 export function vaultZip(fileList: readonly { path: string; data: Uint8Array<ArrayBuffer> }[]): Blob {
-	return makeZip(fileList.filter((file) => isExported(file.path)).map((file): ZipEntry => ({ path: file.path, data: file.data })));
+	return makeZip(fileList.filter((file) => isExported(file.path)).map((file): ZipFile => ({ path: file.path, data: file.data })));
 }
 
 export interface ImportPlan {

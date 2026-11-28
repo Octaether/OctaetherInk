@@ -1,0 +1,66 @@
+---
+Created: 2026-11-27 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Example, Lab]
+	Experiment: Beer–Lambert law
+	Date: 2026-11-10
+	Partner: [Ada, Grace]
+
+A **lab report**: the aim, the reaction, the readings in a table with a computed column, a plot with a fitted line, and the calculation in code. Every number is typed once, in the table; the rest follows from it.
+
+## Try it
+
+1. **Correct a reading:** change the absorbance of the 0.40 sample to `0.95`. The fitted line, its equation, and R² below the plot change.
+2. **See the computed column:** *Ratio* is a formula, `Absorbance / Concentration`; click its name → *Formula* to see it.
+3. **Analyze a column:** click *Absorbance* → *Analyze* for its mean, spread, and a histogram.
+
+## Aim
+
+Find the molar absorptivity {Math: \varepsilon} of a copper(II) solution from its absorbance at 810 nm, using the Beer–Lambert law:
+
+Math {Numbered: True}: A = \varepsilon\,\ell\,c
+
+with a path length {Math: \ell = 1\ \text{cm}}.
+
+## The solution
+
+Chem: CuSO_4 + 4NH_3 -> [Cu(NH_3)_4]^{2+} + SO_4^{2-}
+
+## Readings
+
+Table {Title: Absorbance, Column: {Concentration: {Unit: mol/L}, Absorbance: {Summary: Average, Decimal: 3}, Ratio: {Formula: "Absorbance / Concentration", Decimal: 2}}}:
+	Concentration,Absorbance
+	0.10,0.247
+	0.20,0.501
+	0.30,0.738
+	0.40,0.989
+	0.50,1.236
+
+Plot {Data: Absorbance}:
+	(Concentration, Absorbance) {Kind: Scatter, Trend: Linear}
+
+The slope of the trend line is {Math: \varepsilon\ell}, so with {Math: \ell = 1} cm it is {Math: \varepsilon} itself, about 2.47 L mol⁻¹ cm⁻¹.
+
+## The calculation
+
+Code: Python
+	concentration = [0.10, 0.20, 0.30, 0.40, 0.50]
+	absorbance = [0.247, 0.501, 0.738, 0.989, 1.236]
+	n = len(concentration)
+	mean_c = sum(concentration) / n
+	mean_a = sum(absorbance) / n
+	slope = sum((c - mean_c) * (a - mean_a) for c, a in zip(concentration, absorbance)) / sum((c - mean_c) ** 2 for c in concentration)
+	print(f"molar absorptivity = {slope:.2f} L/(mol·cm)")
+
+Callout {Kind: Warning}: Sources of error
+	- Fingerprints on the cuvette raise every reading.
+	- Above about 1.5 the meter's readings stop being linear: dilute first.
+
+## Conclusion
+
+The readings lie on a straight line through the origin, as the law says, giving {Math: \varepsilon \approx 2.47} L mol⁻¹ cm⁻¹.
+
+**Next:** [[Planner]] · Back to [[Lecture]] · [[Welcome]]

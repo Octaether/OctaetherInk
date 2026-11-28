@@ -170,7 +170,7 @@ describe('scene', () => {
 	it('renders SVG with source spans and HTML labels', () => {
 		const html = renderScene(buildScene(mechanism), { resolveColor: () => undefined, renderLabel: (content, offset) => `<b data-at="${offset}">${content}</b>` });
 		expect(html).toContain('<svg class="oi-chem-svg"');
-		expect(html).toContain('class="oi-chem-atom"');
+		expect(html).toContain('class="oi-chem-atom oi-chem-plain" data-element="O"');
 		expect(html).toContain('class="oi-chem-curve"');
 		expect(html).toMatch(/<g class="oi-chem-bond" data-oi-s="\d+" data-oi-e="\d+">/);
 		expect(html).toContain(`<b data-at="${mechanism.indexOf('backside')}">backside **attack**</b>`);

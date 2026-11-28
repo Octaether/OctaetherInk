@@ -69,6 +69,13 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	let altInner: string | undefined;
 	let altKey: string | undefined;
 
+	/** The part of the window where a block can be seen: its page's scrolling area (each pane has its own). */
+	const visibleRect = (element: Element): { top: number; right: number; bottom: number; left: number } => {
+		const area = element.closest('.view-content') ?? view;
+		const rect = area?.getBoundingClientRect();
+		return rect ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left } : { top: 0, right: innerWidth, bottom: innerHeight, left: 0 };
+	};
+
 	const firstLineRect = (frame: HTMLElement): DOMRect => {
 		const content = frame.querySelector<HTMLElement>(':scope > .oi-content');
 		const rect = content?.getBoundingClientRect();
@@ -101,19 +108,34 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		const rect = frame.getBoundingClientRect();
 		const outer = (frame.parentElement ?? host.root).getBoundingClientRect();
-		const pad = 6.5;
+		// a card on a Masonry wall or a Board sits close to the next: its box hugs it instead of standing out
+		const parent = option.model()?.parentOf(key);
+		const tight = parent ? isMasonry(parent) || fixedType(parent.type) : rootLayout().masonry || fixedType(rootLayout().type);
+		box.classList.toggle('hover-box-tight', tight);
+		const pad = tight ? 1 : 6.5;
 		// a Full width block is meant to be wider than the text: its box follows it
 		const wide = frame.classList.contains('oi-wide');
 		const left = wide ? rect.left - pad : Math.max(rect.left - pad, outer.left - pad);
 		const right = wide ? rect.right + pad : Math.min(rect.right + pad, outer.right + pad);
 		const top = rect.top - pad;
 		const bottom = rect.bottom + pad;
+		// the box is drawn over everything: cut it where the page scrolls under the tab bar and header
+		const clip = visibleRect(frame);
+		if (bottom <= clip.top || top >= clip.bottom || right <= clip.left || left >= clip.right) {
+			box.hidden = true;
+			return;
+		}
+		const cut = { top: Math.max(0, clip.top - top), right: Math.max(0, right - clip.right), bottom: Math.max(0, bottom - clip.bottom), left: Math.max(0, clip.left - left) };
 		box.hidden = false;
 		box.classList.toggle('hover-box-strong', strong);
 		box.style.left = `${left}px`;
 		box.style.top = `${top}px`;
 		box.style.width = `${Math.max(0, right - left)}px`;
 		box.style.height = `${Math.max(0, bottom - top)}px`;
+		box.style.clipPath = cut.top || cut.right || cut.bottom || cut.left ? `inset(${cut.top}px ${cut.right}px ${cut.bottom}px ${cut.left}px)` : '';
+		// the type's badge sits on the top edge; when that edge is cut it moves just inside
+		box.classList.toggle('hover-box-cut', cut.top > 0);
+		tag.style.top = cut.top > 0 ? `${cut.top + 4}px` : '';
 		tag.textContent = strong ? (option.model()?.get(key)?.type ?? '') : '';
 		tag.hidden = !strong;
 	};
@@ -129,6 +151,12 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		const rect = frame.getBoundingClientRect();
 		const line = firstLineRect(frame);
+		const clip = visibleRect(frame);
+		// the ⋮⋮ stands by the first line: none when that line is scrolled out of sight
+		if (line.top < clip.top || line.top + 20 > clip.bottom) {
+			gutter.hidden = true;
+			return;
+		}
 		gutter.hidden = false;
 		gutter.style.left = `${Math.max(2, rect.left - gutter.offsetWidth - 4)}px`;
 		gutter.style.top = `${line.top + Math.min(Math.max((Math.min(line.height, 40) - 24) / 2, 0), 8)}px`;
@@ -427,10 +455,15 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			dropLine.style.top = `${rect.top}px`;
 			dropLine.style.width = '3px';
 			dropLine.style.height = `${Math.max(24, rect.height)}px`;
+			const clip = visibleRect(frame);
+			const cutTop = Math.max(0, clip.top - rect.top);
+			const cutBottom = Math.max(0, rect.top + Math.max(24, rect.height) - clip.bottom);
+			dropLine.style.clipPath = cutTop || cutBottom ? `inset(${cutTop}px 0 ${cutBottom}px 0)` : '';
 			if (!value.across) frame.classList.add('oi-drop-into');
 			return;
 		}
 		dropLine.style.height = '';
+		dropLine.style.clipPath = '';
 		let left = rect.left;
 		let top = value.mode === 'Before' ? rect.top - 4 : rect.bottom + 3;
 		if (value.mode === 'Into' || value.mode === 'First') {
@@ -441,6 +474,9 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		dropLine.style.left = `${left}px`;
 		dropLine.style.width = `${Math.max(48, rect.right - left)}px`;
 		dropLine.style.top = `${top}px`;
+		// a line for a block scrolled under the tab bar would be drawn over it
+		const clip = visibleRect(frame);
+		dropLine.hidden = top < clip.top - 2 || top > clip.bottom;
 	};
 
 	/** The zoom a Board's area has when it shrinks to fit its column. */
@@ -729,6 +765,44 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		},
 		true,
 	);
+	// the blocks move under a still mouse (an undo, a picture loading, a theme or layout switched): the box
+	// and the ⋮⋮ go to the block now under it, as after a scroll, instead of staying where the old one was
+	let followFrame = 0;
+	const reHit = (): void => {
+		if (dragKey || press || option.readOnly()) return;
+		const target = pointer ? document.elementFromPoint(pointer.x, pointer.y) : null;
+		// on the ⋮⋮ (or on the way to it): it stays with its block, wherever that went
+		if (hoverKey && pointer && target && (gutter.contains(target) || inCorridor(pointer.x, pointer.y))) {
+			if (host.frameOf(hoverKey)) show(hoverKey);
+			else hide();
+			return;
+		}
+		const key = target && host.root.contains(target) ? host.keyAt(target) : undefined;
+		if (key) show(key);
+		else hide();
+	};
+	const follow = (): void => {
+		if (followFrame || (box.hidden && gutter.hidden)) return;
+		followFrame = requestAnimationFrame(() => {
+			followFrame = 0;
+			reHit();
+		});
+	};
+	if (typeof MutationObserver === 'function') {
+		new MutationObserver(follow).observe(host.root, { childList: true, subtree: true });
+		// a theme or layout switched: everything moves, sliding a moment; the box comes back once it has settled
+		let settleTimer: number | undefined;
+		new MutationObserver((recordList) => {
+			// a theme applied again as it was (a setting saved) moves nothing
+			if (!recordList.some((record) => document.documentElement.getAttribute(record.attributeName!) !== record.oldValue)) return;
+			if (box.hidden && gutter.hidden) return;
+			box.hidden = true;
+			gutter.hidden = true;
+			window.clearTimeout(settleTimer);
+			settleTimer = window.setTimeout(reHit, 380);
+		}).observe(document.documentElement, { attributes: true, attributeOldValue: true, attributeFilter: ['data-oi-theme', 'data-oi-mode', 'data-oi-ribbon', 'data-oi-sidebar', 'data-oi-tab', 'data-oi-tree', 'data-oi-page'] });
+	}
+	if (typeof ResizeObserver === 'function') new ResizeObserver(follow).observe(host.root);
 	return {
 		hide,
 		/** After the handle setting changed. */

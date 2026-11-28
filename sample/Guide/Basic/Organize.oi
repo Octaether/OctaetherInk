@@ -1,0 +1,90 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Basic]
+
+Where notes live and how to move around them: vaults, files, tabs, panes, search, links, and the graph.
+
+## Try it
+
+1. **Open a note in a new tab:** `Ctrl`+click [[Text]]. It opens behind this one, as a browser does; click its tab to see it.
+2. **Split the screen:** right-click this note's tab → *Split right* (`Ctrl+\`). Drag a tab onto a side of a pane for another split, or onto its middle to join its tabs.
+3. **See this note as text beside itself:** in the new pane press `Ctrl+Shift+E`. Scroll one side: the other follows to the same place.
+4. **Search every note:** `Ctrl+Shift+F`, then type `plot`. Type `tag:Guide` for the notes with that tag.
+5. **Jump to a note by name:** `Ctrl+O`, type `cal`, `Enter`.
+6. **See the map:** `Ctrl+G` opens the graph. Drag a dot: its neighbors follow on springs. `Esc` comes back.
+
+## Vaults and quick notes
+
+| Where | What it is | Works in |
+|:--|:--|:--|
+| **A vault** | A folder on your disk; every note is a file in it. The app writes only inside one hidden `.oi` folder there | Chrome and Edge (and the desktop app later) |
+| **Quick notes** | Notes kept in this browser, with no folder: jot now, file later (*Move to a folder* makes them a vault) | Every browser, phones too |
+| **One file** | *Open file* edits a single `.oi`, `.md`, or `.txt` | Everywhere |
+
+- The name at the bottom of the sidebar switches vaults, and makes or opens another. The last vault reopens by itself, with its tabs.
+- A vault kept in iCloud Drive, OneDrive, or Dropbox follows you to your other computers, with no account here.
+- Quick notes live only in this browser: clearing its site data deletes them. Move them into a vault, or *Download .zip*.
+
+## Files
+
+- **New note:** `Alt+N` in a browser tab (`Ctrl+N` in the app). It starts as "Untitled" with the name selected: type a name, `Enter`, and write. A blank Untitled note is never kept.
+- **Saving is automatic**, a moment after you stop typing. The status bar at the bottom right shows it; `Ctrl+S` saves now.
+- **Rename** at the top of the note, or with `F2`: `[[links]]` to it are rewritten, and `Ctrl+Z` renames it back.
+- **Move** notes and folders by dragging them in the sidebar; links follow. Right-click a folder for *Folder color*.
+- **Delete** asks first, then moves the file to the vault's trash (`.oi/Trash`). The message after it has **Undo**.
+- Pictures, videos, and sounds open in a tab of their own: click `Octahedron.svg` in the sidebar. A `.csv` or Excel file opens as a table.
+
+## Tabs and panes
+
+- **A click** shows a note in the tab in front; **a double-click** in the sidebar gives it a tab of its own; **`Ctrl`+click** or a middle-click opens it in a tab behind.
+- Drag a tab to reorder it, or onto a pane (see *Try it*). Middle-click or `Alt+W` closes one. Each tab has its own **Back** and **Forward** (`Ctrl+Alt+←`, `Ctrl+Alt+→`).
+- **The same note in two panes is one note:** one save, one undo, each change in both at once.
+- Drag the line between two panes to share the room; double-click it to share evenly.
+
+## Find, search, and links
+
+| What | Keys |
+|:--|:--|
+| Find in this note, and replace | `Ctrl+F`, `Ctrl+H` |
+| Search every note (`tag:Exam` for a tag; `tag:` alone lists every tag) | `Ctrl+Shift+F` |
+| Quick switcher (a new name makes a note) | `Ctrl+O` |
+| Graph view | `Ctrl+G` |
+
+- `[[Note]]` links to a note, `[[Note|a label]]` with your own words. A link to a note that isn't there offers to make it.
+- `#Tag` and `#[Two Words]` are tags. In search, right-click a tag for its color or *Rename everywhere*.
+
+## Hotkeys and the command palette
+
+`Ctrl+P` opens the **command palette**: every command, searchable, with its key. A few to know:
+
+| Action | Keys | Action | Keys |
+|:--|:--|:--|:--|
+| Undo, redo | `Ctrl+Z`, `Ctrl+Shift+Z` | Bold, italic | `Ctrl+B`, `Ctrl+I` |
+| Edit ⇄ Read, Source | `Ctrl+E`, `Ctrl+Shift+E` | Link | `Ctrl+K` |
+| Setting | `Ctrl+,` | Duplicate a block | `Ctrl+D` |
+| Add a property | `Ctrl+;` | Ask AI | `Ctrl+J` |
+
+*Setting → Hotkey* changes any key, like a game's controls screen: **+** records keys, a key used twice turns red, and **↺** restores the default. A **macro** is a command of your own made of several (for example: switch to Read and turn line numbers on), with a key of its own.
+
+## Setting
+
+`Ctrl+,` opens Setting. Every setting explains itself, and `Ctrl+Z` takes back the last one you changed.
+
+- **Editor:** click to edit with one or two clicks, the view notes open in, readable line width, the block handle.
+- **File:** where new notes and pasted pictures go, what Delete does.
+- **Appearance:** the theme and light or dark, the accent and background colors, the text size, the language (English or 简体中文), the status bar.
+- **Module** and **Plugin:** every kind of block and every function of the app has a page with its switch and its settings. A module switched off keeps its blocks' text, in a dashed box.
+
+In a vault, settings and hotkeys are also kept in the vault (`.oi/Setting.oi`, `.oi/Hotkey.oi`), so they travel with it.
+
+## Export and import
+
+- A note: ⋯ → *Export* → the `.oi` file, **Markdown** (with pictures of what Markdown can't hold, in a `.zip`), a **picture**, or **PDF** (print).
+- A block: right-click → *Save as picture*.
+- A vault: its name at the bottom of the sidebar → *Export this vault as .zip*, and *Import a vault from .zip*.
+
+**Next:** [[Theme]] · Back to [[Write]] · [[Welcome]]

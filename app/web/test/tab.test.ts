@@ -190,7 +190,7 @@ describe('panes', () => {
 		other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
 		await settle(12);
 		expect(workspace.paneId).toBe(workspace.paneList[0]!.id);
-		expect(app.view()).toBe('Edit');
+		expect(app.viewMode).toBe('Edit');
 		expect(document.querySelector('.pane.focused #viewContent')).not.toBeNull();
 		// remembered with the panes
 		const kept = JSON.parse(localStorage.getItem('OctaetherInk.Tab.tabs')!) as { paneList: { pathList: string[]; mode?: string }[]; layout: unknown };

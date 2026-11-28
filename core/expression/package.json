@@ -5,6 +5,7 @@
 	"description": "OI expressions: math and data formulas parsed into a tree and compiled to functions, with no eval (Table formulas, Plot)",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	}

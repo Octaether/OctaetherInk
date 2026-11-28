@@ -5,6 +5,7 @@
 	"description": "OI HTML module: a block of HTML, cleaned of anything that could run or reach outside it",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

@@ -113,3 +113,29 @@ describe('inline format', () => {
 		expect(colorRange(colored.text, 2, 22, undefined).text).toBe('a hot day');
 	});
 });
+
+describe('Backspace and Delete beside a block that is not text', () => {
+	it('finds the table above instead of joining the text over it', async () => {
+		const { blockAcrossBackward } = await import('../src');
+		const note = model('Above\n\nTable:\n\ta,b\n\nBelow\n');
+		expect(blockAcrossBackward(note, key(note, 2))).toBe(key(note, 1));
+		// text above: the usual join
+		const plain = model('One\n\nTwo\n');
+		expect(blockAcrossBackward(plain, key(plain, 1))).toBeUndefined();
+	});
+
+	it('keeps a callout’s first line to its own Backspace', async () => {
+		const { blockAcrossBackward } = await import('../src');
+		const note = model('Callout {Kind: Note}: Title\n\tInside\n');
+		const inside = note.document.itemList[0]!.childList[0]!.key;
+		expect(blockAcrossBackward(note, inside)).toBeUndefined();
+	});
+
+	it('joins the next paragraph on Delete, or selects the block after', async () => {
+		const { mergeForward } = await import('../src');
+		const note = model('One\n\nTwo\n\nMath: x\n');
+		expect(mergeForward(note, key(note, 0))).toEqual({ key: key(note, 0), caret: 3 });
+		expect(note.serialize()).toBe('OneTwo\n\nMath: x\n');
+		expect(mergeForward(note, key(note, 0))).toEqual({ select: key(note, 1) });
+	});
+});

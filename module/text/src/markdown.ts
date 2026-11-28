@@ -35,7 +35,7 @@ export function inlineStyle(property: PropertyMap, resolveColor: (value: string)
 	const background = property.get('Background');
 	if (typeof background === 'string') {
 		const resolved = resolveColor(background);
-		if (resolved) declarationList.push(`background: ${resolved}`, 'border-radius: 3px', 'padding: 0 0.15em');
+		if (resolved) declarationList.push(`background: ${resolved}`, 'border-radius: var(--oi-radius-inline, 4px)', 'padding: 0 0.15em');
 	}
 	const weight = property.get('Weight');
 	if (weight === 'Bold' || weight === 700) declarationList.push('font-weight: 700');
@@ -310,7 +310,7 @@ function renderTable(lineList: readonly string[], offsetList: readonly number[],
 		.slice(2)
 		.map((line, index) => `<tr>${splitRow(line, offsetList[index + 2]!).map((item, cellIndex) => cell('td', item, cellIndex)).join('')}</tr>`)
 		.join('');
-	return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+	return `<div class="oi-text-table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function lines(source: string): { lineList: string[]; offsetList: number[] } {

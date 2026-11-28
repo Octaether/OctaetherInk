@@ -7,7 +7,8 @@
 import { tr } from '@octaether/core-sdk';
 import { type Connection, hostOf, providerOf } from './connection';
 import { ProviderError, effortBody, fallbackModel, header, outputRoom, post, readEventStream } from './provider';
-import type { ToolDefinition, ToolOutput } from './tool';
+import { pictureBlock, pictureCount, pictureListOf, pictureStub, textOfContent } from './picture';
+import { type ToolDefinition, type ToolOutput, toolByName } from './tool';
 
 /** A content block as Anthropic's API has it: text, thinking, tool_use, tool_result, image, server tools' blocks. */
 export type Block = { type: string } & Record<string, unknown>;
@@ -57,14 +58,23 @@ function webToolList(model: string): Block[] {
 	return [{ type: 'web_search_20250305', name: 'web_search' }];
 }
 
-/** A tool result block for the API. */
+/**
+ * A tool result block for the API. A picture goes with it to a model that reads pictures there; for one that
+ * doesn't, it is kept as the chat's own mark (`oiShot`, never sent), so the chat still shows what was taken.
+ */
 export function toolResultBlock(id: string, output: ToolOutput, picture: boolean): Block {
 	const content: Block[] = [{ type: 'text', text: output.text || '(empty)' }];
 	if (picture && output.picture) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: output.picture } });
-	return { type: 'tool_result', tool_use_id: id, content, ...(output.isError ? { is_error: true } : {}) };
+	return { type: 'tool_result', tool_use_id: id, content, ...(output.isError ? { is_error: true } : {}), ...(!picture && output.picture ? { oiShot: output.picture } : {}) };
 }
 
 // ---------------------------------------------------------------- Anthropic
+
+/** A block without OI's own marks (keys starting with `oi`). */
+function apiBlock(block: Block): Block {
+	if (!Object.keys(block).some((key) => /^oi[A-Z]/.test(key))) return block;
+	return Object.fromEntries(Object.entries(block).filter(([key]) => !/^oi[A-Z]/.test(key))) as Block;
+}
 
 export function anthropicRequest(run: Pick<AgentRun, 'connection' | 'system' | 'turnList' | 'toolList' | 'web'>): { url: string; header: Record<string, string>; body: Record<string, unknown> } {
 	const { connection } = run;
@@ -81,7 +91,9 @@ export function anthropicRequest(run: Pick<AgentRun, 'connection' | 'system' | '
 			system: [{ type: 'text', text: run.system, cache_control: { type: 'ephemeral' } }],
 			cache_control: { type: 'ephemeral' },
 			// another provider's reasoning (a chat begun with DeepSeek) is not Claude's to read back
-			messages: run.turnList.map((turn) => ({ role: turn.role, content: turn.content.filter((block) => block.type !== 'reasoning' && block.type !== 'openai_item') })),
+			// and OI's own marks on a block (oiBroken) are not the API's: blocks go back exactly as it sent them
+			// a picture the AI made goes back as a line saying so (no API takes an assistant's picture)
+			messages: run.turnList.map((turn) => ({ role: turn.role, content: turn.content.filter((block) => block.type !== 'reasoning' && block.type !== 'openai_item').map((block) => (block.type === 'oi_image' ? pictureStub(block) : apiBlock(block))) })),
 			...(toolList.length > 0 ? { tools: toolList } : {}),
 			...(fallbackModel.test(connection.model) ? { fallbacks: 'default' } : {}),
 			...effortBody(connection),
@@ -105,9 +117,12 @@ async function anthropicTurn(run: AgentRun): Promise<{ content: Block[]; stop: s
 		}
 		if (event.type === 'error') throw new ProviderError('Server', `${tr`${hostOf(run.connection)} stopped the answer.`}${event.error?.message ? ` (${event.error.message})` : ''}`);
 		if (event.type === 'content_block_start') {
-			const block = { ...(event.content_block as Block) };
+			const sent = event.content_block as Block;
+			// a picture in the answer is kept as the chat keeps pictures
+			const picture = sent.type === 'image' ? pictureListOf([{ data: (sent.source as { data?: unknown } | undefined)?.data, mime_type: (sent.source as { media_type?: unknown } | undefined)?.media_type }])[0] : undefined;
+			const block = picture ? pictureBlock(picture, pictureCount(run.turnList) + blockList.filter((item) => item?.type === 'oi_image').length + 1) : { ...sent };
+			// a call's input streams in as JSON pieces, or (server tools) comes whole here: kept as sent unless pieces arrive
 			blockList[event.index as number] = block;
-			if ('input' in block && (block.type === 'tool_use' || block.type === 'server_tool_use')) partialMap.set(event.index as number, '');
 			run.onBlock?.(block);
 		} else if (event.type === 'content_block_delta') {
 			const block = blockList[event.index as number];
@@ -123,16 +138,16 @@ async function anthropicTurn(run: AgentRun): Promise<{ content: Block[]; stop: s
 		} else if (event.type === 'content_block_stop') {
 			const partial = partialMap.get(event.index as number);
 			const block = blockList[event.index as number];
-			if (partial !== undefined && block) {
+			if (partial !== undefined && partial.trim() !== '' && block) {
 				try {
-					block.input = partial.trim() === '' ? {} : JSON.parse(partial);
+					block.input = JSON.parse(partial);
 				} catch {
 					// cut off or broken: the call gets an error result instead of running
 					block.input = {};
 					block.oiBroken = true;
 				}
-				partialMap.delete(event.index as number);
 			}
+			partialMap.delete(event.index as number);
 			run.onChange?.();
 		} else if (event.type === 'message_delta' && event.delta?.stop_reason) stop = String(event.delta.stop_reason);
 	}
@@ -150,7 +165,10 @@ export function openAIMessageList(system: string, turnList: readonly Turn[], rea
 	const list: Record<string, unknown>[] = [{ role: 'system', content: system }];
 	for (const turn of turnList) {
 		if (turn.role === 'assistant') {
-			const text = turn.content.filter((block) => block.type === 'text').map((block) => String(block.text ?? '')).join('');
+			const text = turn.content
+				.filter((block) => block.type === 'text' || block.type === 'oi_image')
+				.map((block) => String((block.type === 'oi_image' ? pictureStub(block) : block).text ?? ''))
+				.join('');
 			const callList = turn.content.filter((block) => block.type === 'tool_use').map((block) => ({ id: String(block.id), type: 'function', function: { name: String(block.name), arguments: JSON.stringify(block.input ?? {}) } }));
 			const thought = turn.content.filter((block) => block.type === 'reasoning').map((block) => String(block.text ?? '')).join('');
 			list.push({ role: 'assistant', content: text || null, ...(reasoning && thought ? { reasoning_content: thought } : {}), ...(callList.length > 0 ? { tool_calls: callList } : {}) });
@@ -200,6 +218,7 @@ async function openAITurn(run: AgentRun): Promise<{ content: Block[]; stop: stri
 	const text: Block = { type: 'text', text: '' };
 	const thought: Block = { type: 'reasoning', text: '' };
 	const callList: { id: string; name: string; argument: string }[] = [];
+	const pictureList: Block[] = [];
 	let stop = 'end_turn';
 	let started = false;
 	for await (const { data } of readEventStream(response.body)) {
@@ -219,7 +238,14 @@ async function openAITurn(run: AgentRun): Promise<{ content: Block[]; stop: stri
 			if (String(thought.text) === '') run.onBlock?.(thought);
 			thought.text = `${String(thought.text)}${thinking}`;
 		}
-		const piece = choice.delta?.content as string | null | undefined;
+		// content is text, or (models that draw) a list of parts with pictures among them
+		const raw = choice.delta?.content as unknown;
+		const piece = typeof raw === 'string' ? raw : textOfContent(raw);
+		for (const picture of [...pictureListOf(Array.isArray(raw) ? raw.filter((part) => part?.type !== 'text') : []), ...pictureListOf(choice.delta?.images), ...pictureListOf(choice.message?.images)]) {
+			const block = pictureBlock(picture, pictureCount(run.turnList) + pictureList.length + 1);
+			pictureList.push(block);
+			run.onBlock?.(block);
+		}
 		if (piece) {
 			if (!started) {
 				started = true;
@@ -237,7 +263,7 @@ async function openAITurn(run: AgentRun): Promise<{ content: Block[]; stop: stri
 		}
 		if (choice.finish_reason) stop = choice.finish_reason === 'tool_calls' ? 'tool_use' : choice.finish_reason === 'length' ? 'max_tokens' : choice.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
 	}
-	const content: Block[] = [...(String(thought.text) !== '' ? [thought] : []), ...(String(text.text) !== '' ? [text] : [])];
+	const content: Block[] = [...(String(thought.text) !== '' ? [thought] : []), ...(String(text.text) !== '' ? [text] : []), ...pictureList];
 	for (const call of callList.filter(Boolean)) {
 		let input: Record<string, unknown> = {};
 		let broken = false;
@@ -272,6 +298,7 @@ export function responsesInput(turnList: readonly Turn[]): Record<string, unknow
 		if (turn.role === 'assistant') {
 			for (const block of turn.content) {
 				if (block.type === 'openai_item' && block.item) list.push(block.item as Record<string, unknown>);
+				else if (block.type === 'oi_image') list.push({ role: 'assistant', content: String(pictureStub(block).text) });
 				else if (block.type === 'text' && String(block.text ?? '') !== '') list.push({ role: 'assistant', content: String(block.text) });
 				else if (block.type === 'tool_use') list.push({ type: 'function_call', call_id: String(block.id), name: String(block.name), arguments: JSON.stringify(block.input ?? {}) });
 			}
@@ -374,7 +401,15 @@ async function responsesTurn(run: AgentRun): Promise<{ content: Block[]; stop: s
 			const item = event.item as Record<string, any>;
 			// reasoning goes back as it came (encrypted), placed before what it led to
 			if (item.type === 'reasoning') content.push({ type: 'openai_item', item });
-			else if (item.type === 'function_call') {
+			else if (item.type === 'image_generation_call') {
+				// OpenAI's image tool: the picture comes whole, as base64
+				const picture = pictureListOf([{ result: item.result, mime_type: item.output_format ? `image/${String(item.output_format).replace('jpg', 'jpeg')}` : undefined }])[0];
+				if (picture) {
+					const block = pictureBlock(picture, pictureCount(run.turnList) + content.filter((entry) => entry.type === 'oi_image').length + 1);
+					content.push(block);
+					run.onBlock?.(block);
+				}
+			} else if (item.type === 'function_call') {
 				const call = callMap.get(String(item.id));
 				if (call && typeof item.arguments === 'string') call.argument = item.arguments;
 			}
@@ -452,7 +487,7 @@ export async function runAgent(run: AgentRun): Promise<AgentStop> {
 		let stopped = false;
 		for (const block of callList) {
 			const id = String(block.id);
-			const picture = anthropic && block.name === 'view_note';
+			const picture = anthropic && toolByName.get(String(block.name))?.picture === true;
 			if (stopped || run.signal.aborted) {
 				stopped = true;
 				resultList.push(toolResultBlock(id, { text: 'Stopped by the user before this ran.', isError: true }, false));

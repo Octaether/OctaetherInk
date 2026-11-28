@@ -9,11 +9,12 @@
 //   ready       gradients to start from; Reverse turns it around
 // Any module asks for it through the `GradientPicker` extension, as for one color through `ColorPicker`.
 
+import { readJson, writeJson } from './storage';
 import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, escapeHtml, gradientCssText, readGradient, t, tr, writeGradient } from '@octaether/core-sdk';
 
 export const gradientStyle = `
-.oi-gradient { width: 300px; }
-.oi-gradient-bar { position: relative; height: 26px; border-radius: 7px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); cursor: copy; }
+.oi-gradient { width: 316px; }
+.oi-gradient-bar { position: relative; height: 26px; border-radius: var(--oi-radius-control, 6px); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); cursor: copy; }
 .oi-gradient-end { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; color: var(--oi-color-text-muted, #777); }
 .oi-gradient-track { position: relative; height: 44px; margin: 0 11px; }
 .oi-gradient-stop { position: absolute; top: 6px; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); touch-action: none; }
@@ -27,15 +28,15 @@ export const gradientStyle = `
 .oi-gradient-moving .oi-gradient-pct { color: var(--oi-color-text, #222); font-weight: 600; }
 .oi-gradient-place { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--oi-color-text-muted, #777); }
 .oi-gradient-place .oi-palette-swatch { width: 18px; height: 18px; }
-.oi-gradient-place input { width: 54px; height: 24px; padding: 0 6px; box-sizing: border-box; font: inherit; color: var(--oi-color-text, #222); background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: 6px; text-align: right; }
+.oi-gradient-place input { width: 54px; height: 24px; padding: 0 6px; box-sizing: border-box; font: inherit; color: var(--oi-color-text, #222); background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); text-align: right; }
 .oi-gradient-place .oi-palette-link { margin-inline-start: auto; }
 .oi-gradient-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .oi-gradient-item { position: relative; }
-.oi-gradient-item > button:first-child { width: 100%; height: 18px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 5px; cursor: pointer; }
+.oi-gradient-item > button:first-child { width: 100%; height: 18px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: var(--oi-radius-highlight, 6px); cursor: pointer; }
 .oi-gradient-item > button:first-child:hover { transform: scale(1.04); }
-.oi-gradient-forget { position: absolute; top: -6px; right: -6px; width: 14px; height: 14px; display: grid; place-items: center; padding: 0; font-size: 9px; line-height: 1; color: var(--oi-color-background, #fff); background: var(--oi-color-text, #222); border: 0; border-radius: 50%; cursor: pointer; opacity: 0; }
+.oi-gradient-forget { position: absolute; top: -6px; right: -6px; width: 14px; height: 14px; display: grid; place-items: center; padding: 0; font-size: 9px; line-height: 1; color: var(--oi-color-background, #fff); background: var(--oi-color-text, #222); border: 0; border-radius: 50%; corner-shape: round; cursor: pointer; opacity: 0; }
 .oi-gradient-item:hover .oi-gradient-forget, .oi-gradient-forget:focus-visible { opacity: 1; }
-.oi-gradient-foot { display: flex; gap: 6px; align-items: center; }
+.oi-gradient-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 `;
 
 /** Ready gradients: from weak to strong. */
@@ -59,7 +60,7 @@ export interface SavedGradient {
 /** Your gradients, kept in this browser (as palettes are). */
 export function readSavedGradient(): SavedGradient[] {
 	try {
-		const data = JSON.parse(localStorage.getItem(storageName) ?? '[]') as unknown;
+		const data = readJson<unknown>(storageName, []);
 		return Array.isArray(data) ? data.filter((item): item is SavedGradient => typeof item?.name === 'string' && Array.isArray(item.stopList) && item.stopList.length >= 2).map((item) => ({ name: item.name, stopList: item.stopList.map(String) })) : [];
 	} catch {
 		return [];
@@ -67,11 +68,8 @@ export function readSavedGradient(): SavedGradient[] {
 }
 
 function writeSavedGradient(list: readonly SavedGradient[]): void {
-	try {
-		localStorage.setItem(storageName, JSON.stringify(list));
-	} catch {
-		// a private window keeps nothing: the gradient still works now
-	}
+	// a private window keeps nothing: the gradient still works now
+	writeJson(storageName, list);
 }
 
 const hex = (value: number): string =>
@@ -165,7 +163,9 @@ export function createGradientPicker(colorPicker: () => ColorPicker | undefined,
 			if (document.getElementById(id)) continue;
 			const tag = document.createElement('style');
 			tag.id = id;
-			tag.textContent = text;
+			tag.textContent = `@layer oi.module {
+${text}
+}`;
 			document.head.append(tag);
 		}
 		const original = option.current && option.current.length >= 2 ? [...option.current] : undefined;
@@ -211,7 +211,11 @@ export function createGradientPicker(colorPicker: () => ColorPicker | undefined,
 				(savedList.length ? `<div class="oi-gradient-list">${listHtml(savedList, 'mine')}</div>` : `<div class="oi-palette-empty">${escapeHtml(t('Save or import gradients to use them again.'))}</div>`) +
 				'</div>' +
 				`<div><div class="oi-palette-label"><span>${escapeHtml(t('Ready'))}</span><button type="button" class="oi-palette-link" data-action="Reverse" title="${escapeHtml(t('Strong colors become weak ones'))}">${escapeHtml(t('Reverse'))}</button></div><div class="oi-gradient-list">${listHtml(readyList, 'ready')}</div></div>` +
-				`<div class="oi-gradient-foot"><button type="button" class="oi-palette-use" data-action="Done">${escapeHtml(t('Done'))}</button><button type="button" class="oi-palette-none" data-action="None">${escapeHtml(option.noneTitle ?? t('No gradient'))}</button></div>`;
+				`<div class="oi-gradient-foot"><button type="button" class="oi-palette-use" data-action="Done">${escapeHtml(t('Done'))}</button>` +
+				// one color instead: the color picker in its place (as the color picker's Gradient opens this one)
+				(option.color ? `<button type="button" class="oi-palette-none" data-action="OneColor">${escapeHtml(option.color.title ?? t('One color'))}</button>` : '') +
+				(option.noneTitle !== undefined || !option.color ? `<button type="button" class="oi-palette-none" data-action="None">${escapeHtml(option.noneTitle ?? t('No gradient'))}</button>` : '') +
+				'</div>';
 			if (focus) menu.querySelector<HTMLInputElement>(`[data-field="${focus}"]`)?.focus();
 		};
 
@@ -357,6 +361,12 @@ export function createGradientPicker(colorPicker: () => ColorPicker | undefined,
 			} else if (action === 'Import') importFile();
 			else if (action === 'Done') finish(writeGradient(stopList));
 			else if (action === 'None') finish(undefined);
+			else if (action === 'OneColor' && option.color) {
+				const one = option.color;
+				// what was changed stays shown until a color is picked there (Esc there leaves it as it was before)
+				close();
+				one.open();
+			}
 		});
 		menu.addEventListener('change', (event) => {
 			const input = event.target as HTMLInputElement;

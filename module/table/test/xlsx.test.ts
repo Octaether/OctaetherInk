@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWorkbook, sheetGrid, writeSheet } from '../src/xlsx';
-import { type ZipEntry, crc32, entryText, readZip, writeZip } from '../src/zip';
+import { type ZipEntry, crc32, entryText, readZip, writeZip } from '@octaether/core-sdk/zip';
 
 const serial = (text: string): number => Date.parse(`${text}T00:00:00Z`) / 86_400_000 + 25569;
 

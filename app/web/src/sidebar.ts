@@ -3,9 +3,11 @@
 // drag into a note) and search across every note. The vault's name sits at the bottom and opens
 // the vault switcher. Notes kept in the browser get a warning on top that can't be missed.
 
+import { readJson, writeJson } from './storage';
 import { t, tr } from '@octaether/core-sdk';
 import { type SortOrder, baseName, extensionOf, isDataFile, isInside, mediaKindOf, parentPath, stemOf } from '@octaether/core-vault';
 import { icon } from './icon';
+import { holdScroll, scrollBoxTo } from './scroll-hold';
 import { Menu, type MenuItem, escapeHtml } from './ui';
 import type { Workspace } from './workspace';
 
@@ -24,6 +26,12 @@ export interface SidebarOption {
 	openSearchResult(path: string, query: string, matchCase: boolean, regex: boolean, how: OpenHow): void;
 	/** A tag's menu (its color, Rename everywhere). */
 	tagMenu?(tag: string, x: number, y: number): void;
+	/** The CSS color a row shows: a folder's own (`own`), or the nearest folder's for a file. */
+	folderColor?(path: string, own: boolean): string | undefined;
+	/** Opens the color menu of a folder. */
+	colorFolder?(path: string, x: number, y: number): void;
+	/** A note's own color, over its folder's. */
+	colorNote?(path: string, x: number, y: number): void;
 	/** The vault switcher, opened from the vault's name at the bottom. */
 	vaultMenu(x: number, y: number): void;
 	copyLink(path: string): void;
@@ -90,6 +98,7 @@ export class Sidebar {
 			`<button type="button" class="vault-button" title="Switch vault" aria-haspopup="menu"><span class="vault-name"></span>${icon.ChevronUpDown}</button>` +
 			'<div class="sidebar-resize" title="Drag to resize"></div>';
 		this.tree = element.querySelector('.file-tree')!;
+		holdScroll(this.tree);
 		this.searchInput = element.querySelector('.search-input')!;
 		this.searchResult = element.querySelector('.search-result')!;
 		this.notice = element.querySelector('.vault-notice')!;
@@ -143,11 +152,7 @@ export class Sidebar {
 	// ------------------------------------------------------------ layout
 
 	private readLayout(): SavedLayout {
-		try {
-			return JSON.parse(localStorage.getItem(layoutKey) ?? '{}') as SavedLayout;
-		} catch {
-			return {};
-		}
+		return readJson<SavedLayout>(layoutKey, {});
 	}
 
 	private saveLayout(): void {
@@ -155,20 +160,20 @@ export class Sidebar {
 		const expanded = { ...(this.layout.expanded ?? {}) };
 		if (id) expanded[id] = [...this.expandedSet];
 		this.layout = { ...this.layout, tab: this.tab, order: this.order, expanded };
-		try {
-			localStorage.setItem(layoutKey, JSON.stringify(this.layout));
-		} catch {
-			// not remembered
-		}
+		writeJson(layoutKey, this.layout);
 	}
 
 	/** Called when a vault opens: restores its open folders, and warns when its notes live in the browser. */
 	attach(): void {
 		const source = this.option.workspace.source;
+		scrollBoxTo(this.tree, 0);
 		this.drawerOpen = false;
 		this.expandedSet = new Set(source ? (this.layout.expanded?.[source.id] ?? []) : []);
-		this.element.querySelector('.vault-name')!.textContent = source?.name ?? 'No vault open';
 		const browser = source?.kind === 'Browser';
+		const name = this.element.querySelector<HTMLElement>('.vault-name')!;
+		// the quick notes' own name, and where they are, in your language (a vault's name is yours)
+		name.textContent = source ? (browser ? t(source.name) : source.name) : t('No vault open');
+		name.dataset.where = browser ? ` · ${t('in this browser')}` : '';
 		this.element.classList.toggle('in-browser', browser);
 		this.element.classList.toggle('no-vault', !this.option.workspace.vault);
 		// quick notes are a few loose notes: no folders to make there
@@ -177,11 +182,11 @@ export class Sidebar {
 		this.element.querySelector('.search-hint')!.textContent = this.option.workspace.vault ? 'Words or tag:Name. Enter opens the first result.' : 'Search looks through the notes of a vault. Open one first.';
 		this.notice.hidden = !browser;
 		this.notice.innerHTML = browser
-			? `<div class="vault-notice-title">${icon.Warning}<span>Kept only in this browser</span></div>` +
-				`<p>Clearing this site’s data deletes these notes. There is no trash: a deleted note comes back only with the Undo button shown for a few seconds right after. ${this.option.canOpenFolder ? 'Move them to a folder to keep them.' : 'Download them now and then to keep a copy.'}</p>` +
+			? `<div class="vault-notice-title">${icon.Warning}<span>${escapeHtml(t('Kept only in this browser'))}</span></div>` +
+				`<p>${escapeHtml(t('Clearing this site’s data deletes these notes. There is no trash: a deleted note comes back only with the Undo button shown for a few seconds right after.'))} ${escapeHtml(t(this.option.canOpenFolder ? 'Move them to a folder to keep them.' : 'Download them now and then to keep a copy.'))}</p>` +
 				'<div class="vault-notice-row">' +
-				(this.option.canOpenFolder ? `<button type="button" class="vault-notice-button" data-notice="Move">${icon.FolderOpen}<span>Move to a folder</span></button>` : '') +
-				`<button type="button" class="vault-notice-button" data-notice="Download">${icon.Download}<span>Download .zip</span></button></div>`
+				(this.option.canOpenFolder ? `<button type="button" class="vault-notice-button" data-notice="Move">${icon.FolderOpen}<span>${escapeHtml(t('Move to a folder'))}</span></button>` : '') +
+				`<button type="button" class="vault-notice-button" data-notice="Download">${icon.Download}<span>${escapeHtml(t('Download .zip'))}</span></button></div>`
 			: '';
 		this.searchInput.value = '';
 		this.searchResult.replaceChildren();
@@ -276,34 +281,52 @@ export class Sidebar {
 				const name = folderRow ? baseName(entry.path) : note ? stemOf(entry.path) : baseName(entry.path);
 				const renaming = this.renamePath === entry.path;
 				const nameHtml = renaming ? `<input class="tree-rename" value="${escapeHtml(name)}" aria-label="New name" spellcheck="false">` : `<span class="tree-name">${escapeHtml(name)}</span>`;
+				// a folder's color (its own, or the folder's around a file): themes draw it as they like
+				const color = this.option.folderColor?.(entry.path, false);
+				// a folder's own color, or a note's
+				const own = this.option.folderColor?.(entry.path, true) !== undefined;
 				rowList.push(
-					`<div class="tree-item${folderRow ? ' tree-folder' : ''}${entry.path === current ? ' active' : ''}${entry.pending ? ' pending' : ''}${!folderRow && !note ? (mediaKindOf(entry.path) || isDataFile(entry.path) ? ' media' : ' other') : ''}" role="treeitem" data-path="${escapeHtml(entry.path)}" data-kind="${entry.kind}"${folderRow ? ` aria-expanded="${open}"` : ''} draggable="${!renaming && !entry.pending}" style="--depth: ${depth}">` +
+					`<div class="tree-item${folderRow ? ' tree-folder' : ''}${entry.path === current ? ' active' : ''}${entry.pending ? ' pending' : ''}${!folderRow && !note ? (mediaKindOf(entry.path) || isDataFile(entry.path) ? ' media' : ' other') : ''}${color ? ' colored' : ''}${own ? ' own-color' : ''}" role="treeitem" data-oi-part="TreeRow" data-path="${escapeHtml(entry.path)}" data-kind="${entry.kind}" data-depth="${depth}"${entry.path === current ? ' data-active' : ''}${folderRow ? ` aria-expanded="${open}"` : ''} draggable="${!renaming && !entry.pending}" style="--depth: ${depth}${color ? `; --oi-folder-color: ${escapeHtml(color)}` : ''}">` +
 						`<span class="tree-chevron">${folderRow ? (open ? icon.ChevronDown : icon.Chevron) : ''}</span>${nameHtml}</div>`,
 				);
 				if (open) walk(entry.path, depth + 1);
 			}
 		};
 		walk('', 0);
-		this.tree.innerHTML = rowList.length > 0 ? rowList.join('') : '<div class="tree-empty">No note yet. Make one with the button above or Alt+N.</div>';
+		this.tree.innerHTML = rowList.length > 0 ? rowList.join('') : `<div class="tree-empty">${escapeHtml(t('No note yet. Make one with the button above or Alt+N.'))}</div>`;
 		const input = this.tree.querySelector<HTMLInputElement>('.tree-rename');
 		if (input) {
 			input.focus();
 			input.select();
-			const finish = (keep: boolean): void => {
+			const finish = (how: 'Enter' | 'Escape' | 'Blur'): void => {
 				const path = this.renamePath;
+				if (path === undefined) return;
 				this.renamePath = undefined;
-				if (!keep || !path || input.value.trim() === '') {
+				const name = input.value.trim();
+				if (path === this.newFolderPath) {
+					this.newFolderPath = undefined;
+					// a folder just made and left as it came (Escape, or clicked away from Untitled) goes, as a blank new note does
+					const untouched = how === 'Escape' || name === '' || (how === 'Blur' && name === input.defaultValue);
+					void this.option.workspace.settleNewFolder(path, untouched ? undefined : name).then(() => this.render());
+					return;
+				}
+				if (how === 'Escape' || name === '') {
 					this.render();
 					return;
 				}
-				void this.option.workspace.rename(path, input.value.trim()).then(() => this.render());
+				void this.option.workspace.rename(path, name).then(() => this.render());
 			};
 			input.addEventListener('keydown', (event) => {
-				if (event.key === 'Enter') finish(true);
-				if (event.key === 'Escape') finish(false);
+				if (event.key === 'Enter') finish('Enter');
+				if (event.key === 'Escape') finish('Escape');
+				// Ctrl+Z with nothing typed (or all of it taken back): as Escape, so a folder just made goes again
+				if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && input.value === input.defaultValue) {
+					event.preventDefault();
+					finish('Escape');
+				}
 				event.stopPropagation();
 			});
-			input.addEventListener('blur', () => finish(true));
+			input.addEventListener('blur', () => finish('Blur'));
 		}
 	}
 
@@ -323,10 +346,14 @@ export class Sidebar {
 		this.reveal(path);
 	}
 
+	/** A folder just made, being named (named, it stays; left as it came, it goes). */
+	private newFolderPath: string | undefined;
+
 	private async newFolder(parent: string): Promise<void> {
 		const path = await this.option.workspace.createFolder(parent);
 		if (!path) return;
 		this.expandedSet.add(parent);
+		this.newFolderPath = path;
 		this.startRename(path);
 	}
 
@@ -371,6 +398,16 @@ export class Sidebar {
 			if (workspace.source?.kind !== 'Browser') itemList.push({ title: 'New folder', icon: icon.FolderPlus, run: () => void this.newFolder(folder) });
 			if (path && row?.classList.contains('pending') === false) {
 				if (row.dataset.kind === 'File' && this.canOpen(path)) itemList.unshift({ title: 'Open', run: () => this.open(path, 'Here') }, { title: 'Open in a new tab', run: () => this.open(path, 'NewTab') });
+				if (row.dataset.kind === 'Folder' && this.option.colorFolder) {
+					const x = event.clientX;
+					const y = event.clientY;
+					itemList.push({ title: 'Folder color', separatorBefore: true, run: () => this.option.colorFolder?.(path, x, y) });
+				}
+				if (row.dataset.kind === 'File' && path.endsWith('.oi') && this.option.colorNote) {
+					const x = event.clientX;
+					const y = event.clientY;
+					itemList.push({ title: 'Note color', separatorBefore: true, run: () => this.option.colorNote?.(path, x, y) });
+				}
 				itemList.push(
 					{ title: 'Rename', hint: 'F2', separatorBefore: true, run: () => this.startRename(path) },
 					...(row.dataset.kind === 'File' ? [{ title: 'Copy link', run: () => this.option.copyLink(path) }] : []),
@@ -452,7 +489,9 @@ export class Sidebar {
 			const start = event.clientX;
 			const startWidth = this.element.getBoundingClientRect().width;
 			const move = (moveEvent: PointerEvent): void => {
-				const width = Math.max(180, Math.min(520, startWidth + moveEvent.clientX - start));
+				// a sidebar on the right grows to the left
+				const way = document.documentElement.dataset.oiSidebar === 'Right' ? -1 : 1;
+				const width = Math.max(180, Math.min(520, startWidth + (moveEvent.clientX - start) * way));
 				this.element.style.width = `${width}px`;
 				this.layout.width = width;
 			};

@@ -1,0 +1,84 @@
+---
+Created: 2026-09-30 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Math
+
+The **Math** module turns TeX into equations the browser lays out itself (MathML), so they follow the theme and the text size, and stay sharp at any zoom. Click any part of an equation to edit that exact spot. Chemistry has its own note, [[Chemistry]].
+
+Math: \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+
+## Try it
+
+1. Click the `\sqrt{\pi}` in the equation above: the source opens with the caret there. Change `2` to `4` and press `Esc`.
+2. On an empty line type `$$`, then `Enter`: a math block. Type `\frac{a}{b}` and `Esc`.
+3. In a sentence, type `{Math: x^2}` (or select text and press `Ctrl+Shift+M`).
+4. Add `{Numbered: True}` before a math block's colon: it gets a number at the right.
+
+## In a sentence
+
+Write {Math: E = mc^2} as `{Math: E = mc^2}`, the same way as any other block in a line of text.
+
+## Above, below, or at the side
+
+`^` and `_` go where TeX puts them: at the side in a line, above and below a sum on its own line. Double them to put one right above or below anything, in a line too: {Math: \sum__{k=1}^^n k} is `\sum__{k=1}^^n k`, and {Math: x^^*} is `x^^*`. Mixed, the doubled one stacks and the other goes to the side: `\lim__{x\to 0}^2`. For a whole block, `Math {Limit: Above}:` stacks every big operator's (integrals too), and `Limit: Side` puts them all at the side.
+
+Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+
+## Numbers and macros
+
+Math {Numbered: True}:
+	\newcommand{\R}{\mathbb{R}}
+	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+
+Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+
+A `\newcommand` defined in one block works in the blocks after it, in the same note.
+
+## Matrices, cases, and aligned lines
+
+Math:
+	\begin{pmatrix} a & b \\ c & d \end{pmatrix}^{-1} = \frac{1}{ad - bc}\begin{pmatrix} d & -b \\ -c & a \end{pmatrix}
+
+Math:
+	\begin{aligned}
+	(a+b)^2 &= a^2 + 2ab + b^2 \\
+	(a-b)^2 &= a^2 - 2ab + b^2
+	\end{aligned}
+
+Math: |x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
+
+## Color
+
+Math: \textcolor{Accent}{F} = m\,\textcolor{Danger}{a}
+
+A theme color (`Accent`, `Danger`, `Success`) changes with the theme; a hex code (`#3d8a7a`) stays.
+
+## Dollar signs
+
+As in Obsidian, `$$` is an *alias* of `Math:`: put it around an equation, on one line or on lines of their own.
+
+$$
+\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
+$$
+
+A single `$` is always a dollar sign, so prices never turn into math.
+
+## Quick reference
+
+| Write | For |
+|:--|:--|
+| `x^2`, `x_i`, `x_{ij}` | Powers and indices |
+| `\frac{a}{b}`, `\sqrt{x}`, `\sqrt[3]{x}` | Fractions and roots |
+| `\sum`, `\int`, `\prod`, `\lim_{x\to 0}` | Big operators |
+| `x^^a`, `x__b` | Right above, right below |
+| `\alpha \beta \pi \Delta \infty` | Greek letters and symbols |
+| `\mathbf{v}`, `\mathbb{R}`, `\vec{F}`, `\hat{x}` | Styles and accents |
+| `\leq \geq \neq \approx \to \Rightarrow` | Relations and arrows |
+
+Settings: *Setting → Module → Math* (the math font, which equations are numbered, the `$$` alias).
+
+**Next:** [[Chemistry]] · Back to [[Board]] · [[Welcome]]

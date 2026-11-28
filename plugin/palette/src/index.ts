@@ -10,7 +10,8 @@
 //
 // What it gives back is a theme color's name (`Accent`) or `#rrggbb`, so notes keep plain values.
 
-import { type ColorPicker, type GradientPicker, type HotkeyLookup, type PluginDefinition, colorPickerExtension, escapeHtml, gradientPickerExtension, hotkeyExtension, normalizeHex, t, tr } from '@octaether/core-sdk';
+import { readJson, useStorage, writeJson } from './storage';
+import { type ColorPicker, type GradientPicker, type HotkeyLookup, type PluginDefinition, colorPickerExtension, escapeHtml, gradientPickerExtension, hotkeyExtension, normalizeHex, storageOf, t, tr } from '@octaether/core-sdk';
 
 /** Theme colors: a name the note keeps (it follows the theme), and its CSS variable. */
 export const themeColorList: readonly { name: string; title: string; variable: string }[] = [
@@ -34,23 +35,6 @@ export const startPaletteList: readonly Palette[] = [
 
 const recentKey = 'OctaetherInk.RecentColor';
 const paletteKey = 'OctaetherInk.Palette';
-
-function readJson<T>(key: string, fallback: T): T {
-	try {
-		const text = localStorage.getItem(key);
-		return text ? (JSON.parse(text) as T) : fallback;
-	} catch {
-		return fallback;
-	}
-}
-
-function writeJson(key: string, value: unknown): void {
-	try {
-		localStorage.setItem(key, JSON.stringify(value));
-	} catch {
-		// not kept
-	}
-}
 
 /** Hex colors you used lately, newest first (at most 12). */
 export function recentColorList(): string[] {
@@ -142,29 +126,30 @@ export function readPaletteText(text: string): string[] {
 }
 
 const style = `
-.oi-palette { position: fixed; z-index: 95; width: 260px; box-sizing: border-box; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; background: var(--oi-color-background, #fff); color: var(--oi-color-text, #222); border: 1px solid var(--oi-color-border, #ccc); border-radius: 10px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22); font: 13px/1.3 var(--oi-font-body, system-ui, sans-serif); }
+.oi-palette { position: fixed; z-index: 95; width: 260px; box-sizing: border-box; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; background: var(--oi-color-background, #fff); color: var(--oi-color-text, #222); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-menu, 8px); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22); font: 13px/1.3 var(--oi-font-body, system-ui, sans-serif); }
 .oi-palette-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .oi-palette-title { flex: 1; font-weight: 600; }
 .oi-palette-label { display: flex; align-items: center; gap: 6px; color: var(--oi-color-text-muted, #777); font-size: 11.5px; margin-bottom: 4px; }
 .oi-palette-label > span { flex: 1; }
 .oi-palette-row { display: flex; flex-wrap: wrap; gap: 5px; }
-.oi-palette-swatch { position: relative; width: 22px; height: 22px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 50%; cursor: pointer; background: var(--swatch); }
+.oi-palette-swatch { position: relative; width: 22px; height: 22px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 50%; corner-shape: round; cursor: pointer; background: var(--swatch); }
 .oi-palette-swatch:hover { transform: scale(1.12); }
 .oi-palette-swatch:focus-visible { outline: 2px solid var(--oi-color-accent, #b5452c); outline-offset: 1px; }
 .oi-palette-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--oi-color-background, #fff), 0 0 0 3.5px var(--oi-color-text, #222); }
-.oi-palette-editing .oi-palette-swatch[data-remove]::after { content: ''; position: absolute; top: -5px; right: -5px; width: 13px; height: 13px; border-radius: 50%; background: var(--oi-color-text, #222) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 5l6 6M11 5l-6 6' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / 9px no-repeat; }
-.oi-palette-add { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px dashed var(--oi-color-border, #ccc); border-radius: 50%; background: none; color: var(--oi-color-text-muted, #777); cursor: pointer; }
+.oi-palette-editing .oi-palette-swatch[data-remove]::after { content: ''; position: absolute; top: -5px; right: -5px; width: 13px; height: 13px; border-radius: 50%; corner-shape: round; background: var(--oi-color-text, #222) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 5l6 6M11 5l-6 6' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / 9px no-repeat; }
+.oi-palette-add { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px dashed var(--oi-color-border, #ccc); border-radius: 50%; corner-shape: round; background: none; color: var(--oi-color-text-muted, #777); cursor: pointer; }
 .oi-palette-add:hover { color: var(--oi-color-text, #222); border-color: var(--oi-color-text-muted, #777); }
-.oi-palette select { min-width: 0; flex: 1; height: 24px; padding: 0 4px; font: inherit; font-size: 12px; color: inherit; background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: 6px; }
-.oi-palette-link { padding: 2px 6px; font: inherit; font-size: 12px; color: var(--oi-color-text-muted, #777); background: none; border: none; border-radius: 5px; cursor: pointer; }
-.oi-palette-link:hover, .oi-palette-link[aria-pressed="true"] { color: var(--oi-color-accent, #b5452c); background: var(--oi-color-surface1, #f4f4f4); }
+.oi-palette select { min-width: 0; flex: 1; height: 24px; padding: 0 4px; font: inherit; font-size: 12px; color: inherit; background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); }
+.oi-palette-link { flex: none; padding: 1px 7px; font: inherit; font-size: 12px; white-space: nowrap; color: var(--oi-color-text, #222); background: none; border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); cursor: pointer; }
+.oi-palette-link:hover, .oi-palette-link[aria-pressed="true"] { color: var(--oi-color-accent, #b5452c); border-color: var(--oi-color-accent, #b5452c); }
 .oi-palette-custom { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.oi-palette-custom input[type="color"] { width: 30px; height: 28px; flex: none; padding: 0; border: 1px solid var(--oi-color-border, #ccc); border-radius: 6px; background: none; cursor: pointer; }
-.oi-palette-hex { flex: 1; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box; font: 13px/1 var(--oi-font-mono, ui-monospace, monospace); color: inherit; background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: 6px; }
+.oi-palette-custom input[type="color"] { width: 30px; height: 28px; flex: none; padding: 0; border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); background: none; cursor: pointer; }
+.oi-palette-hex { flex: 1; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box; font: 13px/1 var(--oi-font-mono, ui-monospace, monospace); color: inherit; background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); }
 .oi-palette-hex[aria-invalid="true"] { border-color: var(--oi-color-danger, #c00); }
-.oi-palette-use, .oi-palette-none { height: 28px; padding: 0 10px; font: inherit; color: inherit; background: var(--oi-color-surface2, #eee); border: 1px solid var(--oi-color-border, #ccc); border-radius: 6px; cursor: pointer; }
+.oi-palette-use, .oi-palette-none { height: 28px; padding: 0 10px; font: inherit; white-space: nowrap; color: inherit; background: var(--oi-color-surface2, #eee); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); cursor: pointer; }
 .oi-palette-use:hover, .oi-palette-none:hover { border-color: var(--oi-color-accent, #b5452c); }
 .oi-palette-none { justify-self: start; background: none; }
+.oi-palette-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 .oi-palette-empty { color: var(--oi-color-text-muted, #777); font-size: 12px; }
 `;
 
@@ -187,7 +172,9 @@ export function createColorPicker(): ColorPicker {
 		if (!document.getElementById('oi-palette-style')) {
 			const tag = document.createElement('style');
 			tag.id = 'oi-palette-style';
-			tag.textContent = style;
+			tag.textContent = `@layer oi.module {
+${style}
+}`;
 			document.head.append(tag);
 		}
 		const current = option.current ?? '';
@@ -218,7 +205,12 @@ export function createColorPicker(): ColorPicker {
 					? `<div><div class="oi-palette-label"><span>${t('Recent')}</span>${editing ? `<button type="button" class="oi-palette-link" data-action="ClearRecent">${t('Clear')}</button>` : ''}</div><div class="oi-palette-row">${recentList.map((hex) => swatch(hex, hex, hex, 'Recent')).join('')}</div></div>`
 					: '') +
 				`<div class="oi-palette-custom"><input type="color" value="${typed}" aria-label="${t('Pick any color')}"><input class="oi-palette-hex" value="${typed}" size="7" maxlength="7" spellcheck="false" aria-label="${t('Hex code')}"><button type="button" class="oi-palette-use">${t('Use')}</button></div>` +
-				(option.none === false ? '' : `<button type="button" class="oi-palette-none" data-color="">${t('No color')}</button>`);
+				// the foot: no color, and the way to a gradient where one can be had
+				(option.none === false && !option.gradient
+					? ''
+					: `<div class="oi-palette-foot">${option.none === false ? '<span></span>' : `<button type="button" class="oi-palette-none" data-color="">${t('No color')}</button>`}` +
+						(option.gradient ? `<button type="button" class="oi-palette-none" data-action="Gradient">${escapeHtml(option.gradient.title ?? t('Gradient'))}</button>` : '') +
+						'</div>');
 			const picker = menu.querySelector<HTMLInputElement>('input[type="color"]')!;
 			const text = menu.querySelector<HTMLInputElement>('.oi-palette-hex')!;
 			picker.addEventListener('input', () => {
@@ -292,6 +284,12 @@ export function createColorPicker(): ColorPicker {
 				return;
 			}
 			if (action === 'Import') return importFile();
+			if (action === 'Gradient' && option.gradient) {
+				const gradient = option.gradient;
+				close();
+				gradient.open();
+				return;
+			}
 			if (action === 'AddColor') {
 				const palette = state.list.find((item) => item.name === state.current);
 				if (palette && !palette.colorList.includes(typed)) palette.colorList.push(typed);
@@ -365,6 +363,7 @@ export const palettePlugin: PluginDefinition = {
 		'Colors for everything that colors (atoms, bonds, arrows, and text in the drawing tool; text colors; a vector field’s gradient), in one menu: the theme’s colors, a palette (Element and Basic to start; import Adobe .ase, GIMP .gpl, or any list of hex codes), the colors you used lately, and any color or hex code. Without it, nothing offers colors.',
 	provide: ['ColorPicker', 'GradientPicker'],
 	activate(context) {
+		useStorage(storageOf(context));
 		const picker = createColorPicker();
 		const remove = context.registerExtension<ColorPicker>(colorPickerExtension, picker);
 		// a theme color's name shows as its variable; anything else is a CSS color already

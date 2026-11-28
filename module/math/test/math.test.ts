@@ -123,3 +123,23 @@ describe('renderMath', () => {
 		expect(render('\\text{<img src=x onerror=alert(1)>}')).not.toContain('<img');
 	});
 });
+
+describe('scripts right above, right below, or at the side', () => {
+	it('stacks a doubled ^^ or __ on anything, in a line too', () => {
+		expect(render('x^^2', false)).toMatch(/<mover[^>]*><mi[^>]*>x<\/mi><mn[^>]*>2<\/mn><\/mover>/);
+		expect(render('x__i', false)).toMatch(/<munder/);
+		expect(render(String.raw`\sum__{k=1}^^n k`, false)).toMatch(/<munderover/);
+	});
+	it('stacks the doubled one and puts the other at the side when mixed', () => {
+		const mathml = render(String.raw`\lim__{x\to 0}^2`, true);
+		expect(mathml).toMatch(/<msup[^>]*><munder/);
+	});
+	it('follows a block’s Limit: Above stacks big operators, Side puts them all at the side', () => {
+		const above = renderMath(String.raw`\int_0^1 x`, { display: false, limit: 'Above', resolveColor }).mathml;
+		expect(above).toMatch(/<munderover/);
+		const side = renderMath(String.raw`\sum_{k=1}^n k`, { display: true, limit: 'Side', resolveColor }).mathml;
+		expect(side).toMatch(/<msubsup/);
+		// what the writer chose stays
+		expect(renderMath(String.raw`\sum__{k=1}^^n k`, { display: true, limit: 'Side', resolveColor }).mathml).toMatch(/<munderover/);
+	});
+});

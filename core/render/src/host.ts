@@ -7,9 +7,9 @@
 //     <div class="oi-child">…child frames…</div>
 //   </div>
 
-import { type BlockNode, type PropertyMap, type PropertyValue, parseFlowMapText, serializeNode } from '@octaether/core-format';
+import { type BlockNode, type PropertyMap, type PropertyValue, parseFlowMapText, repairPropertyText, serializeNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
-import { type BlockTypeDefinition, type ChildFrame, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, escapeHtml } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ChildFrame, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type ThemeDefinition, escapeHtml, t } from '@octaether/core-sdk';
 import type { Registry } from './registry';
 import { envelopeStyle, kebab, resolveLength } from './style';
 import { type ThemeRegistry, applyThemeVariable, resolveColor, themeContext } from './theme';
@@ -44,6 +44,31 @@ export function resolveBlock(node: BlockNode): ResolvedBlock {
 	return { key: node.key, id: node.id, type: node.type, version: node.version, body: node.body, property: node.property, node };
 }
 
+/** A property's value as a marker: words, numbers, True/False; a list as words apart (so `~=` finds one). */
+function markerValue(value: PropertyValue | undefined): string | undefined {
+	if (typeof value === 'string') return value.length <= 80 && !value.includes('\n') ? value : undefined;
+	if (typeof value === 'number') return String(value);
+	if (typeof value === 'boolean') return value ? 'True' : 'False';
+	if (Array.isArray(value) && value.every((item) => typeof item === 'string' || typeof item === 'number')) {
+		const text = value.map((item) => String(item).replace(/\s+/g, '-')).join(' ');
+		return text.length <= 160 ? text : undefined;
+	}
+	return undefined;
+}
+
+/**
+ * A block's simple properties as markers for a theme's CSS: `Plot {Kind: Pie}` →
+ * `data-oi-property-kind="Pie"`. Property names are part of the file format already, so these are as
+ * steady as the notes; maps and long text are left out.
+ */
+export function markProperty(element: HTMLElement, property: PropertyMap): void {
+	for (const name of element.getAttributeNames()) if (name.startsWith('data-oi-property-')) element.removeAttribute(name);
+	for (const [key, value] of property) {
+		const text = markerValue(value as PropertyValue);
+		if (text !== undefined && /^[A-Z][A-Za-z0-9]*$/.test(key)) element.setAttribute(`data-oi-property-${kebab(key)}`, text);
+	}
+}
+
 export class RenderHost {
 	private model: NoteModel | undefined;
 	private readOnly = false;
@@ -53,6 +78,9 @@ export class RenderHost {
 	private readonly disposeList: (() => void)[] = [];
 	/** The `Layout:` the root was laid out with, so a change starts it clean. */
 	private rootLayoutText = '';
+	/** The note's own theme (`Theme:` in its header), when it names one there is. */
+	private noteThemeName = '';
+	private readonly themeListenerSet = new Set<() => void>();
 
 	constructor(
 		readonly root: HTMLElement,
@@ -66,7 +94,7 @@ export class RenderHost {
 				this.applyTheme();
 				this.refresh();
 			}),
-			themeRegistry.subscribe(() => this.applyTheme()),
+			themeRegistry.subscribe(() => this.applyTheme(true)),
 		);
 		this.installModuleStyle();
 		this.applyTheme();
@@ -87,6 +115,10 @@ export class RenderHost {
 		this.recordMap.clear();
 		this.root.replaceChildren();
 		this.model = undefined;
+		if (this.noteThemeName) {
+			this.noteThemeName = '';
+			this.applyTheme(true);
+		}
 	}
 
 	destroy(): void {
@@ -134,7 +166,7 @@ export class RenderHost {
 
 	inlineContext(): InlineContext {
 		const context: InlineContext = {
-			theme: themeContext(this.themeRegistry.current()),
+			theme: themeContext(this.theme()),
 			resolveColor: (value) => resolveColor(value, (token) => this.isKnownToken(token)),
 			renderInline: (type, content, property, offset) => {
 				const inline = this.registry.inlineRenderer(type);
@@ -146,6 +178,14 @@ export class RenderHost {
 				}
 			},
 			setting: (id) => this.registry.setting(id),
+			renderInlineText: (text, offset = 0) => {
+				const markup = this.registry.blockType('Text')?.inlineMarkup;
+				try {
+					return markup ? markup(text, context, offset) : escapeHtml(text);
+				} catch {
+					return escapeHtml(text);
+				}
+			},
 		};
 		return context;
 	}
@@ -191,9 +231,37 @@ export class RenderHost {
 		this.root.removeAttribute('style');
 		for (const name of Object.keys(this.root.dataset)) delete this.root.dataset[name];
 		this.rootLayoutText = stableText(this.model?.noteProperty('Layout') ?? null);
+		this.readNoteTheme();
+	}
+
+	/** Reads the note's `Theme:` and themes the note with it (or the app's theme); true when it changed. */
+	private readNoteTheme(): boolean {
+		const value = this.model?.noteProperty('Theme');
+		const name = typeof value === 'string' && value !== 'System' && this.themeRegistry.get(value) ? value : '';
+		const changed = name !== this.noteThemeName;
+		this.noteThemeName = name;
+		this.applyTheme(changed);
+		return changed;
+	}
+
+	/** The note's own theme, resolved for the mode in use; undefined when it follows the app. */
+	noteTheme(): ThemeDefinition | undefined {
+		return this.noteThemeName ? this.themeRegistry.resolveWithOverride(this.noteThemeName) : undefined;
+	}
+
+	/** The theme this note is drawn in: its own, or the app's. */
+	theme(): ThemeDefinition {
+		return this.noteTheme() ?? this.themeRegistry.current();
+	}
+
+	/** Called when the note's theme changes (its `Theme:`, or the theme or mode it follows). */
+	onTheme(listener: () => void): () => void {
+		this.themeListenerSet.add(listener);
+		return () => this.themeListenerSet.delete(listener);
 	}
 
 	private onChange(change: Change): void {
+		if (change.notePropertyChanged) this.readNoteTheme();
 		if (change.notePropertyChanged && this.model && stableText(this.model.noteProperty('Layout') ?? null) !== this.rootLayoutText) {
 			// another page layout: the root starts clean, and its blocks render again (their place depends on it)
 			this.resetRoot();
@@ -305,6 +373,7 @@ export class RenderHost {
 		const fallback = definition?.defaultProperty?.((id) => this.registry.setting(id));
 		const style = envelopeStyle(fallback && fallback.size > 0 ? new Map([...fallback, ...block.property]) : block.property, {
 			parentCoordinate: coordinate,
+			fontRole: definition?.fontRole,
 			resolveColor: (value) => resolveColor(value, (token) => this.isKnownToken(token)),
 		});
 		const editing = element.hasAttribute('data-oi-editing');
@@ -322,9 +391,11 @@ export class RenderHost {
 			.join(' ');
 		element.dataset.oiKey = block.key;
 		element.dataset.oiType = block.type;
+		markProperty(element, block.property);
+		this.showPropertyProblem(element, block);
 		if (editing) element.setAttribute('data-oi-editing', '');
 		const themeName = block.property.get('Theme');
-		const blockTheme = typeof themeName === 'string' ? this.themeRegistry.get(themeName) : undefined;
+		const blockTheme = typeof themeName === 'string' ? this.themeRegistry.resolveWithOverride(themeName) : undefined;
 		if (blockTheme) {
 			applyThemeVariable(element, blockTheme, this.registry.moduleTokenList());
 			element.style.color = 'var(--oi-color-text)';
@@ -396,7 +467,7 @@ export class RenderHost {
 				: resolveBlock(model.get(containerKey)!);
 		try {
 			layout.arrange(area, container, childList, {
-				theme: themeContext(this.themeRegistry.current()),
+				theme: themeContext(this.theme()),
 				resolveLength,
 				resolveColor: (value) => resolveColor(value, (token) => this.isKnownToken(token)),
 				setting: (id) => this.registry.setting(id),
@@ -404,6 +475,37 @@ export class RenderHost {
 		} catch (error) {
 			area.dataset.oiProblem = error instanceof Error ? error.message : String(error);
 		}
+	}
+
+	/**
+	 * A block whose `{…}` doesn't read as properties: its text is kept as typed (the format keeps it), and a
+	 * note above the block says so, with the usual slip mended in one click.
+	 */
+	private showPropertyProblem(element: HTMLElement, block: ResolvedBlock): void {
+		const text = block.node.propertyText;
+		let note = element.querySelector<HTMLElement>(':scope > .oi-property-problem');
+		if (text === undefined) {
+			note?.remove();
+			return;
+		}
+		if (!note) {
+			note = document.createElement('div');
+			note.className = 'oi-property-problem';
+			note.setAttribute('data-oi-problem', '');
+			note.setAttribute('data-oi-interactive', '');
+			element.prepend(note);
+		}
+		const repaired = repairPropertyText(text);
+		note.innerHTML =
+			`<span>${escapeHtml(t('The properties after {type} don’t read, so they do nothing yet:', { type: block.type }))} <code>${escapeHtml(text)}</code></span>` +
+			(repaired ? `<button type="button" class="oi-property-mend" title="${escapeHtml(repaired)}">${escapeHtml(t('Make it a list'))}</button>` : '');
+		note.querySelector('button')?.addEventListener('click', (event) => {
+			event.stopPropagation();
+			const model = this.model;
+			if (!model?.get(block.key) || !repaired) return;
+			const source = model.sourceOf(block.key);
+			if (source.includes(text)) model.setSource(block.key, source.replace(text, repaired));
+		});
 	}
 
 	private showPlaceholder(record: FrameRecord, block: ResolvedBlock): void {
@@ -425,6 +527,19 @@ export class RenderHost {
 		element.classList.toggle('oi-has-problem', problem);
 		if (placeholder || failed) element.dataset.oiBroken = placeholder ? (placeholder.dataset.reason ?? 'Missing') : 'Error';
 		else delete element.dataset.oiBroken;
+		// the public names a theme's CSS uses (Hook 1): a block that drew is `data-oi-block` and its module; one
+		// that can't (its module off) is a `BlockOff` part instead, so a theme's rules for it never reach the stand-in
+		if (placeholder || failed) {
+			delete element.dataset.oiBlock;
+			delete element.dataset.oiModule;
+			element.dataset.oiPart = 'BlockOff';
+		} else {
+			element.dataset.oiBlock = record.type;
+			const owner = this.registry.ownerOf(record.type);
+			if (owner) element.dataset.oiModule = owner;
+			else delete element.dataset.oiModule;
+			if (element.dataset.oiPart === 'BlockOff') delete element.dataset.oiPart;
+		}
 	}
 
 	private showError(record: FrameRecord, block: ResolvedBlock, error: unknown): void {
@@ -444,9 +559,10 @@ export class RenderHost {
 		record.handle = undefined;
 	}
 
-	private applyTheme(): void {
-		const theme = this.themeRegistry.current();
+	private applyTheme(tell = false): void {
+		const theme = this.theme();
 		applyThemeVariable(this.root, theme, this.registry.moduleTokenList());
+		if (tell) for (const listener of this.themeListenerSet) listener();
 		const context = themeContext(theme);
 		for (const record of this.recordMap.values()) {
 			try {
@@ -470,7 +586,10 @@ export class RenderHost {
 			if (this.styleElementMap.has(name)) continue;
 			const element = document.createElement('style');
 			element.dataset.oiModule = name;
-			element.textContent = style;
+			// in the layer of blocks' styles: theme layouts, a theme's own CSS, and snippets come after
+			element.textContent = `@layer oi.module {
+${style}
+}`;
 			document.head.append(element);
 			this.styleElementMap.set(name, element);
 		}

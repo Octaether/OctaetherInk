@@ -39,7 +39,8 @@ function click(element: Element, init: MouseEventInit = {}): void {
 }
 
 function editor(): HTMLTextAreaElement | null {
-	return document.querySelector<HTMLTextAreaElement>('#note [data-oi-editing] > textarea');
+	// a block typed where it is drawn (Code) holds its text in a box of its own
+	return document.querySelector<HTMLTextAreaElement>('#note [data-oi-editing] > textarea, #note [data-oi-editing] > .oi-source-colored > textarea');
 }
 
 function editingType(): string | undefined {
@@ -85,13 +86,13 @@ beforeAll(async () => {
 });
 
 describe('web app', () => {
-	it('starts on the start screen, like VS Code, under the black and gold mark', () => {
+	it('starts on the start screen, like VS Code, under the official mark', () => {
 		const start = document.getElementById('startScreen')!;
 		expect(start.hidden).toBe(false);
 		const actionList = [...start.querySelectorAll('[data-action] span')].map((span) => span.textContent);
 		expect(actionList).toEqual(['Create new vault', 'Open folder as vault', 'Quick note', 'Open file', 'Open the welcome guide']);
 		expect(start.textContent).not.toContain('New vault in this browser');
-		expect(start.querySelector('.start-logo svg rect')!.getAttribute('fill')).toBe('#0c0b09');
+		expect(start.querySelector('.start-logo svg path')!.getAttribute('fill')).toBe('var(--oi-color-text)');
 		// a quiet Support line, each link in a new tab
 		const supportList = [...start.querySelectorAll<HTMLAnchorElement>('.start-foot a')];
 		expect(supportList.map((link) => link.textContent)).toEqual(['GitHub Sponsors', 'Ko-fi']);
@@ -131,7 +132,8 @@ describe('web app', () => {
 		const pillList = [...frameOfType('Property').querySelectorAll('.oi-pill')].map((pill) => pill.firstChild!.textContent);
 		expect(pillList).toEqual(['Guide', 'Start Here']);
 		const treeList = [...document.querySelectorAll('.file-tree .tree-item')].map((row) => row.textContent);
-		for (const name of ['Code', 'HTML', 'Image', 'Markdown', 'Math', 'Video', 'Welcome']) expect(treeList).toContain(name);
+		// the guide in three folders under Welcome: the basics, a note per block, examples
+		for (const name of ['Basic', 'Block', 'Example', 'Welcome']) expect(treeList).toContain(name);
 		// the header of a note belongs to the app: it shows only in the Source view
 		expect(document.querySelector('#note')!.textContent).not.toContain('Created');
 	});
@@ -179,8 +181,9 @@ describe('web app', () => {
 		type(writeAtEnd(), 'Code: Python');
 		press('Enter', editor()!);
 		expect(editingType()).toBe('Code');
-		expect(editor()!.value).toBe('Code: Python\n\t');
-		type(editor()!, 'Code: Python\n\tprint("hi")');
+		// code is typed where it is drawn: its body, the caret in it
+		expect(editor()!.value).toBe('');
+		type(editor()!, 'print("hi")');
 		press('Escape', editor()!);
 		expect(frameOfType('Code', 0).querySelector('.oi-code-label')!.textContent).toBe('Python');
 		type(writeAtEnd(), '$$');
@@ -229,7 +232,7 @@ describe('web app', () => {
 		click(frameList().find((frame) => frame.querySelector(':scope > .oi-content > p'))!.querySelector('p')!);
 		expect(editor()).toBeNull();
 		press('e', document, { ...mod, code: 'KeyE' });
-		expect(app.view()).toBe('Edit');
+		expect(app.viewMode).toBe('Edit');
 	});
 
 	it('finds text in the note with Ctrl+F', () => {
@@ -248,7 +251,7 @@ describe('web app', () => {
 	it('follows a link in the same tab, goes back, and opens one in a new tab with Ctrl', async () => {
 		click(document.querySelector('#note [data-oi-link="Image"]')!);
 		await settle();
-		expect(app.workspace.note!.path).toBe('Image.oi');
+		expect(app.workspace.note!.path).toBe('Block/Image.oi');
 		expect(tabTitleList()).toEqual(['Image']);
 		// the picture comes from the vault
 		expect(frameOfType('Image').querySelector('.oi-media-missing')).toBeNull();
@@ -270,14 +273,17 @@ describe('web app', () => {
 	});
 
 	it('opens a picture of the vault in the tab, as Obsidian does, and Back returns to the note', async () => {
-		document.querySelector<HTMLElement>('.file-tree [data-path="Octahedron.svg"]')!.click();
+		// the picture is in the guide's Block folder: opened first
+		if (!document.querySelector('.file-tree [data-path="Block/Octahedron.svg"]')) document.querySelector<HTMLElement>('.file-tree [data-path="Block"]')!.click();
+		await settle();
+		document.querySelector<HTMLElement>('.file-tree [data-path="Block/Octahedron.svg"]')!.click();
 		await settle();
 		expect(tabTitleList()).toEqual(['Octahedron.svg']);
 		expect(document.getElementById('fileView')!.hidden).toBe(false);
 		expect(document.getElementById('page')!.hidden).toBe(true);
 		expect(document.querySelector('#fileView img')!.getAttribute('src')).toMatch(/^blob:/);
 		expect(document.getElementById('viewHeader')!.classList.contains('no-mode')).toBe(true);
-		expect(document.querySelector('.file-tree [data-path="Octahedron.svg"]')!.classList.contains('active')).toBe(true);
+		expect(document.querySelector('.file-tree [data-path="Block/Octahedron.svg"]')!.classList.contains('active')).toBe(true);
 		document.getElementById('viewBack')!.click();
 		await settle();
 		expect(tabTitleList()).toEqual(['Welcome']);
@@ -369,10 +375,24 @@ describe('web app', () => {
 		setSetting('Code.LineNumber', true);
 		expect(app.setting.get('Code.LineNumber')).toBe(true);
 		settingSection('Appearance');
-		// the theme follows the device until you pick one
-		expect(document.querySelector<HTMLSelectElement>('.setting-body [data-theme]')!.value).toBe('System');
-		// every theme in one list, the Theme plugin's included
-		expect([...document.querySelectorAll('.setting-body [data-theme] option')].map((option) => option.textContent)).toEqual(['Match system', 'Light', 'Dark', 'Paper', 'HighContrast']);
+		// light or dark follows the device until you pick one
+		expect(document.querySelector('.setting-body [data-theme-mode][aria-checked="true"]')?.getAttribute('data-theme-mode')).toBe('System');
+		// every theme as a card, the Theme plugin's included, the one in use marked
+		expect([...document.querySelectorAll<HTMLElement>('.setting-body [data-theme-card]')].map((card) => card.dataset.themeCard)).toEqual(['Classic', 'Folio', 'Desk', 'Dock', 'Notebook', 'Glass', 'Paper', 'HighContrast']);
+		// Folio until another is chosen
+		expect(document.querySelector('.setting-body [data-theme-card][aria-pressed="true"]')?.getAttribute('data-theme-card')).toBe('Folio');
+		// a card picks its theme, and its layout reaches the window
+		document.querySelector<HTMLButtonElement>('.setting-body [data-theme-card="Classic"]')!.click();
+		expect(document.documentElement.dataset.oiRibbon).toBe('Left');
+		document.querySelector<HTMLButtonElement>('.setting-body [data-theme-card="Folio"]')!.click();
+		expect(document.documentElement.dataset.oiTheme).toBe('Folio');
+		expect(document.documentElement.dataset.oiRibbon).toBe('Top');
+		expect(document.documentElement.dataset.oiTree).toBe('Index');
+		document.querySelector<HTMLButtonElement>('.setting-body [data-theme-mode="Dark"]')!.click();
+		expect(document.documentElement.dataset.oiMode).toBe('Dark');
+		app.setting.set('Theme.Mode', 'System');
+		app.setting.set('Theme.Active', 'Classic');
+		expect(document.documentElement.dataset.oiRibbon).toBe('Left');
 		press('Escape');
 		expect(document.querySelector('.modal-backdrop')).toBeNull();
 	});
@@ -397,12 +417,20 @@ describe('web app', () => {
 		document.querySelector<HTMLButtonElement>('.setting-body [data-open="Theme"]')!.click();
 		expect(document.querySelector('.setting-body [data-setting="Theme.Active"]')).toBeNull();
 		press('Escape');
-		// set from anywhere else (a macro, a vault's Setting.oi), it shows without a reload
+		// set from anywhere else (a macro, a vault's Setting.oi), it shows without a reload; the
+		// Light and Dark of earlier versions read as Classic in that mode
 		app.setting.set('Theme.Active', 'Dark');
-		expect(root.dataset.oiTheme).toBe('Dark');
+		expect(root.dataset.oiTheme).toBe('Classic');
+		expect(root.dataset.oiMode).toBe('Dark');
+		app.commandRegistry.run('Theme.Switch', 'Desk');
+		expect(app.setting.get('Theme.Active')).toBe('Desk');
+		expect(app.setting.get('Theme.Mode')).toBe('Dark');
+		expect(root.dataset.oiPage).toBe('Sheet');
 		app.commandRegistry.run('Theme.Switch', 'System');
-		expect(app.setting.get('Theme.Active')).toBe('System');
-		expect(['Light', 'Dark']).toContain(root.dataset.oiTheme);
+		expect(app.setting.get('Theme.Mode')).toBe('System');
+		expect(root.dataset.oiTheme).toBe('Desk');
+		expect(['Light', 'Dark']).toContain(root.dataset.oiMode);
+		app.commandRegistry.run('Theme.Switch', 'Classic');
 	});
 
 	it('rebinds a hotkey like the controls screen of a game', () => {

@@ -13,7 +13,15 @@ import { type PropertyMap, type PropertyValue, formatInline, tagListOf, tagText,
 import type { NoteSummary, TableCell, TableSnapshot } from '@octaether/core-sdk';
 import { type CsvRecord, parseCsv, writeCsv } from './csv';
 
-export const columnTypeList = ['Text', 'Number', 'Date', 'DateTime', 'Checkbox', 'Tag', 'Link', 'Formula'] as const;
+export const columnTypeList = ['Text', 'Plain', 'Number', 'Date', 'DateTime', 'Checkbox', 'Tag', 'Link', 'Math', 'Chem', 'Code', 'Formula'] as const;
+/**
+ * Types whose cells hold text: Text draws it as a paragraph's line (**bold**, links, [[notes]], inline
+ * blocks), Plain as it is (outside data), and Math, Chem, Code each cell as that block inline.
+ */
+/** A column's width by step, in px. */
+export const widthStep = { Narrow: 96, Normal: 160, Wide: 280 } as const;
+
+export const textTypeSet: ReadonlySet<ColumnType> = new Set(['Text', 'Plain', 'Math', 'Chem', 'Code']);
 export type ColumnType = (typeof columnTypeList)[number];
 
 /** Names a type had before: Choice (one label) and List (several) are both Tag now. */
@@ -187,6 +195,31 @@ export function sourceNoteList(source: PropertyValue | undefined, noteList: read
 	});
 }
 
+/** A link's target as a note path is compared: `[[Reading/Dune]]` → `reading/dune`. */
+function linkKey(text: string): string {
+	return text.trim().replace(/^\[\[|\]\]$/g, '').replace(/\|.*$/, '').replace(/\.oi$/i, '').toLowerCase();
+}
+
+/**
+ * The notes in the order a table gives them (`Order: ["[[Reading/Dune]]", …]`, set by dragging rows):
+ * those in the list first, the rest after in path order. Links, so a rename updates them.
+ */
+export function orderNoteList(list: readonly NoteSummary[], order: PropertyValue | undefined): NoteSummary[] {
+	const orderList = Array.isArray(order) ? order.map((item) => linkKey(String(item))) : [];
+	if (orderList.length === 0) return [...list];
+	const rank = (note: NoteSummary): number => {
+		const path = note.path.replace(/\.oi$/i, '').toLowerCase();
+		const at = orderList.findIndex((key) => key === path || path.endsWith(`/${key}`));
+		return at < 0 ? orderList.length : at;
+	};
+	return list.map((note, index) => ({ note, index, rank: rank(note) })).sort((left, right) => left.rank - right.rank || left.index - right.index).map((item) => item.note);
+}
+
+/** A note as `Order` holds it: a link to its path. */
+export function orderLinkOf(path: string): string {
+	return `[[${path.replace(/\.oi$/i, '')}]]`;
+}
+
 /** Reads a Table block. `noteList` is the vault's notes, for a table whose rows are notes (`Source`). */
 export function readTable(property: PropertyMap, body: string, noteList: readonly NoteSummary[] = [], except?: string): TableModel {
 	const columnProperty = mapOf(property.get('Column'));
@@ -202,8 +235,11 @@ export function readTable(property: PropertyMap, body: string, noteList: readonl
 		headerList = recordList[0]?.cellList.map((cell, index) => cell || `Column ${index + 1}`) ?? [];
 		rowList = recordList.slice(1).map((record, index) => ({ index: index + 1, cellList: record.cellList }));
 	} else {
-		const list = sourceNoteList(source, noteList, except);
+		const list = orderNoteList(sourceNoteList(source, noteList, except), property.get('Order'));
 		headerList = ['Name'];
+		// the columns in the order you gave them (a column you added shows before any note has it), then the rest
+		const columnOrder = property.get('ColumnOrder');
+		for (const name of Array.isArray(columnOrder) ? columnOrder.map(String) : []) if (name && !headerList.includes(name)) headerList.push(name);
 		for (const note of list) for (const key of note.property.keys()) if (!headerList.includes(key) && key !== 'Name') headerList.push(key);
 		rowList = list.map((note, index) => ({
 			index,
@@ -212,7 +248,9 @@ export function readTable(property: PropertyMap, body: string, noteList: readonl
 		}));
 	}
 	// headers the Column map gives that aren't in the data: formula columns
-	const columnList: ColumnInfo[] = headerList.map((name, index) => columnOf(name, index, mapOf(columnProperty.get(name)), rowList, hiddenSet));
+	// a table whose rows live in a file (`File:`) came from elsewhere: its text stays plain
+	const fromFile = typeof property.get('File') === 'string';
+	const columnList: ColumnInfo[] = headerList.map((name, index) => columnOf(name, index, mapOf(columnProperty.get(name)), rowList, hiddenSet, fromFile));
 	for (const [name, value] of columnProperty) {
 		if (headerList.includes(name)) continue;
 		const formula = textOf(mapOf(value).get('Formula'));
@@ -247,11 +285,13 @@ export function readTable(property: PropertyMap, body: string, noteList: readonl
 	};
 }
 
-function columnOf(name: string, index: number, setting: PropertyMap, rowList: readonly Row[], hiddenSet: ReadonlySet<string>): ColumnInfo {
+function columnOf(name: string, index: number, setting: PropertyMap, rowList: readonly Row[], hiddenSet: ReadonlySet<string>, plain = false): ColumnInfo {
 	const formula = textOf(setting.get('Formula'));
 	const typeText = textOf(setting.get('Type'));
 	const given = columnTypeList.find((type) => type === typeText) ?? (typeText ? oldTypeMap[typeText] : undefined);
-	const type: ColumnType = formula !== undefined ? 'Formula' : (given ?? guessType(index < 0 ? [] : rowList.map((row) => row.cellList[index] ?? '')));
+	const guessed = guessType(index < 0 ? [] : rowList.map((row) => row.cellList[index] ?? ''));
+	// a column of a file from elsewhere (a .csv) shows its text as it is, unless you make it Text
+	const type: ColumnType = formula !== undefined ? 'Formula' : (given ?? (guessed === 'Text' && plain ? 'Plain' : guessed));
 	const valueTypeText = textOf(setting.get('Result'));
 	// the tags offered, in order: Tag (Choice, before)
 	const choiceValue = setting.get('Tag') ?? setting.get('Choice');
@@ -282,7 +322,8 @@ function columnOf(name: string, index: number, setting: PropertyMap, rowList: re
 		decimal: typeof decimalValue === 'number' ? decimalValue : undefined,
 		percent: (format instanceof Map ? format.get('Percent') : format) === 'Percent' || setting.get('Percent') === true,
 		choiceList,
-		width: typeof widthValue === 'number' ? widthValue : undefined,
+		// a width in steps (Narrow, Normal, Wide: columns stay equal without fiddling), or in px as earlier versions wrote it
+		width: typeof widthValue === 'number' ? widthValue : typeof widthValue === 'string' && widthValue in widthStep ? widthStep[widthValue as keyof typeof widthStep] : undefined,
 		hidden: hiddenSet.has(name),
 		index,
 	};

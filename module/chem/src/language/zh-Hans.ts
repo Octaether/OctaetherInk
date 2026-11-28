@@ -86,6 +86,14 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Pick Arrow or Text on the left.": "在左侧选择箭头或文字。",
 	"Hold a tool for more. Hold on something to undo the tool there, or for a menu. Two fingers move and zoom; double-tap text to change it.": "长按工具可看更多。长按某处可撤销该处的工具或打开菜单。双指移动和缩放；双击文字可修改。",
 	"Draw with the tools on the left (hold one for more). Right-click undoes the tool on what it touches; right-drag moves around. Enter or Done puts it into the note.": "用左侧的工具绘制（长按可看更多）。右键撤销工具在所点之处的作用；右键拖动可移动视图。按 Enter 或“完成”放入笔记。",
+	"Atom": "原子",
+	"Oxygen": "氧",
+	"Nitrogen": "氮",
+	"Sulfur": "硫",
+	"Phosphorus": "磷",
+	"Fluorine, chlorine, bromine, iodine": "氟、氯、溴、碘",
+	"Hydrogen": "氢",
+	"Arrow": "箭头",
 };
 
 export default dictionary;

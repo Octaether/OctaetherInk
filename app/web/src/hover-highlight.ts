@@ -1,14 +1,16 @@
-// Shows where a click will land before you click: the character under the pointer in text and
-// code gets a small highlight (math, chemistry, and diagrams light up their own pieces through
-// the same color, `--oi-hover`). Only in the Edit view; Setting → Appearance switches it off
-// or changes the color.
+// Shows where a click will land before you click, as the theme says (Hover.Style): the character under
+// the pointer in text and code lit (Character), or a thin bar where the caret will go, before or after
+// it (Caret). Math, chemistry, and diagrams light up their own pieces through the same color,
+// `--oi-hover`. Only in the Edit view.
 
 import type { RenderHost } from '@octaether/core-render';
 
 export interface HoverHighlightOption {
 	host: RenderHost;
-	/** On (the setting, and the Edit view). */
+	/** On (the Edit view, nothing being dragged). */
 	enabled(): boolean;
+	/** How: the character lit, a bar at the caret's place, or nothing. */
+	style(): 'Character' | 'Caret' | 'None';
 }
 
 /** The text position under a point (caretPositionFromPoint, or WebKit's caretRangeFromPoint). */
@@ -35,6 +37,19 @@ function characterRect(node: Text, offset: number, x: number, y: number): DOMRec
 	return undefined;
 }
 
+/** Where the caret goes at `offset`: the left edge of the character after it on this line, else the right edge of the one before. */
+export function caretEdge(node: Text, offset: number, line: DOMRect): number {
+	const edgeOf = (at: number, side: 'left' | 'right'): number | undefined => {
+		if (at < 0 || at >= node.data.length) return undefined;
+		const range = document.createRange();
+		range.setStart(node, at);
+		range.setEnd(node, at + 1);
+		const rect = [...range.getClientRects()].find((item) => item.width > 0 && item.top < line.bottom && item.bottom > line.top);
+		return rect ? rect[side] : undefined;
+	};
+	return edgeOf(offset, 'left') ?? edgeOf(offset - 1, 'right') ?? line.left;
+}
+
 export function setupHoverHighlight(option: HoverHighlightOption): { hide(): void } {
 	const box = document.createElement('div');
 	box.className = 'hover-character';
@@ -50,14 +65,18 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 
 	const update = (): void => {
 		frame = 0;
-		if (!point || !option.enabled()) {
+		const style = option.style();
+		if (!point || style === 'None' || !option.enabled()) {
 			hide();
 			return;
 		}
 		const target = document.elementFromPoint(point.x, point.y);
-		// text and code pieces that copy their source one to one; math and drawings have their own highlight
-		const piece = target?.closest<HTMLElement>('[data-oi-s]');
-		if (!target || !piece || !option.host.root.contains(piece) || piece.hasAttribute('data-oi-e') || piece.closest('math, svg, [data-oi-editing], [data-oi-interactive], .oi-read-only')) {
+		// text and code pieces that copy their source one to one; math and drawings have their own highlight.
+		// Inside a block that handles its own clicks, text it marks `data-oi-text` (a table's picked cell) lights too.
+		const own = target?.closest<HTMLElement>('[data-oi-text]');
+		const piece = own ?? target?.closest<HTMLElement>('[data-oi-s]');
+		const away = own ? target!.closest('math, svg, input, textarea, .oi-read-only') : piece?.hasAttribute('data-oi-e') || piece?.closest('math, svg, [data-oi-editing], [data-oi-interactive], .oi-read-only');
+		if (!target || !piece || !option.host.root.contains(piece) || away) {
 			hide();
 			return;
 		}
@@ -71,10 +90,20 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 			hide();
 			return;
 		}
-		box.style.left = `${rect.left}px`;
-		box.style.top = `${rect.top}px`;
-		box.style.width = `${rect.width}px`;
-		box.style.height = `${rect.height}px`;
+		box.classList.toggle('caret', style === 'Caret');
+		if (style === 'Caret') {
+			// the caret's place: the edge of the character nearer the pointer, as a click puts it
+			const at = caretEdge(caret.node as Text, caret.offset, rect);
+			box.style.left = `${at - 1}px`;
+			box.style.top = `${rect.top}px`;
+			box.style.width = '2px';
+			box.style.height = `${rect.height}px`;
+		} else {
+			box.style.left = `${rect.left}px`;
+			box.style.top = `${rect.top}px`;
+			box.style.width = `${rect.width}px`;
+			box.style.height = `${rect.height}px`;
+		}
 		box.hidden = false;
 	};
 

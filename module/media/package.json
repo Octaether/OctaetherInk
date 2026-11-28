@@ -5,6 +5,7 @@
 	"description": "OI Image and Video modules: pictures and videos from the vault or the web",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},

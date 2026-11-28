@@ -5,6 +5,7 @@
 	"description": "OI Chem module: own structure syntax and chemfig, drawn from zero; the drawing tool and the Board editor",
 	"license": "MIT",
 	"type": "module",
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts"
 	},
