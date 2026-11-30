@@ -163,15 +163,24 @@ export interface AtomPiece {
 	kind: 'Normal' | 'Sub' | 'Sup';
 }
 
+/**
+ * A charge as drawn: plain + and − (as IUPAC recommends), or circled ⊕ and ⊖ (as many textbooks draw them in
+ * mechanisms); a number before it when it is more than one (2+, 2⊕).
+ */
+export function chargeMark(charge: number, circled = false): string {
+	const sign = charge > 0 ? (circled ? '⊕' : '+') : circled ? '⊖' : '−';
+	return `${Math.abs(charge) > 1 ? Math.abs(charge) : ''}${sign}`;
+}
+
 /** What the drawing shows for an atom: element, hydrogens, charge (empty for a bare carbon). */
-export function atomPieceList(graph: DrawGraph, atom: DrawAtom): AtomPiece[] {
+export function atomPieceList(graph: DrawGraph, atom: DrawAtom, circled = false): AtomPiece[] {
 	if (atom.element === '' && atom.label !== undefined) return [{ text: atom.label.replace(/[_^{}\\]/g, ''), kind: 'Normal' }];
 	if (!isLabelVisible(graph, atom)) return [];
 	const count = hydrogenCount(graph, atom);
 	const hydrogen: AtomPiece[] = count === 0 ? [] : count === 1 ? [{ text: 'H', kind: 'Normal' }] : [{ text: 'H', kind: 'Normal' }, { text: String(count), kind: 'Sub' }];
 	const element: AtomPiece = { text: atom.element, kind: 'Normal' };
 	const pieceList = hydrogenSide(graph, atom) === 'Left' ? [...hydrogen, element] : [element, ...hydrogen];
-	if (atom.charge !== 0) pieceList.push({ text: `${Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}${atom.charge > 0 ? '+' : '−'}`, kind: 'Sup' });
+	if (atom.charge !== 0) pieceList.push({ text: chargeMark(atom.charge, circled), kind: 'Sup' });
 	return pieceList;
 }
 

@@ -16,7 +16,7 @@ Board {Arrange: Masonry, ColumnWidth: 12em}:
 	Math: E = mc^2
 </example>`;
 
-export const arrowGuide = String.raw`An arrow on a Board. Either placed by itself (X, Y, Length in px, Angle in degrees), or drawn between named points: From and To name an atom, lone pair, or bond of a Chem block on the same Board (o.lp, c, cb), or a side of a block that has an ID (^a.east). Kind: Single, Fishhook, Equilibrium, Retro, NoReaction, Line. Head: End, Start, Both. Curve: degrees of bend. Text under an arrow is its label, with Side (Above, Below) and At (0 to 1 along it).
+export const arrowGuide = String.raw`An arrow on a Board. Either placed by itself (X, Y, Length in px, Angle in degrees), or drawn between named points: From and To name an atom, lone pair, or bond of a Chem block on the same Board (o.lp, c, cb), or a side of a block that has an ID (^a.east). From: o.lp starts at the lone pair facing the other end; o.lp2 is the pair at 2 × 45°. Kind: Single, Fishhook, Equilibrium, Retro, NoReaction, Line. Head: End, Start, Both. Curve: degrees of bend, to the left of where the arrow goes (negative: to the right); without it, an arrow between two names bows away from what is around. A hop shorter than a bond still draws a clear arc, and one from a bond to its own labelled atom (a leaving group: From: cb, To: br) is a hook up from the bond and down onto the label; a larger Curve makes the hook taller (up to 170). Text under an arrow is its label, with Side (Above, Below) and At (0 to 1 along it).
 
 <example>
 Board:

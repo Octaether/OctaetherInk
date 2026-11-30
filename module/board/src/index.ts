@@ -7,7 +7,7 @@ import type { ModuleDefinition } from '@octaether/core-sdk';
 import { arrowType, boardType } from './board';
 
 export * from './arrow';
-export { arrangeBoard, arrowType, boardStyle, boardType, toPx } from './board';
+export { arrangeBoard, arrowType, boardLayoutEvent, boardStyle, boardType, toPx } from './board';
 
 export const boardModule: ModuleDefinition = {
 	kind: 'Module',

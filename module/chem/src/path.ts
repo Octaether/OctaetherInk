@@ -18,7 +18,7 @@
 // label is only the element. Positions are in bond lengths with y up; the first atom is at (0, 0).
 
 import { type Atom, type Bond, type BondKind, type Molecule, type Problem, type Span, labelPieceList, measureLabel } from './molecule';
-import { type DrawAtom, type DrawBond, type DrawGraph, addAtom, addBond, atomPieceList, electronAngleList, emptyGraph, isLabelVisible, readAtomLabel } from './structure';
+import { type DrawAtom, type DrawBond, type DrawGraph, addAtom, addBond, atomPieceList, chargeMark, electronAngleList, emptyGraph, isLabelVisible, readAtomLabel } from './structure';
 
 export interface ParsedStructure {
 	graph: DrawGraph;
@@ -50,6 +50,11 @@ const suffixPattern = /^(?:@([A-Za-z0-9_]+)|\^(\{[^{}]*\}|\d*[+-])|:(\d)|&(\d+)|
 const elementSet = new Set(
 	'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' '),
 );
+
+/** Whether a label is an element's symbol (`Na`, `Si`), not a group written as text (`Ph`, `Me`). */
+export function isElementSymbol(text: string): boolean {
+	return elementSet.has(text);
+}
 
 /** A label → element or free text: `O`, `NH_2` (hydrogens are worked out again), `Na`, or `CO_2H` as written. */
 function readLabel(text: string): Pick<DrawAtom, 'element' | 'charge' | 'lonePair' | 'radical' | 'showLabel' | 'label'> {
@@ -272,7 +277,9 @@ function atomText(graph: DrawGraph, atom: DrawAtom, markList: readonly string[])
 	let label = '';
 	if (atom.element === '' && atom.label !== undefined) label = /^[A-Za-z][A-Za-z0-9_']*$/.test(atom.label) && readLabel(atom.label).element === '' ? atom.label : `{${atom.label}}`;
 	else if (isLabelVisible(graph, atom)) label = atom.element;
-	return `${label}${atom.name ? `@${atom.name}` : ''}${chargeText(atom.charge)}${atom.lonePair > 0 ? `:${atom.lonePair}` : ''}${'.'.repeat(atom.radical)}${atom.color ? `[${atom.color}]` : ''}${markList.map((mark) => `&${mark}`).join('')}`;
+	// a bare vertex is never drawn: a color on it would only repeat its bonds'
+	const color = atom.color && label !== '' ? `[${atom.color}]` : '';
+	return `${label}${atom.name ? `@${atom.name}` : ''}${chargeText(atom.charge)}${atom.lonePair > 0 ? `:${atom.lonePair}` : ''}${'.'.repeat(atom.radical)}${color}${markList.map((mark) => `&${mark}`).join('')}`;
 }
 
 /**
@@ -403,14 +410,15 @@ function ringCenterOf(graph: DrawGraph, bond: DrawBond): { x: number; y: number 
 	return undefined;
 }
 
-/** A graph → the molecule the scene draws (labels measured, hydrogens and lone pairs placed). */
-export function structureMolecule(graph: DrawGraph, spanMap: ReadonlyMap<number, Span> = new Map()): Molecule {
+/** A graph → the molecule the scene draws (labels measured, hydrogens and lone pairs placed; charges circled when `charge` says). */
+export function structureMolecule(graph: DrawGraph, spanMap: ReadonlyMap<number, Span> = new Map(), charge: 'Plain' | 'Circled' = 'Plain'): Molecule {
+	const circled = charge === 'Circled';
 	const indexMap = new Map(graph.atomList.map((atom, index) => [atom.id, index]));
 	const atomList: Atom[] = graph.atomList.map((atom, index) => {
-		let pieceList = atomPieceList(graph, atom);
+		let pieceList = atomPieceList(graph, atom, circled);
 		if (atom.element === '' && atom.label !== undefined) {
 			pieceList = labelPieceList(atom.label);
-			if (atom.charge !== 0) pieceList.push({ text: `${Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}${atom.charge > 0 ? '+' : '−'}`, kind: 'Sup' });
+			if (atom.charge !== 0) pieceList.push({ text: chargeMark(atom.charge, circled), kind: 'Sup' });
 		}
 		const { width, anchor } = measureLabel(pieceList);
 		const visible = pieceList.length > 0;

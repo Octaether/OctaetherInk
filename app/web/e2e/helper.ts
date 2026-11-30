@@ -79,6 +79,22 @@ export async function slide(page: Page, selector: string, value: number): Promis
 	);
 }
 
+/** Text added at the end of the note in the Source view (as typed there), then back to Edit. */
+export async function addSource(page: Page, text: string): Promise<void> {
+	await page.locator('#modeSource').click();
+	const area = page.locator('#sourceHost textarea');
+	await area.waitFor();
+	await area.evaluate((element, text) => {
+		const field = element as HTMLTextAreaElement;
+		field.focus();
+		field.setSelectionRange(field.value.length, field.value.length);
+		document.execCommand('insertText', false, `\n${text}\n`);
+	}, text);
+	await page.waitForTimeout(500);
+	await page.locator('#modeEdit').click();
+	await page.waitForTimeout(600);
+}
+
 /** A note of the Guide vault opened from the sidebar (its folder first). */
 export async function openNote(page: Page, path: string): Promise<void> {
 	const folder = path.split('/').slice(0, -1);

@@ -5,7 +5,7 @@ import { chemModule } from '@octaether/module-chem';
 import { textModule } from '@octaether/module-text';
 import { describe, expect, it } from 'vitest';
 import { layoutModule } from '@octaether/module-layout';
-import { arrowCurve, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, boardModule, curveForOffset, nearestOnArrow, readAt, readKind, toPx } from '../src';
+import { type ArrowEnd, type Point, arrowCurve, arrowHandle, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, boardLayoutEvent, boardModule, curveForHandle, trimCurve, nearestOnArrow, placeArrow, readAt, readKind, sampleCurve, toPx } from '../src';
 
 function mount(text: string): { host: RenderHost; model: NoteModel; root: HTMLElement } {
 	const registry = new Registry();
@@ -38,15 +38,105 @@ describe('arrow geometry', () => {
 		expect(bezierPoint(arrowCurve({ x: 0, y: 0 }, { x: 90, y: 0 }, -45, 16), 0.5).y).toBeGreaterThan(10);
 	});
 
-	it('turns a handle dragged off the middle back into the Curve that puts the middle there', () => {
+	it('turns a handle dragged anywhere back into the Curve that puts the handle there', () => {
+		const from = { point: { x: 10, y: 20 } };
+		const to = { point: { x: 130, y: 60 } };
 		for (const curve of [-60, -20, 15, 50]) {
-			const shape = arrowCurve({ x: 10, y: 20 }, { x: 130, y: 60 }, curve, 16);
-			const middle = bezierPoint(shape, 0.5);
-			const chordMiddle = { x: 70, y: 40 };
-			const length = Math.hypot(120, 40);
-			const offset = (middle.x - chordMiddle.x) * (40 / length) + (middle.y - chordMiddle.y) * (-120 / length);
-			expect(Math.abs(curveForOffset({ x: 10, y: 20 }, { x: 130, y: 60 }, offset, 16) - curve)).toBeLessThanOrEqual(1);
+			const handle = arrowHandle(placeArrow(from, to, curve, 16), 14);
+			expect(Math.abs(curveForHandle((value) => placeArrow(from, to, value, 16), (shape) => arrowHandle(shape, 14), handle) - curve)).toBeLessThanOrEqual(1);
 		}
+	});
+
+	// the SN2 leaving group at 16px to the em: from the C–Br bond's middle to the Br half a bond away
+	const size = 16;
+	const bond: ArrowEnd = {
+		point: { x: 0, y: 0 },
+		edge: (toward) => {
+			const length = Math.hypot(toward.x, toward.y) || 1;
+			return { x: (toward.x / length) * 0.12 * size, y: (toward.y / length) * 0.12 * size };
+		},
+	};
+	/** Br's label box around its centre (0.43em left, 0.75em right, 0.42em up and down), then 0.1em of air. */
+	const bromine: ArrowEnd = {
+		point: { x: 1.2 * size, y: 0 },
+		edge: (toward) => {
+			const dx = toward.x - 1.2 * size;
+			const dy = toward.y;
+			const length = Math.hypot(dx, dy) || 1;
+			const ux = dx / length;
+			const uy = dy / length;
+			const reach = Math.min(Math.abs(ux) > 1e-6 ? (ux > 0 ? 0.75 : 0.43) / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? 0.42 / Math.abs(uy) : Infinity) + 0.1;
+			return { x: 1.2 * size + ux * reach * size, y: uy * reach * size };
+		},
+	};
+
+	it('draws a short hop as an arc of some size, never a little hook, at any Curve', () => {
+		for (const curve of [20, 35, 50, 70, -35, -60]) {
+			const shape = placeArrow(bond, bromine, curve, size);
+			const pointList = sampleCurve(shape, 32);
+			// it rises at least 0.6em off the bond, on the side the Curve says
+			const height = Math.max(...pointList.map((point) => -Math.sign(curve) * point.y));
+			expect(height, `Curve ${curve}`).toBeGreaterThan(0.6 * size);
+			// and it is wider than the gap between the bond and the label's edge
+			const width = Math.max(...pointList.map((point) => point.x)) - Math.min(...pointList.map((point) => point.x));
+			expect(width, `Curve ${curve}`).toBeGreaterThan(1.2 * size);
+		}
+	});
+
+	it('lands a bond-to-its-own-atom arrow on the label just past its middle, coming down onto it', () => {
+		const shape = placeArrow(bond, bromine, 70, size);
+		// past the Br's centre, above it (y down), off the label
+		expect(shape.to.x).toBeGreaterThan(1.2 * size);
+		expect(shape.to.y).toBeLessThan(-0.42 * size);
+		// the head comes down onto the atom: mostly straight down (y down)
+		expect(shape.to.y - shape.control2.y).toBeGreaterThan(0);
+		expect(Math.abs(shape.to.x - shape.control2.x)).toBeLessThan(shape.to.y - shape.control2.y);
+		// it starts at the bond, on the side it bows to
+		expect(Math.hypot(shape.from.x, shape.from.y)).toBeLessThan(0.2 * size);
+		expect(shape.from.y).toBeLessThan(0);
+		// a higher Curve: a higher arc, still growing past 90° (so its handle can stretch it into a tall hook)
+		const top = (curve: number): number => Math.min(...sampleCurve(placeArrow(bond, bromine, curve, size), 32).map((point: Point) => point.y));
+		expect(top(70)).toBeLessThan(top(20));
+		expect(top(160)).toBeLessThan(top(90) - 0.8 * size);
+	});
+
+	it('stops the line inside its head, so the tip is sharp: the rest of the curve is the same curve', () => {
+		const shape = arrowCurve({ x: 0, y: 0 }, { x: 100, y: 0 }, 45, size);
+		const shaft = trimCurve(shape, 0, 5);
+		expect(Math.hypot(shaft.to.x - shape.to.x, shaft.to.y - shape.to.y)).toBeCloseTo(5, 2);
+		expect(shaft.from).toEqual(shape.from);
+		// a point of the shorter curve is a point of the whole one
+		const on = bezierPoint(shaft, 0.5);
+		const nearest = Math.min(...sampleCurve(shape, 400).map((point) => Math.hypot(point.x - on.x, point.y - on.y)));
+		expect(nearest).toBeLessThan(0.5);
+		// both ends
+		const both = trimCurve(shape, 4, 4);
+		expect(Math.hypot(both.from.x - shape.from.x, both.from.y - shape.from.y)).toBeCloseTo(4, 2);
+		// the drawn path stops short of the tip; the head reaches it
+		const markup = arrowMarkup(shape, { kind: 'Single', head: 'End', size });
+		const end = /C [\d.-]+ [\d.-]+ [\d.-]+ [\d.-]+ ([\d.-]+) ([\d.-]+)"/.exec(markup)!;
+		expect(Number(end[1])).toBeLessThan(99);
+		expect(markup).toContain('points="100,0');
+	});
+
+	it('leaves a lone pair outward, away from its atom, even when the pair faces away from where it goes', () => {
+		// the pair sits to the left of its atom at (0, 0); the arrow goes to the right
+		const pair: ArrowEnd = { point: { x: 0, y: 0 }, edge: () => ({ x: -10, y: 0 }), lonePair: true };
+		const target: ArrowEnd = { point: { x: 120, y: 0 }, edge: (toward) => ({ x: 120 + Math.sign(toward.x - 120) * 8, y: 0 }) };
+		const shape = placeArrow(pair, target, 45, size);
+		expect(shape.from).toEqual({ x: -10, y: 0 });
+		// it leaves leftward (outward), not back over the atom
+		expect(shape.control1.x).toBeLessThan(shape.from.x);
+	});
+
+	it('keeps the bend handle of a short arrow clear of its ends', () => {
+		const shape = placeArrow(bond, bromine, 20, size);
+		const handle = arrowHandle(shape, 14);
+		expect(Math.hypot(handle.x - shape.from.x, handle.y - shape.from.y)).toBeGreaterThanOrEqual(14);
+		expect(Math.hypot(handle.x - shape.to.x, handle.y - shape.to.y)).toBeGreaterThanOrEqual(14);
+		// a long arrow's handle is its middle
+		const long = arrowCurve({ x: 0, y: 0 }, { x: 200, y: 0 }, 45, size);
+		expect(arrowHandle(long, 14)).toEqual(bezierPoint(long, 0.5));
 	});
 
 	it('bows away from what is around it', () => {
@@ -83,6 +173,16 @@ describe('arrow geometry', () => {
 });
 
 describe('Board', () => {
+	it('lays itself out again when asked (a block dragged on it: its arrows follow)', () => {
+		const { root } = mount('Board:\n\tFirst {X: 40, Y: 30}\n\n\tSecond {X: -20, Y: 100}\n\tArrow {X: 0, Y: 0, Length: 60}:\n');
+		const area = root.querySelector<HTMLElement>('.oi-board-area')!;
+		const arrow = [...area.children].at(-1) as HTMLElement;
+		const content = arrow.querySelector<HTMLElement>(':scope > .oi-content')!;
+		content.innerHTML = '';
+		area.dispatchEvent(new CustomEvent(boardLayoutEvent));
+		expect(arrow.querySelector('svg.oi-arrow-svg .oi-arrow-shape')).not.toBeNull();
+	});
+
 	it('places its blocks by X and Y, from its own top left, and draws its arrows', () => {
 		// a blank line between text blocks, or they are one paragraph
 		const { root } = mount('Board:\n\tFirst {X: 40, Y: 30}\n\n\tSecond {X: -20, Y: 100}\n\tArrow {X: 0, Y: 0, Length: 60}:\n\t\tslow {Side: Below}\n');

@@ -13,6 +13,7 @@
 import { type PropertyMap, parseFlowMapText } from '@octaether/core-format';
 import { type FormulaPiece, formulaWidth, parseFormula } from './formula';
 import { type Atom, type Molecule, type Problem, type Span, edgeDistance, parseMolecule } from './molecule';
+import { electronEdge, trailingCharge } from './paint';
 import { isStructureText, parseStructure, structureMolecule } from './path';
 import type { DrawGraph } from './structure';
 
@@ -103,6 +104,8 @@ export interface SceneOption {
 	bondLength?: number;
 	/** Labels step clear of the drawing (default true; a label's own `Avoid` wins). */
 	avoid?: boolean;
+	/** Charges as plain + and − (the default, as IUPAC recommends) or circled ⊕ and ⊖. */
+	charge?: 'Plain' | 'Circled';
 }
 
 type RowItem =
@@ -636,8 +639,13 @@ function lonePairPoint(target: Target, other: Point): Point {
 	} else angle = toward;
 	const ux = Math.cos(angle);
 	const uy = Math.sin(angle);
-	const distance = edgeDistance(atom, ux, uy) + 0.34;
-	return { x: target.point.x + ux * distance, y: target.point.y + uy * distance };
+	// past the dots (0.17em out, from the atom itself, as paint.ts draws them) with room for a line beside them
+	const distance = electronEdge(atom, ux, uy) + 0.4;
+	const point = { x: target.point.x + ux * distance, y: target.point.y + uy * distance };
+	// a pair on the right, where a trailing charge sits above it (Ö:⁻): the arrow starts a little under the pair,
+	// so it leaves beneath the charge instead of through it
+	if (ux > 0.3 && uy < 0.5 && trailingCharge(atom)) point.y -= 0.24;
+	return point;
 }
 
 // Labels move along one axis until they are clear. The side is turned into (u, v) coordinates
@@ -859,7 +867,7 @@ export function sceneAnchor(scene: Scene, name: string, toward?: Point): Point |
 /** A block in our structure syntax: one structure, its problems listed. */
 export function structureScene(text: string, option: SceneOption = {}): Scene & { graph: DrawGraph } {
 	const parsed = parseStructure(text);
-	const molecule = structureMolecule(parsed.graph, parsed.spanMap);
+	const molecule = structureMolecule(parsed.graph, parsed.spanMap, option.charge);
 	const placed = layoutRow([{ kind: 'Molecule', molecule, span: { start: 0, end: text.length }, inScheme: true }], option.bondLength ?? defaultBondLength);
 	const pad = 0.35;
 	const box = placed.box.minX === Infinity ? { minX: 0, minY: -0.5, maxX: 1, maxY: 0.5 } : placed.box;

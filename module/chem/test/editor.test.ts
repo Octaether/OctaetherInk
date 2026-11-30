@@ -12,6 +12,13 @@ const type = (text: string) => {
 	source().dispatchEvent(new Event('input'));
 };
 
+/** Where the oxygen's label is on screen: the drawing is in em, scaled to the zoom by its group's transform. */
+function oxygenAt(svg: SVGSVGElement): { x: number; y: number } {
+	const label = [...svg.querySelectorAll('text')].find((element) => element.textContent!.startsWith('O') || element.textContent!.startsWith('H'))!;
+	const [, x, y, k] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(label.closest('.oi-draw-molecule')!.getAttribute('transform')!)!.map(Number) as [number, number, number, number];
+	return { x: x + k * Number(label.getAttribute('x')) + 6, y: y + k * Number(label.getAttribute('y')) - 4 };
+}
+
 function item(kind: string, property: Record<string, unknown>, body = '', childList: BoardItem[] = []): BoardItem {
 	return { type: kind, property: new Map(Object.entries(property)) as PropertyMap, body, childList };
 }
@@ -132,8 +139,7 @@ describe('drawing tool on a Board', () => {
 		const svg = canvas();
 		document.querySelector<HTMLButtonElement>('[data-group="Electron"]')!.click();
 		// O@o^-:3 sits at the Board's top left; find its label on the canvas
-		const label = [...svg.querySelectorAll('text')].find((element) => element.textContent!.startsWith('O') || element.textContent!.startsWith('H'))!;
-		const at = { x: Number(label.getAttribute('x')) + 6, y: Number(label.getAttribute('y')) - 4 };
+		const at = oxygenAt(svg);
 		const click = (button: 0 | 2): void => {
 			if (button === 2) {
 				svg.dispatchEvent(new MouseEvent('contextmenu', { button: 2, clientX: at.x, clientY: at.y, bubbles: true }));
@@ -159,8 +165,7 @@ describe('drawing tool on a Board', () => {
 		openStructureEditor({ board: board(), colorPicker, onDone: (text) => result.push(text) });
 		const svg = canvas();
 		document.querySelector<HTMLButtonElement>('[data-group="Color"]')!.click();
-		const label = [...svg.querySelectorAll('text')].find((element) => element.textContent!.startsWith('O') || element.textContent!.startsWith('H'))!;
-		const at = { x: Number(label.getAttribute('x')) + 6, y: Number(label.getAttribute('y')) - 4 };
+		const at = oxygenAt(svg);
 		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		expect(source().value).toContain('O@o^-:3[Accent]');
@@ -241,8 +246,7 @@ describe('drawing tool on a Board', () => {
 		expect(asked).toHaveLength(1);
 		expect(group.innerHTML).toContain('#1e88e5');
 		const svg = canvas();
-		const label = [...svg.querySelectorAll('text')].find((element) => element.textContent!.startsWith('O') || element.textContent!.startsWith('H'))!;
-		const at = { x: Number(label.getAttribute('x')) + 6, y: Number(label.getAttribute('y')) - 4 };
+		const at = oxygenAt(svg);
 		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: at.x, clientY: at.y, pointerId: 1, bubbles: true }));
 		expect(source().value).toContain('O@o^-:3[#1e88e5]');
@@ -252,6 +256,87 @@ describe('drawing tool on a Board', () => {
 		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 30, clientY: 30, pointerId: 1, bubbles: true }));
 		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 30, clientY: 30, pointerId: 1, bubbles: true }));
 		expect(source().value.split('#1e88e5').length).toBeGreaterThan(before);
+	});
+
+	it('asks for another element or a label in its own popover (no browser prompt), and draws with it', () => {
+		const result: string[] = [];
+		const prompt = window.prompt;
+		window.prompt = () => {
+			throw new Error('the browser prompt was used');
+		};
+		try {
+			openStructureEditor({ body: 'C', onDone: (text) => result.push(text) });
+			const other = document.querySelector<HTMLButtonElement>('[data-element="Other"]')!;
+			const ask = document.querySelector<HTMLElement>('.oi-draw-ask')!;
+			expect(ask.hidden).toBe(true);
+			other.click();
+			expect(ask.hidden).toBe(false);
+			// a chip: an element, and the tool draws it
+			ask.querySelector<HTMLButtonElement>('[data-chip="Si"]')!.click();
+			expect(ask.hidden).toBe(true);
+			expect(other.classList.contains('active')).toBe(true);
+			const svg = canvas();
+			const click = (x: number, y: number): void => {
+				svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+				svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+			};
+			click(10, 10);
+			expect(source().value).toContain('Si');
+			// typed: a group, drawn as written
+			other.click();
+			const input = ask.querySelector<HTMLInputElement>('input')!;
+			input.value = 'Ph';
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+			click(190, 190);
+			expect(source().value).toContain('Ph');
+			// Esc in the field closes only the question
+			other.click();
+			ask.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			expect(ask.hidden).toBe(true);
+			expect(document.querySelector('.oi-draw-backdrop')).not.toBeNull();
+		} finally {
+			window.prompt = prompt;
+		}
+	});
+
+	it('shows the tool as the cursor', () => {
+		openStructureEditor({ board: board(), onDone: () => {} });
+		const svg = canvas();
+		const key = (code: string, name: string): void => void svg.dispatchEvent(new KeyboardEvent('keydown', { code, key: name, bubbles: true }));
+		key('KeyV', 'v');
+		expect(svg.style.cursor).toBe('default');
+		key('KeyT', 't');
+		expect(svg.style.cursor).toBe('text');
+		key('KeyA', 'a');
+		const arrow = svg.style.cursor;
+		expect(arrow).toMatch(/^url\("data:image\/svg\+xml,.+"\) 7 7, crosshair$/);
+		key('KeyE', 'e');
+		expect(svg.style.cursor).toMatch(/^url\(/);
+		expect(svg.style.cursor).not.toBe(arrow);
+	});
+
+	it('lights up what a curved arrow end lands on: a lone pair when nearer its dots, else the atom', () => {
+		openStructureEditor({ board: board(), onDone: () => {} });
+		const svg = canvas();
+		svg.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a', bubbles: true }));
+		const molecule = svg.querySelector('.oi-draw-molecule')!;
+		const [, x, y, k] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(molecule.getAttribute('transform')!)!.map(Number) as [number, number, number, number];
+		const toScreen = (element: Element, cx: string, cy: string): { x: number; y: number } => ({ x: x + k * Number(element.getAttribute(cx)), y: y + k * Number(element.getAttribute(cy)) });
+		const move = (point: { x: number; y: number }): void => void svg.dispatchEvent(new PointerEvent('pointermove', { clientX: point.x, clientY: point.y, pointerId: 1, bubbles: true }));
+		// the middle of one lone pair's two dots
+		const [a, b] = [...molecule.querySelectorAll('.oi-chem-electron')][0]!.querySelectorAll('circle');
+		const dotA = toScreen(a!, 'cx', 'cy');
+		const dotB = toScreen(b!, 'cx', 'cy');
+		move({ x: (dotA.x + dotB.x) / 2, y: (dotA.y + dotB.y) / 2 });
+		expect(svg.querySelectorAll('line[opacity="0.32"]')).toHaveLength(1);
+		expect(svg.querySelectorAll('circle[fill-opacity="0.16"]')).toHaveLength(0);
+		// the oxygen itself
+		move(oxygenAt(svg));
+		expect(svg.querySelectorAll('line[opacity="0.32"]')).toHaveLength(0);
+		expect(svg.querySelectorAll('circle[fill-opacity="0.16"]')).toHaveLength(1);
+		// nothing there: nothing lit
+		move({ x: 199, y: 5 });
+		expect(svg.querySelectorAll('line[opacity="0.32"], circle[fill-opacity="0.16"]')).toHaveLength(0);
 	});
 
 	it('edits a plain Board without chemistry: arrows, text, and no elements, bonds, or Color without the Palette', () => {

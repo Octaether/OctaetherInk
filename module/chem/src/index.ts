@@ -196,6 +196,7 @@ export const chemModule: ModuleDefinition = {
 		'Structures in our own short syntax (bonds, angles, branches, rings, wedges, charges, lone pairs) drawn with a drawing tool like ChemDraw, and chemfig as well: reaction schemes, electron-pushing arrows from lone pairs and bonds, and text labels anywhere in the drawing. Our own parser and renderer; inline formulas as {Chem: 2H_2 + O_2 -> 2H_2O}.',
 	settingList: [
 		{ id: 'Chem.BondLength', title: 'Bond length', type: 'Choice', choiceList: ['Short', 'Normal', 'Long'], default: 'Normal', explain: 'How long bonds are drawn. Short fits big mechanisms on a phone; Long is easier to read in lectures.' },
+		{ id: 'Chem.Charge', title: 'Charges', type: 'Choice', choiceList: ['Plain', 'Circled'], default: 'Plain', explain: 'Plain + and − beside the atom, as IUPAC recommends, or circled ⊕ and ⊖, as many textbooks draw them in mechanisms. The drawing tool’s charge buttons show the same.' },
 		{ id: 'Chem.LabelAvoid', title: 'Keep labels clear', type: 'Toggle', default: true, explain: 'Labels step away from atoms, bonds, and arrows. Off: labels sit exactly at their target (a label’s own Avoid wins).' },
 		{ id: 'Chem.ShowProblem', title: 'Show mistakes', type: 'Toggle', default: true, explain: 'Explains unknown names and syntax mistakes under the drawing (the block is outlined either way).' },
 	],

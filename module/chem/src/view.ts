@@ -26,7 +26,7 @@ function sceneOptionOf(context: Pick<RenderContext, 'setting'>, property: Proper
 	const scale = property?.get('Scale');
 	const lengthChoice = context.setting('Chem.BondLength');
 	const base = bondLengthMap[typeof lengthChoice === 'string' ? lengthChoice : 'Normal'] ?? defaultBondLength;
-	return { bondLength: base * (typeof scale === 'number' && scale > 0 && scale < 10 ? scale : 1), avoid: context.setting('Chem.LabelAvoid') !== false };
+	return { bondLength: base * (typeof scale === 'number' && scale > 0 && scale < 10 ? scale : 1), avoid: context.setting('Chem.LabelAvoid') !== false, charge: context.setting('Chem.Charge') === 'Circled' ? 'Circled' : 'Plain' };
 }
 
 /** A block on a Board, drawn in the editor as the note draws it. */
@@ -163,7 +163,7 @@ export function isInlineStructure(content: string, kind: unknown): boolean {
 }
 
 export function inlineChemfig(content: string, context: InlineContext, offset: number): string {
-	const scene = buildScene(content, { bondLength: 1.4 });
+	const scene = buildScene(content, { bondLength: 1.4, charge: context.setting('Chem.Charge') === 'Circled' ? 'Circled' : 'Plain' });
 	const shifted = renderScene(scene, { resolveColor: context.resolveColor, renderLabel: (text) => escapeHtml(text) }).replace(
 		/data-oi-([se])="(\d+)"/g,
 		(_, letter: string, value: string) => `data-oi-${letter}="${Number(value) + offset}"`,

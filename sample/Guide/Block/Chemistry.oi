@@ -51,6 +51,7 @@ Board:
 - A Board with no Chem blocks opens with just arrows, text, and color: chemistry tools show where there is chemistry.
 - Keys pick tools: V select, E erase, 1 2 3 bonds, W wedge, R benzene, D lone pair, A curved arrow, T text, G color (hover a tool for its key). On an atom or a bond, element letters and 1 2 3 change it instead. Setting → Hotkey changes them (search "Drawing").
 - In *Edit board*, a right click undoes what the tool does (the lone pair tool takes a pair away) or opens a menu (an arrow's kind, head, and color); a right drag moves around. Hold a tool button for more tools of its kind. On a touch screen, hold your finger instead of right-clicking.
+- Drawing a curved arrow, what its end will land on lights up: point at the two dots for that lone pair, at the letter for the atom, or at a bond. The pointer shows the tool you have. *Other* on the top bar gives more elements and groups drawn as written (Ph, CO₂H), or type your own.
 
 ## A reaction scheme
 

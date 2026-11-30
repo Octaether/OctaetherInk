@@ -27,6 +27,7 @@ import type { EditSession } from '@octaether/core-edit';
 import type { BlockNode } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import { type RenderHost, readLayout } from '@octaether/core-render';
+import { boardLayoutEvent } from '@octaether/module-board';
 
 export interface GutterOption {
 	host: RenderHost;
@@ -314,6 +315,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	let drop: Drop | undefined;
 	let ghost: HTMLElement | undefined;
 	let scrollFrame = 0;
+	/** The frame in which the dragged block's Board is laid out again. */
+	let layoutFrame = 0;
 	/** A press that may become a drag: what it picks up, and what a press that stays put does. */
 	let press: { key: string; pointerId: number; touch: boolean; onClick: ((event: PointerEvent) => void) | undefined } | undefined;
 	let swallowClick = false;
@@ -350,7 +353,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		return best;
 	};
 
-	const inside = (rect: DOMRect | undefined, x: number, y: number): boolean => rect !== undefined && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+	/** Whether a point is in a box grown by `across` px left and right and `down` px above and below. */
+	const inside = (rect: DOMRect, x: number, y: number, across = 0, down = across): boolean => x >= rect.left - across && x <= rect.right + across && y >= rect.top - down && y <= rect.bottom + down;
 
 	/** The free Board a dragged block moves on (its X and Y): its own Board, the Board around its arrow, or the page. */
 	const freeBoardOf = (key: string): { key: string; area: HTMLElement } | undefined => {
@@ -396,7 +400,16 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (!model || !dragKey) return undefined;
 		// a block on a free Board moves on it (first: the block itself is under the pointer)
 		const board = freeBoardOf(dragKey);
-		if (board && inside(board.area.getBoundingClientRect(), x, y)) return { mode: 'Move', key: board.key };
+		// a Board's box is tight around what's on it, so moving a block out past its edge (to grow it) stays a move:
+		// a margin around it counts as on it, wider once the block is already moving there, so it doesn't flip back
+		// to a drop between blocks at the edge; more at the sides, where a Board has room to grow, than above and
+		// below, where the blocks before and after it are
+		if (board) {
+			// (on a narrow screen the sides take a share of its width, or a block could never leave a Board sideways)
+			const moving = drop?.mode === 'Move';
+			const across = Math.min(moving ? 200 : 96, innerWidth * (moving ? 0.16 : 0.1));
+			if (inside(board.area.getBoundingClientRect(), x, y, across, moving ? 110 : 48)) return { mode: 'Move', key: board.key };
+		}
 		const masonry = masonryAt(x, y);
 		if (masonry) return masonry;
 		const frame = frameAt(x, y);
@@ -488,10 +501,20 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		const frame = dragKey ? host.frameOf(dragKey) : undefined;
 		if (!frame) return;
 		const moving = drop?.mode === 'Move';
-		const zoom = moving && dragKey ? zoomOf(freeBoardOf(dragKey)?.area ?? frame) : 1;
+		const board = dragKey ? freeBoardOf(dragKey) : undefined;
+		const zoom = moving ? zoomOf(board?.area ?? frame) : 1;
+		const was = frame.style.translate;
 		frame.style.translate = moving ? `${(x - start.x) / zoom}px ${(y - start.y) / zoom}px` : '';
 		if (ghost) ghost.hidden = moving;
 		frame.classList.toggle('oi-board-moving', moving);
+		// arrows to it and blocks next to it follow, once a frame; the Board holds still meanwhile (data-oi-hold),
+		// so the block stays under the pointer
+		if (board && (moving || was !== '')) {
+			if (moving) board.area.dataset.oiHold = '';
+			else delete board.area.dataset.oiHold;
+			cancelAnimationFrame(layoutFrame);
+			layoutFrame = requestAnimationFrame(() => board.area.dispatchEvent(new CustomEvent(boardLayoutEvent)));
+		}
 	};
 
 	const autoScroll = (): void => {
@@ -567,6 +590,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		window.removeEventListener('pointercancel', finish, true);
 		const dragFrame = host.frameOf(key);
 		const frameRect = dragFrame?.getBoundingClientRect();
+		const moved = dragFrame !== undefined && dragFrame.style.translate !== '';
+		cancelAnimationFrame(layoutFrame);
 		if (dragFrame) {
 			dragFrame.style.translate = '';
 			dragFrame.classList.remove('oi-board-moving');
@@ -580,6 +605,13 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		ghost = undefined;
 		const place = drop;
 		showDrop(undefined);
+		// once the drop is in (or nothing was dropped), the Board settles and its arrows go where the block is
+		const board = freeBoardOf(key)?.area;
+		const movedOn = board && (moved || board.dataset.oiHold !== undefined) ? board : undefined;
+		if (movedOn) {
+			delete movedOn.dataset.oiHold;
+			requestAnimationFrame(() => movedOn.dispatchEvent(new CustomEvent(boardLayoutEvent)));
+		}
 		if (!dragging) {
 			if (event.type !== 'pointercancel') onClick?.(event);
 			return;

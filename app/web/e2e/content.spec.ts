@@ -1,24 +1,8 @@
 // Content drawn richer: a table's Text column as a paragraph's line ([[links]], inline chemistry), a Math
 // column's cells as math, a structure in line; a code block in a theme's colors and font for its language.
 
-import { expect, test, type Page } from '@playwright/test';
-import { click, noError, openNote, openSetting, start, undo } from './helper';
-
-/** Text added at the end of the note in the Source view (as typed there), then back to Edit. */
-async function addSource(page: Page, text: string): Promise<void> {
-	await page.locator('#modeSource').click();
-	const area = page.locator('#sourceHost textarea');
-	await area.waitFor();
-	await area.evaluate((element, text) => {
-		const field = element as HTMLTextAreaElement;
-		field.focus();
-		field.setSelectionRange(field.value.length, field.value.length);
-		document.execCommand('insertText', false, `\n${text}\n`);
-	}, text);
-	await page.waitForTimeout(500);
-	await page.locator('#modeEdit').click();
-	await page.waitForTimeout(600);
-}
+import { expect, test } from '@playwright/test';
+import { addSource, click, noError, openNote, openSetting, start, undo } from './helper';
 
 test('a table: Text cells as a paragraph’s line, Math cells as math, a structure in line', async ({ page }) => {
 	const errorList = await start(page);

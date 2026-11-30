@@ -19,7 +19,7 @@
 
 import type { BlockNode, PropertyValue } from '@octaether/core-format';
 import { type BlockTypeDefinition, type BoardEditor, type BoardItem, type ChildFrame, type LayoutContext, type RenderContext, type ResolvedBlock, boardEditorExtension, smoothRectPath, t } from '@octaether/core-sdk';
-import { type ArrowCurve, type Point, arrowCurve, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, readAt, readHead, readKind, sampleCurve } from './arrow';
+import { type ArrowCurve, type ArrowEnd, type Point, arrowCurve, arrowLabelPlace, arrowMarkup, autoCurve, placeArrow, readAt, readHead, readKind, sampleCurve } from './arrow';
 
 export const boardStyle = `
 .oi-board-area { position: relative; margin: 0.4em auto 0; gap: 0; display: block; }
@@ -85,7 +85,11 @@ function grow(box: Box, x: number, y: number): void {
 /** Lays a Board out: blocks at X/Y or next to a name, then the arrows, then the size and the fit. */
 function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: readonly ChildFrame[], context: LayoutContext, root: boolean): void {
 	area.classList.add('oi-board-area');
-	area.style.zoom = '';
+	// held while a block is dragged on it: it keeps its zoom (a Board shrunk to fit a phone stays that size), and
+	// screen points are turned into its own px through that zoom
+	const holding = area.dataset.oiHold !== undefined && area.dataset.oiShiftX !== undefined;
+	const zoom = holding ? Number.parseFloat(area.style.zoom || '1') || 1 : 1;
+	if (!holding) area.style.zoom = '';
 	const emPx = Number.parseFloat(getComputedStyle(area).fontSize) || 16;
 	const blockList = childList.filter((child) => child.type !== 'Arrow');
 	const arrowList = childList.filter((child) => child.type === 'Arrow');
@@ -105,8 +109,8 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 		} else place(child.element, toPx(child.property.get('X'), emPx) ?? 0, toPx(child.property.get('Y'), emPx) ?? 0);
 	}
 	const areaRect = area.getBoundingClientRect();
-	const toArea = (point: Point): Point => ({ x: point.x - areaRect.left, y: point.y - areaRect.top });
-	const toScreen = (point: Point): Point => ({ x: point.x + areaRect.left, y: point.y + areaRect.top });
+	const toArea = (point: Point): Point => ({ x: (point.x - areaRect.left) / zoom, y: (point.y - areaRect.top) / zoom });
+	const toScreen = (point: Point): Point => ({ x: point.x * zoom + areaRect.left, y: point.y * zoom + areaRect.top });
 	const boxOf = (element: HTMLElement): Box => {
 		const at = placeMap.get(element) ?? { x: 0, y: 0 };
 		return { minX: at.x, minY: at.y, maxX: at.x + element.offsetWidth, maxY: at.y + element.offsetHeight };
@@ -177,13 +181,21 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 		const toEnd = readEnd(property.get('To'));
 		const kind = readKind(property.get('Kind'));
 		const startPoint = property.has('X') || property.has('Y') ? { x: toPx(property.get('X'), emPx) ?? 0, y: toPx(property.get('Y'), emPx) ?? 0 } : undefined;
-		const centerOf = (end: ReturnType<typeof readEnd>): Point | undefined => (end ? ('point' in end ? end.point : resolve(end.name)) : undefined);
-		const from = centerOf(fromEnd) ?? startPoint;
-		let to = centerOf(toEnd);
+		// a named end is its centre, with its edge for placeArrow; a lone pair's edge is the pair facing the way it goes
+		const endOf = (end: ReturnType<typeof readEnd>): ArrowEnd | undefined => {
+			if (!end) return undefined;
+			if ('point' in end) return { point: end.point };
+			// a lone pair's centre is its atom's, so the arrow knows which way is away from the atom
+			const lonePair = /\.lp\d?$/.test(end.name);
+			const center = resolve(lonePair ? end.name.replace(/\.lp\d?$/, '') : end.name);
+			return center ? { point: center, edge: (toward) => resolve(end.name, toward), lonePair } : undefined;
+		};
+		const from = endOf(fromEnd) ?? (startPoint ? { point: startPoint } : undefined);
+		let to = endOf(toEnd);
 		if (from && !to && !toEnd) {
 			const length = toPx(property.get('Length'), emPx) ?? 3.2 * emPx;
 			const angle = (Number(property.get('Angle') ?? 0) * Math.PI) / 180;
-			to = { x: from.x + Math.cos(angle) * length, y: from.y - Math.sin(angle) * length };
+			to = { point: { x: from.point.x + Math.cos(angle) * length, y: from.point.y - Math.sin(angle) * length } };
 		}
 		if (!from || !to) {
 			child.element.dataset.oiProblem = 'an arrow needs From and To (names or [x, y]), or X and Y';
@@ -194,16 +206,9 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 		child.element.style.display = '';
 		const given = property.get('Curve');
 		const straight = kind === 'Equilibrium' || kind === 'Retro';
-		const bothNamed = fromEnd !== undefined && 'name' in fromEnd && toEnd !== undefined && 'name' in toEnd;
-		const curveDegree = straight ? 0 : typeof given === 'number' ? given : bothNamed ? autoCurve(from, to, crowdList, emPx) : 0;
-		let curve = arrowCurve(from, to, curveDegree, emPx);
-		// named ends stop at the edge of what they name, facing the curve; a lone pair is the one facing the arrow's
-		// middle (the way it leaves), which also settles a pair above and one below an end level with it
-		const middle = bezierPoint(curve, 0.5);
-		const facing = (name: string, control: Point): Point => (/\.lp\d?$/.test(name) ? middle : control);
-		const fromEdge = fromEnd && 'name' in fromEnd ? resolve(fromEnd.name, facing(fromEnd.name, curve.control1)) : undefined;
-		const toEdge = toEnd && 'name' in toEnd ? resolve(toEnd.name, facing(toEnd.name, curve.control2)) : undefined;
-		curve = { ...curve, from: fromEdge ?? curve.from, to: toEdge ?? curve.to };
+		const bothNamed = from.edge !== undefined && to.edge !== undefined;
+		const curveDegree = straight ? 0 : typeof given === 'number' ? given : bothNamed ? autoCurve(from.point, to.point, crowdList, emPx) : 0;
+		const curve = placeArrow(from, to, curveDegree, emPx);
 		const arrowBox: Box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
 		for (const point of sampleCurve(curve)) grow(arrowBox, point.x, point.y);
 		const pad = 0.4 * emPx;
@@ -256,6 +261,12 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 		area.style.height = '';
 		return;
 	}
+	// a block being dragged on the Board (`data-oi-hold`): the Board keeps its top left, size, and zoom while
+	// its arrows follow, so nothing else moves under the pointer; it settles when the block is let go
+	if (holding) {
+		box.minX = Number(area.dataset.oiShiftX);
+		box.minY = Number(area.dataset.oiShiftY);
+	}
 	// everything moves so the top left of what's drawn is the Board's top left
 	for (const child of childList) {
 		if (child.element.style.display === 'none') continue;
@@ -263,6 +274,7 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 		child.element.style.left = `${at.x - box.minX}px`;
 		child.element.style.top = `${at.y - box.minY}px`;
 	}
+	if (holding) return;
 	const width = Math.ceil(box.maxX - box.minX);
 	const height = Math.ceil(box.maxY - box.minY);
 	area.style.width = `${width}px`;
@@ -277,6 +289,24 @@ function layoutBoard(area: HTMLElement, container: ResolvedBlock, childList: rea
 }
 
 const watchMap = new WeakMap<HTMLElement, { observer: ResizeObserver; run: () => void; pending: boolean }>();
+
+/**
+ * Asks a free Board to lay itself out again now (dispatched on its area). The app sends it while a block is
+ * dragged on the Board, so arrows and blocks placed next to a name follow the block as it moves: names are
+ * read from where things are on screen, the drag's translate included. While the area has `data-oi-hold`,
+ * the Board keeps its top left, size, and zoom.
+ */
+export const boardLayoutEvent = 'oi-board-layout';
+const layoutRunMap = new WeakMap<HTMLElement, () => void>();
+
+function listenForLayout(area: HTMLElement, run: () => void): void {
+	if (!layoutRunMap.has(area)) {
+		area.addEventListener(boardLayoutEvent, () => {
+			if (area.isConnected && area.dataset.oiArrange === 'Board') layoutRunMap.get(area)?.();
+		});
+	}
+	layoutRunMap.set(area, run);
+}
 
 /** Lays the Board out again when its column or a block in it changes size (a picture loads, fonts arrive). */
 function watch(area: HTMLElement, childList: readonly ChildFrame[], run: () => void): void {
@@ -356,6 +386,7 @@ export function arrangeBoard(area: HTMLElement, container: ResolvedBlock, childL
 	const run = (): void => (masonry ? layoutMasonry(area, container, childList, context) : layoutBoard(area, container, childList, context, root));
 	run();
 	watch(area, childList, run);
+	listenForLayout(area, run);
 }
 
 /** The Board editor reads a block tree. */
