@@ -640,6 +640,8 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 					`<p><b>Octaether Ink</b> (OI) ${escapeHtml(option.version)} · <a href="https://octaether.com" target="_blank" rel="noopener noreferrer">octaether.com</a> · MIT licence</p>` +
 					`<p class="setting-explain">Notes are plain <code>.oi</code> text files (format “${escapeHtml(option.formatName)}”). Everything is a block; every block type comes from a module, every system function from a plugin. Settings and hotkeys are saved in ${escapeHtml(option.storageText())}.</p>` +
 					`<p><a href="https://github.com/Octaether/OctaetherInk" target="_blank" rel="noopener noreferrer">GitHub repository</a> — browse the source code or report an issue.</p>` +
+					`<h3>${escapeHtml(t('Your setup'))}</h3><p class="setting-explain">${escapeHtml(t('Everything you set, in one file: settings (the modules’ and plugins’ too), hotkeys and macros, the language, your themes, CSS snippets, palettes. Import it on another device and it is set up the same. The AI key stays here.'))}</p>` +
+					`<p><button type="button" class="setting-button" data-run="Setup.Export">${escapeHtml(t('Export setup'))}</button> <button type="button" class="setting-button" data-run="Setup.Import">${escapeHtml(t('Import setup'))}</button></p>` +
 					`<h3>Support</h3><p class="setting-explain">${escapeHtml(t('Octaether Ink is free, open source, and has no ads or account. If it helps you, you can support its work on {link}.')).replace('{link}', supportLinkHtml())}</p>`;
 			}
 			// the same page drawn again (an undo, a change from elsewhere): the editor as it was stays on screen

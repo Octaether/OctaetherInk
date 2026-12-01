@@ -19,6 +19,7 @@ import {
 	spaceMap,
 	styleText,
 	underAccentMap,
+	unicodeCommandMap,
 } from './symbol';
 
 const fenceCharacterSet = new Set(['(', ')', '[', ']', '|', '{', '}', '⟨', '⟩', '‖', '⌊', '⌋', '⌈', '⌉']);
@@ -267,9 +268,10 @@ export class Parser {
 			this.skipSpace();
 			const token = this.peek();
 			if (!token) break;
-			if (token.kind === 'Command' && (token.text === 'limits' || token.text === 'nolimits')) {
+			// \limit and \nolimit: the same, in the singular
+			if (token.kind === 'Command' && (token.text === 'limits' || token.text === 'nolimits' || token.text === 'limit' || token.text === 'nolimit')) {
 				this.position++;
-				limit = token.text === 'limits' ? 'Always' : 'Never';
+				limit = token.text.startsWith('limit') ? 'Always' : 'Never';
 				chosen = true;
 				continue;
 			}
@@ -393,6 +395,9 @@ export class Parser {
 		if (operator !== undefined) {
 			return { kind: 'Operator', text: operator, ...(fenceCharacterSet.has(text) ? { stretchy: false } : {}), span: { start: token.start, end: token.end } };
 		}
+		// a symbol's character reads as its command (∑ as \sum, Γ as \Gamma)
+		const command = unicodeCommandMap[text];
+		if (command !== undefined) return this.parseCommand({ ...token, kind: 'Command', text: command });
 		if (/^\p{L}$/u.test(text)) return { kind: 'Identifier', text, normal: false, span: { start: token.start, end: token.end } };
 		return { kind: 'Operator', text, span: { start: token.start, end: token.end } };
 	}
@@ -405,7 +410,8 @@ export class Parser {
 		const ordinary = ordinaryMap[name];
 		if (ordinary) return { kind: 'Identifier', text: ordinary, normal: true, span };
 		const large = largeOperatorMap[name];
-		if (large) return { kind: 'Operator', text: large, large: true, limit: integralSet.has(name) ? 'Never' : 'Display', span };
+		// integrals keep their scripts at the side unless the settings or theme say otherwise (mathml.ts)
+		if (large) return { kind: 'Operator', text: large, large: true, ...(integralSet.has(name) ? { integral: true } : {}), limit: 'Display', span };
 		if (functionSet.has(name)) return { kind: 'Identifier', text: name, normal: true, function: true, limit: limitFunctionSet.has(name) ? 'Display' : 'Never', span };
 		const operator = operatorMap[name];
 		if (operator) return { kind: 'Operator', text: operator, ...(fenceCharacterSet.has(operator) ? { stretchy: false } : {}), span };
@@ -588,10 +594,12 @@ export class Parser {
 				[open, close] = ['‖', '‖'];
 				break;
 			case 'cases':
+			case 'case':
 				open = '{';
 				alignList = ['left', 'left'];
 				break;
 			case 'rcases':
+			case 'rcase':
 				close = '}';
 				alignList = ['left', 'left'];
 				break;

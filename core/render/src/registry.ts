@@ -71,6 +71,8 @@ export interface HostService {
 	registerCommand(command: CommandDefinition): () => void;
 	registerTheme(theme: ThemeDefinition): () => void;
 	setting(id: string): PropertyValue | undefined;
+	/** Changes a setting as Setting does (saved, one step of Ctrl+Z); undefined puts it back to its default. */
+	setSetting?(id: string, value: PropertyValue | undefined): void;
 	theme(): ThemeContext;
 	applyTheme(name: string, option?: { history?: boolean }): void;
 	themeList(): readonly ThemeDefinition[];
@@ -387,6 +389,7 @@ export class Registry {
 			extension: (key) => this.extension(key),
 			feature: (id) => this.isFeatureActive(id),
 			setting: (id) => service.setting(id),
+			...(service.setSetting ? { setSetting: service.setSetting } : {}),
 			theme: () => service.theme(),
 			applyTheme: (themeName, option) => service.applyTheme(themeName, option),
 			themeList: () => service.themeList(),

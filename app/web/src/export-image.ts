@@ -179,6 +179,8 @@ export async function elementSvg(element: HTMLElement, option: PictureOption): P
 	const rect = element.getBoundingClientRect();
 	const width = Math.ceil(rect.width) + padding * 2;
 	const height = Math.ceil(rect.height) + padding * 2;
+	// plots far down a long note wait to be drawn: all of them now, for the picture
+	document.dispatchEvent(new Event('oi-draw-all'));
 	const copy = element.cloneNode(true) as HTMLElement;
 	await settle(element, copy);
 	// the page around the blocks, as far as the styles look at it: the theme's values, the note's own box
@@ -187,7 +189,9 @@ export async function elementSvg(element: HTMLElement, option: PictureOption): P
 	page.setAttribute('class', document.documentElement.className);
 	page.setAttribute('style', `${document.documentElement.getAttribute('style') ?? ''};width:${width}px;height:${height}px;box-sizing:border-box;padding:${padding}px;margin:0;overflow:hidden;background:${option.background};color:var(--oi-color-text);font-family:var(--oi-font-body, system-ui, sans-serif)`);
 	const style = document.createElement('style');
-	style.textContent = pageStyle();
+	// every block drawn in the picture, however far down the note
+	style.textContent = `${pageStyle()}
+.oi-frame { content-visibility: visible !important; }`;
 	let inner: HTMLElement = page;
 	const note = element.closest<HTMLElement>('.oi-note');
 	if (note && note !== element) {

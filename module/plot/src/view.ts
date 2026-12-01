@@ -8,15 +8,17 @@
 
 import type { ExpressionNode, Value } from '@octaether/core-expression';
 import { type PropertyMap, type PropertyValue, formatInline } from '@octaether/core-format';
-import { type ColorPicker, type GradientPicker, type GradientStop, gradientCssText, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
+import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, gradientCssText, hotkeyExtension, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
 import { dateLabel, dateTickList, numberLabel, numberTickList } from './axis';
 import { type TrendKind, fitTrend, trendText } from './fit';
-import { niceStep, type PlotItem, type PlotProgram } from './parse';
-import { insertLine, numberText, removeLine, replaceSpan, setLine, setLineStyle, setSliderRange } from './source';
+import { aspectRatioOf, isHidden, niceStep, type PlotItem, type PlotProgram } from './parse';
+import { insertLine, moveLines, numberText, removeLine, replaceSpan, setLine, setLineStyle, setSliderRange } from './source';
 import { toTex } from './tex';
 import { type Evaluated, type Series, evaluateProgram, localScope, pointListOf, programOf, seriesOf, toNumber } from './program';
 import { type Viewport, fromPixelX, fromPixelY, joinSegment, marchSquare, pathOf, sampleCurve, sampleFunction, shadeRegion, toPixelX, toPixelY } from './sample';
-import { cachedSliderReference, densityOf, gradientCss, gradientOf, gradientOff, gradientStepCount, gradientStopOf, gridArrowList, lineGradientStop, themeGradientStop } from './field';
+import { type Point2, arrowAlong, cobweb, iterate, orbit, trace } from './dynamic';
+import { compileComplex, domainColor } from './complex';
+import { cachedSliderReference, densityOf, numberOf, gradientCss, gradientOf, gradientOff, gradientStepCount, gradientStopOf, gridArrowList, lineGradientStop, themeGradientStop } from './field';
 import { plotStyle } from './style';
 
 /** The colors lines take in turn: tokens, so a theme can give plots colors of their own. */
@@ -51,6 +53,8 @@ export interface Stage {
 	keptView(): Map<string, PropertyValue>;
 	resetView(): void;
 	zoom(factor: number): void;
+	/** Moves the view by a share of its width and height (0.1: a tenth to the right, or up). */
+	shift?(fx: number, fy: number): void;
 	/** The view as it is now (undefined: the block's own), for Undo to put back. */
 	viewState(): unknown;
 	setViewState(state: unknown): void;
@@ -71,6 +75,8 @@ export interface StageHost {
 	viewSettled(): void;
 	/** A point that can be dragged (its numbers are written in the line, or sliders). */
 	movable(item: PlotItem): boolean;
+	/** A line's points' shape (its own, else the theme's). */
+	pointShape(item: PlotItem | undefined): PointShape;
 	/** A point dragged to (x, y); `done` when let go (then written). */
 	dragPoint(item: PlotItem, x: number, y: number, done: boolean): void;
 	interactive(): boolean;
@@ -80,6 +86,8 @@ export interface StageHost {
 	pickCategoryColor?(item: PlotItem, name: string, x: number, y: number): void;
 	/** A category's color from elsewhere (the vault's tag colors), when it has one. */
 	tagColor?(name: string): string | undefined;
+	/** True while the plot is far off screen: the draw waits until it comes near (and is kept to do then). */
+	holdDraw?(): boolean;
 }
 
 const rangeOf = (value: PropertyValue | undefined): [number, number] | undefined => {
@@ -184,7 +192,8 @@ class Stage2D implements Stage {
 			typeof ResizeObserver === 'undefined'
 				? undefined
 				: new ResizeObserver(() => {
-						if (this.element.clientWidth !== this.lastWidth) this.schedule();
+						// a note put aside (another tab in front) is off the page: nothing to fit until it comes back
+						if (this.element.isConnected && this.element.clientWidth !== this.lastWidth) this.schedule();
 					});
 		this.resize?.observe(this.element);
 	}
@@ -198,6 +207,7 @@ class Stage2D implements Stage {
 
 	private schedule(): void {
 		cancelAnimationFrame(this.frame);
+		if (this.host.holdDraw?.()) return;
 		this.frame = requestAnimationFrame(() => this.redraw?.());
 	}
 
@@ -245,6 +255,17 @@ class Stage2D implements Stage {
 		const view = this.shown;
 		if (!view) return;
 		this.zoomAt(factor, view.width / 2, view.height / 2);
+		this.host.viewSettled();
+	}
+
+	shift(fx: number, fy: number): void {
+		const view = this.shown;
+		if (!view || this.pieMode) return;
+		const dx = (view.xMax - view.xMin) * fx;
+		const dy = (view.yMax - view.yMin) * fy;
+		this.view = { ...view, xMin: view.xMin + dx, xMax: view.xMax + dx, yMin: view.yMin + dy, yMax: view.yMax + dy };
+		this.schedule();
+		this.host.viewChanged();
 		this.host.viewSettled();
 	}
 
@@ -302,7 +323,8 @@ class Stage2D implements Stage {
 		}
 		const hasSeries = seriesList.length > 0;
 		const aspectText = textOf(block.property.get('Aspect'));
-		const equal = aspectText ? aspectText === 'Equal' : !hasSeries;
+		// Equal: one unit as long on both axes; Free: each fills the box; a box's shape (4:3) keeps a graph's units equal
+		const equal = aspectText === 'Equal' ? true : aspectText === 'Free' ? false : !hasSeries;
 		const fit = (list: number[], pad: number, zero: boolean): [number, number] | undefined => {
 			if (list.length === 0) return undefined;
 			let min = Math.min(...list);
@@ -463,7 +485,7 @@ class Stage2D implements Stage {
 		};
 		for (const item of program.itemList) {
 			const color = resolve(colorOf(item));
-			if (item.style.get('Hidden') === true) continue;
+			if (isHidden(program, item)) continue;
 			try {
 				switch (item.kind) {
 					case 'Explicit':
@@ -479,6 +501,13 @@ class Stage2D implements Stage {
 						const domain = rangeOf(item.style.get('Domain'));
 						curve += `<path d="${pathOf(sampleFunction(work, view, along, domain))}" ${strokeOf(item, color)}/>`;
 						this.hoverList.push({ kind: 'Curve', color, work, along });
+						// {Cobweb: 0.2}: the map's cobweb from 0.2 (draw y = x beside it to read it)
+						const from = numberOf(item.style.get('Cobweb'));
+						if (from !== undefined && along === 'x') {
+							const web = cobweb(work, from, clamp(Math.round(numberOf(item.style.get('Steps')) ?? 30), 1, 2000));
+							curve += `<path d="${pathOf([web.flatMap(([x, y]) => [toPixelX(view, x), toPixelY(view, y)])])}" fill="none" stroke="${escapeHtml(color)}" stroke-width="1.3" stroke-linejoin="round" opacity="0.85"/>`;
+							this.noteMap.set(item, `x_${(web.length - 1) / 2} = ${numberText(web.at(-1)![0])}`);
+						}
 						break;
 					}
 					case 'Polar': {
@@ -560,7 +589,7 @@ class Stage2D implements Stage {
 							const py = toPixelY(view, point[1]!);
 							if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
 							pixelList.push(px, py);
-							mark += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="${escapeHtml(color)}"/>`;
+							mark += pointMark(this.host.pointShape(item), px, py, 4.5, escapeHtml(color));
 							if (movable) {
 								// a ring says it can be dragged
 								mark += `<circle class="oi-plot-handle" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="9" fill="${escapeHtml(color)}" fill-opacity="0.18" stroke="${escapeHtml(color)}" stroke-opacity="0.5"/>`;
@@ -569,6 +598,18 @@ class Stage2D implements Stage {
 							if (name) mark += `<text class="oi-plot-point-label" x="${(px + 8).toFixed(1)}" y="${(py - 8).toFixed(1)}" fill="${escapeHtml(color)}">${escapeHtml(name)}</text>`;
 						}
 						this.hoverList.push({ kind: 'Point', color, pixelList });
+						// (0.5, 0) {Flow: F}: the path from this point through the field F (drag the point to move it)
+						const fieldName = textOf(item.style.get('Flow'));
+						if (fieldName) {
+							const own = evaluated.scope.functionMap?.[fieldName];
+							if (!own) throw new Error(`${fieldName} is no field here: write F(x, y) = (…, …)`);
+							const field = (x: number, y: number): Point2 => {
+								const value = own(x, y);
+								return Array.isArray(value) ? [toNumber(value[0] ?? Number.NaN), toNumber(value[1] ?? Number.NaN)] : [Number.NaN, Number.NaN];
+							};
+							const startList = pointList.filter((point) => Number.isFinite(point[0]) && Number.isFinite(point[1])).map((point): Point2 => [point[0]!, point[1]!]);
+							curve += flowSvg(field, startList, view, color, item.style.get('Arrow') !== false, numberOf(item.style.get('Width')) ?? 2);
+						}
 						break;
 					}
 					case 'Data': {
@@ -594,6 +635,26 @@ class Stage2D implements Stage {
 					}
 					case 'Field': {
 						curve += fieldSvg(item, evaluated, view, color, resolve, () => themeGradientStop(this.element));
+						// {Flow: 4}: paths through it from a 4 × 4 grid of starts (a phase portrait)
+						const seed = numberOf(item.style.get('Flow'));
+						if (seed !== undefined && !item.space) {
+							const count = clamp(Math.round(seed), 1, 12);
+							const startList: Point2[] = [];
+							for (let row = 0; row < count; row++) for (let column = 0; column < count; column++) startList.push([view.xMin + ((column + 0.5) / count) * (view.xMax - view.xMin), view.yMin + ((row + 0.5) / count) * (view.yMax - view.yMin)]);
+							curve += flowSvg(fieldFunction(item, evaluated), startList, view, color, item.style.get('Arrow') !== false, numberOf(item.style.get('Width')) ?? 1.4);
+						}
+						break;
+					}
+					case 'Complex': {
+						region += complexSvg(item, evaluated, view);
+						this.noteMap.set(item, t('the color is the angle of w, the light its size: dark at a zero, bright at a pole'));
+						break;
+					}
+					case 'Sequence': {
+						const drawn = sequenceSvg(item, evaluated, view, color, this.element, this.host.pointShape(item), (text) => this.noteMap.set(item, text));
+						region += drawn.region;
+						curve += drawn.curve;
+						mark += drawn.mark;
 						break;
 					}
 					default:
@@ -660,10 +721,10 @@ class Stage2D implements Stage {
 					region += `<path d="${pathOf([pixelList])}L${pixelList.at(-2)!.toFixed(1)} ${zero.toFixed(1)}L${pixelList[0]!.toFixed(1)} ${zero.toFixed(1)}Z" fill="${safe}" fill-opacity="0.18"/>`;
 				}
 				curve += `<path d="${pathOf([pixelList])}" ${strokeOf(item, color)}/>`;
-				if (pixelList.length <= 120) for (let index = 0; index < pixelList.length; index += 2) mark += `<circle cx="${pixelList[index]!.toFixed(1)}" cy="${pixelList[index + 1]!.toFixed(1)}" r="2.6" fill="${safe}"/>`;
+				if (pixelList.length <= 120) for (let index = 0; index < pixelList.length; index += 2) mark += pointMark(this.host.pointShape(item), pixelList[index]!, pixelList[index + 1]!, 2.6, safe);
 			}
 		} else {
-			for (let index = 0; index < pixelList.length; index += 2) mark += `<circle cx="${pixelList[index]!.toFixed(1)}" cy="${pixelList[index + 1]!.toFixed(1)}" r="3.6" fill="${safe}" fill-opacity="0.9"/>`;
+			for (let index = 0; index < pixelList.length; index += 2) mark += pointMark(this.host.pointShape(item), pixelList[index]!, pixelList[index + 1]!, 3.6, safe, 0.9);
 		}
 		return { region, curve, mark, pixelList, bar: kind === 'Bar' };
 	}
@@ -1005,7 +1066,172 @@ function fieldSvg(item: PlotItem, evaluated: Evaluated, view: Viewport, color: s
 
 /** A line that draws something (not a number, a value, or a function of something other than x). */
 function drawable(item: PlotItem): boolean {
-	return !['Define', 'Value'].includes(item.kind) && !(item.kind === 'Function' && item.parameterList?.join() !== 'x');
+	return !['Define', 'Value', 'Folder'].includes(item.kind) && !(item.kind === 'Function' && item.parameterList?.join() !== 'x');
+}
+
+// ---------------------------------------------------------------- dynamical systems (dynamic.ts does the numbers)
+
+const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
+
+/** A color the page draws, as a canvas takes it (a theme's color is a variable there). */
+function canvasColor(element: HTMLElement, css: string): string {
+	const probe = document.createElement('span');
+	probe.style.color = css;
+	element.append(probe);
+	const color = getComputedStyle(probe).color;
+	probe.remove();
+	return color || css;
+}
+
+/** A sequence's step, x_{n+1} from x_n and n (and a parameter an orbit diagram sweeps), and where it starts. */
+function sequenceStep(item: PlotItem, evaluated: Evaluated): { step: (x: number, n: number, parameter?: [string, number]) => number; start: number } {
+	const run = evaluated.compiled(item.right!);
+	const { scope, variable } = localScope(evaluated.scope);
+	const name = item.name!;
+	const step = (x: number, n: number, parameter?: [string, number]): number => {
+		variable[`${name}_n`] = x;
+		variable.n = n;
+		if (parameter) variable[parameter[0]] = parameter[1];
+		return toNumber(run(scope));
+	};
+	const start = numberOf(item.style.get('Start')) ?? toNumber(evaluated.scope.variable[`${name}_0`] ?? Number.NaN);
+	return { step, start };
+}
+
+/**
+ * A sequence drawn: its values against n (as dots joined); with `Cobweb`, its map, the line y = x, and the
+ * cobweb from where it starts; with `Orbit: r`, the orbit diagram over r (`Skip`, `Keep`): a picture of dots.
+ */
+function sequenceSvg(item: PlotItem, evaluated: Evaluated, view: Viewport, color: string, element: HTMLElement, shape: PointShape, note: (text: string) => void): { region: string; curve: string; mark: string } {
+	const { step, start } = sequenceStep(item, evaluated);
+	const name = item.name!;
+	if (!Number.isFinite(start)) throw new Error(`it needs where it starts: ${name}_0 = 0.2, or {Start: 0.2}`);
+	const safe = escapeHtml(color);
+	const width = numberOf(item.style.get('Width')) ?? 2;
+	const orbitName = textOf(item.style.get('Orbit'));
+	if (orbitName) {
+		const skip = clamp(Math.round(numberOf(item.style.get('Skip')) ?? 300), 0, 5000);
+		const keep = clamp(Math.round(numberOf(item.style.get('Keep')) ?? 150), 1, 2000);
+		const columnCount = clamp(Math.round(view.width), 60, 900);
+		const parameterList = Array.from({ length: columnCount }, (_, index) => fromPixelX(view, ((index + 0.5) * view.width) / columnCount));
+		const pairList = orbit((x, n, parameter) => step(x, n, [orbitName, parameter]), parameterList, start, skip, keep);
+		// thousands of dots: drawn on a canvas, put in as one picture, darker where they gather
+		const ratio = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(view.width * ratio));
+		canvas.height = Math.max(1, Math.round(view.height * ratio));
+		const paint = canvas.getContext('2d');
+		if (!paint) return { region: '', curve: '', mark: '' };
+		paint.fillStyle = canvasColor(element, color);
+		paint.globalAlpha = 0.3;
+		const size = Math.max(1, ratio * 1.1);
+		for (let index = 0; index < pairList.length; index += 2) {
+			const px = toPixelX(view, pairList[index]!) * ratio;
+			const py = toPixelY(view, pairList[index + 1]!) * ratio;
+			if (py >= 0 && py <= canvas.height) paint.fillRect(px - size / 2, py - size / 2, size, size);
+		}
+		note(`${keep} values of ${name} after ${skip} steps, for each ${orbitName}`);
+		return { region: `<image href="${canvas.toDataURL()}" x="0" y="0" width="${view.width}" height="${view.height}" preserveAspectRatio="none"/>`, curve: '', mark: '' };
+	}
+	const count = clamp(Math.round(numberOf(item.style.get('Steps')) ?? 30), 1, 2000);
+	if (item.style.has('Cobweb')) {
+		const from = numberOf(item.style.get('Cobweb')) ?? start;
+		const map = (x: number): number => step(x, 0);
+		const diagonal = `M${toPixelX(view, view.xMin).toFixed(1)} ${toPixelY(view, view.xMin).toFixed(1)}L${toPixelX(view, view.xMax).toFixed(1)} ${toPixelY(view, view.xMax).toFixed(1)}`;
+		const web = cobweb(map, from, count);
+		const last = web.at(-1)![0];
+		note(`${name}_${(web.length - 1) / 2} = ${numberText(last)}`);
+		return {
+			region: '',
+			curve:
+				`<path d="${diagonal}" fill="none" stroke="var(--oi-plot-axis, currentColor)" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.7"/>` +
+				`<path d="${pathOf(sampleFunction(map, view, 'x'))}" fill="none" stroke="${safe}" stroke-width="${width}"/>` +
+				`<path d="${pathOf([web.flatMap(([x, y]) => [toPixelX(view, x), toPixelY(view, y)])])}" fill="none" stroke="${safe}" stroke-width="1.3" stroke-linejoin="round" opacity="0.85"/>`,
+			mark: pointMark(shape, toPixelX(view, from), toPixelY(view, 0), 3.5, safe),
+		};
+	}
+	const valueList = iterate(step, start, count);
+	const pixelList = valueList.flatMap((value, n) => [toPixelX(view, n), toPixelY(view, value)]);
+	note(`${name}_${valueList.length - 1} = ${numberText(valueList.at(-1)!)}`);
+	let mark = '';
+	if (valueList.length <= 400) for (let index = 0; index < pixelList.length; index += 2) mark += pointMark(shape, pixelList[index]!, pixelList[index + 1]!, 3, safe);
+	return { region: '', curve: `<path d="${pathOf([pixelList])}" fill="none" stroke="${safe}" stroke-width="1.3" stroke-opacity="0.5" stroke-linejoin="round"/>`, mark };
+}
+
+/**
+ * Paths through a field from each start: forward in time solid with arrows the way time runs, backward
+ * fainter; each ends where it settles, closes a loop, or leaves the view (well past it).
+ */
+function flowSvg(field: (x: number, y: number) => Point2, startList: readonly Point2[], view: Viewport, color: string, arrow: boolean, width: number): string {
+	const spanX = view.xMax - view.xMin;
+	const spanY = view.yMax - view.yMin;
+	const bound = { xMin: view.xMin - spanX, xMax: view.xMax + spanX, yMin: view.yMin - spanY, yMax: view.yMax + spanY };
+	const scale: Point2 = [view.width / spanX, -view.height / spanY];
+	const safe = escapeHtml(color);
+	let svg = '';
+	// a path that winds onto a cycle goes round it again and again: an arrow where one already points the same way is left out
+	const placedList: { x: number; y: number; angle: number }[] = [];
+	for (const start of startList) {
+		const { forward, backward } = trace(field, start, bound, scale);
+		const pixel = (list: readonly Point2[]): Point2[] => list.map(([x, y]): Point2 => [toPixelX(view, x), toPixelY(view, y)]);
+		const ahead = pixel(forward);
+		svg += `<path d="${pathOf([pixel(backward).flat()])}" fill="none" stroke="${safe}" stroke-width="${width}" stroke-opacity="0.4" stroke-linejoin="round"/>`;
+		svg += `<path d="${pathOf([ahead.flat()])}" fill="none" stroke="${safe}" stroke-width="${width}" stroke-linejoin="round"/>`;
+		if (arrow) {
+			for (const { x, y, angle } of arrowAlong(ahead, 80)) {
+				if (x < -10 || y < -10 || x > view.width + 10 || y > view.height + 10) continue;
+				if (placedList.some((other) => Math.hypot(other.x - x, other.y - y) < 36 && Math.abs(Math.atan2(Math.sin(other.angle - angle), Math.cos(other.angle - angle))) < 0.8)) continue;
+				placedList.push({ x, y, angle });
+				const tip = (radius: number, turn: number): string => `${(x + Math.cos(angle + turn) * radius).toFixed(1)} ${(y + Math.sin(angle + turn) * radius).toFixed(1)}`;
+				svg += `<path d="M${tip(5, 0)}L${tip(5, 2.5)}L${tip(5, -2.5)}Z" fill="${safe}"/>`;
+			}
+		}
+	}
+	return svg;
+}
+
+/** `w = f(z)` painted over the view: each spot's color is f there (domain coloring), a picture made on a canvas. */
+function complexSvg(item: PlotItem, evaluated: Evaluated, view: Viewport): string {
+	const work = compileComplex(item.right!, (name) => {
+		const value = evaluated.scope.variable[name];
+		return value === undefined ? undefined : toNumber(value);
+	});
+	// a sample every 2 px: smooth enough, quick enough to follow a slider
+	const columnCount = Math.max(1, Math.round(view.width / 2));
+	const rowCount = Math.max(1, Math.round(view.height / 2));
+	const canvas = document.createElement('canvas');
+	canvas.width = columnCount;
+	canvas.height = rowCount;
+	const paint = canvas.getContext('2d');
+	if (!paint) return '';
+	const image = paint.createImageData(columnCount, rowCount);
+	for (let row = 0; row < rowCount; row++) {
+		const y = fromPixelY(view, ((row + 0.5) / rowCount) * view.height);
+		for (let column = 0; column < columnCount; column++) {
+			const x = fromPixelX(view, ((column + 0.5) / columnCount) * view.width);
+			const [r, g, b] = domainColor(work([x, y]));
+			const at = (row * columnCount + column) * 4;
+			image.data[at] = r;
+			image.data[at + 1] = g;
+			image.data[at + 2] = b;
+			image.data[at + 3] = 255;
+		}
+	}
+	paint.putImageData(image, 0, 0);
+	return `<image href="${canvas.toDataURL()}" x="0" y="0" width="${view.width}" height="${view.height}" preserveAspectRatio="none" style="image-rendering: auto"/>`;
+}
+
+/** A field as a function of (x, y): a named one (`F`) from your functions, or a line's own parts (P, Q). */
+function fieldFunction(item: PlotItem, evaluated: Evaluated): (x: number, y: number) => Point2 {
+	const [pNode, qNode] = item.partList ?? [];
+	const runP = evaluated.compiled(pNode!);
+	const runQ = evaluated.compiled(qNode!);
+	const { scope, variable } = localScope(evaluated.scope);
+	return (x, y) => {
+		variable.x = x;
+		variable.y = y;
+		return [toNumber(runP(scope)), toNumber(runQ(scope))];
+	};
 }
 
 const isPieItem = (item: PlotItem): boolean => item.kind === 'Data' && ['Pie', 'Donut'].includes(textOf(item.style.get('Kind')) ?? '');
@@ -1016,6 +1242,9 @@ function isChartItem(item: PlotItem, evaluated: Evaluated): boolean {
 	if (['Bar', 'Pie', 'Donut'].includes(textOf(item.style.get('Kind')) ?? '')) return true;
 	return ['Date', 'DateTime', 'Text', 'Tag', 'Link'].includes(evaluated.columnType(item.partList[0]!) ?? '');
 }
+
+/** A line's formula drawn as a Math block draws it (full-size fractions, limits as in a block), in its row. */
+const displayProperty: PropertyMap = new Map([['Display', true]]);
 
 function nameUses(node: import('@octaether/core-expression').ExpressionNode, name: string): boolean {
 	switch (node.kind) {
@@ -1032,6 +1261,8 @@ function nameUses(node: import('@octaether/core-expression').ExpressionNode, nam
 			return node.itemList.some((item) => nameUses(item, name));
 		case 'Piecewise':
 			return node.caseList.some((item) => (item.condition ? nameUses(item.condition, name) : false) || nameUses(item.value, name));
+		case 'Series':
+			return nameUses(node.from, name) || nameUses(node.to, name) || (node.index !== name && nameUses(node.body, name));
 		default:
 			return false;
 	}
@@ -1046,15 +1277,49 @@ const dateLabelIso = (day: number): string => {
 
 const keepMark = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
 const resetMark = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.3"/><path d="M4 4v4h4"/></svg>';
+/** The view's menu: a box with a corner mark. */
+const viewMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M10 12.5v-3h3.5"/></svg>';
 const plusMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const minusMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>';
 const playMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M4.5 3v10l8.5-5z"/></svg>';
+/** A point's mark: a dot, a square, a cross, or a ring (`Shape`, else the theme's Plot.PointShape). */
+export type PointShape = 'Round' | 'Square' | 'Cross' | 'Open';
+
+export function pointMark(shape: PointShape, x: number, y: number, radius: number, color: string, opacity = 1): string {
+	const at = (value: number): string => value.toFixed(1);
+	const fade = opacity < 1 ? ` fill-opacity="${opacity}"` : '';
+	if (shape === 'Square') return `<rect x="${at(x - radius * 0.9)}" y="${at(y - radius * 0.9)}" width="${at(radius * 1.8)}" height="${at(radius * 1.8)}" fill="${color}"${fade}/>`;
+	if (shape === 'Cross')
+		return `<path d="M${at(x - radius)} ${at(y - radius)}L${at(x + radius)} ${at(y + radius)}M${at(x + radius)} ${at(y - radius)}L${at(x - radius)} ${at(y + radius)}" stroke="${color}" stroke-width="${at(Math.max(1.6, radius / 2.2))}" stroke-linecap="round" fill="none"/>`;
+	if (shape === 'Open') return `<circle cx="${at(x)}" cy="${at(y)}" r="${at(radius * 0.85)}" fill="var(--oi-plot-background, var(--oi-color-background))" stroke="${color}" stroke-width="${at(Math.max(1.5, radius / 2.5))}"/>`;
+	return `<circle cx="${at(x)}" cy="${at(y)}" r="${at(radius)}" fill="${color}"${fade}/>`;
+}
+
+/** The usual shapes a box snaps to as its edge is dragged past them (within 4%). */
+const ratioList = [
+	{ value: 1, text: '1:1' },
+	{ value: 4 / 3, text: '4:3' },
+	{ value: 3 / 2, text: '3:2' },
+	{ value: 16 / 9, text: '16:9' },
+	{ value: 2, text: '2:1' },
+	{ value: 3 / 4, text: '3:4' },
+];
+
+function snapRatio(ratio: number): { value: number; text: string } | undefined {
+	return ratioList.find((item) => Math.abs(ratio / item.value - 1) < 0.04);
+}
+
+/** The plot clicked last: the Plot.* commands act on it (from a key, or the command palette). */
+export let focusedPlot: PlotView | undefined;
+
+/** The box that scrolls a note, by the note. */
+const scrollerMap = new WeakMap<Element, HTMLElement | null>();
+
 const moreMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const pauseMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/></svg>';
 
 /** Lazy 3D: its code loads when a plot is first in space. */
 let stage3dLoad: Promise<{ createStage3D(host: StageHost): Stage }> | undefined;
-
 export class PlotView {
 	readonly root: HTMLElement;
 	private readonly stageHost: HTMLElement;
@@ -1082,6 +1347,145 @@ export class PlotView {
 			this.root.classList.remove('oi-plot-focused');
 		}
 	};
+	/** Keys for the plot you clicked (Plot.* in Setting → Hotkey): arrows move, + and − zoom, 0 resets, E equal units. */
+	private readonly onKey = (event: KeyboardEvent): void => {
+		if (!this.isFocused || !this.root.isConnected || event.defaultPrevented) return;
+		const active = document.activeElement;
+		if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || (active instanceof HTMLElement && active.isContentEditable)) return;
+		const command = this.context.extension<HotkeyLookup>(hotkeyExtension)?.commandFor(event, 'Plot');
+		if (!command || !this.runCommand(command)) return;
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	/**
+	 * The bottom edge, dragged: the box takes that shape (`Aspect`, snapped to 1:1, 4:3, 3:2, 16:9, 2:1 as it
+	 * passes them), and nothing is stretched: a range written in the block grows with the box, its units kept.
+	 * One step of Ctrl+Z. In 3D, the box's height (`Height`).
+	 */
+	private bindResize(): void {
+		const handle = document.createElement('div');
+		handle.className = 'oi-plot-resize';
+		handle.setAttribute('aria-hidden', 'true');
+		this.stageHost.append(handle);
+		handle.addEventListener('pointerdown', (event) => {
+			if (this.context.readOnly() || !this.interactive() || event.button !== 0) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const width = this.stageHost.clientWidth;
+			const startHeight = this.stageHost.clientHeight;
+			const startY = event.clientY;
+			const space = this.dimension() === 3 || this.program.space;
+			let height = startHeight;
+			handle.setPointerCapture(event.pointerId);
+			const move = (moveEvent: PointerEvent): void => {
+				height = Math.max(120, Math.min(width * 2, startHeight + moveEvent.clientY - startY));
+				const snapped = space ? undefined : snapRatio(width / height);
+				if (snapped) height = width / snapped.value;
+				this.stageHost.style.aspectRatio = '';
+				this.stageHost.style.height = `${Math.round(height)}px`;
+			};
+			const up = (): void => {
+				handle.removeEventListener('pointermove', move);
+				if (Math.abs(height - startHeight) < 2) return;
+				if (space) {
+					this.context.setProperty('Height', `${Math.round(height)}px`);
+					return;
+				}
+				const snapped = snapRatio(width / height);
+				const y = this.block.property.get('Y');
+				const factor = height / startHeight;
+				this.context.note.transact(() => {
+					this.context.setProperty('Aspect', snapped ? snapped.text : `${Number((width / height).toFixed(2))}:1`);
+					// a range written in the block keeps its units: it grows (or shrinks) with the box, around its middle
+					if (Array.isArray(y) && typeof y[0] === 'number' && typeof y[1] === 'number') {
+						const middle = (y[0] + y[1]) / 2;
+						const half = ((y[1] - y[0]) / 2) * factor;
+						this.context.setProperty('Y', [keepNumber(middle - half, half * 2), keepNumber(middle + half, half * 2)]);
+					}
+				});
+			};
+			handle.addEventListener('pointermove', move);
+			handle.addEventListener('pointerup', up, { once: true });
+			handle.addEventListener('pointercancel', up, { once: true });
+		});
+	}
+
+	/** The view's menu (the box button on the plot): its shape, equal units, grid and axes, ranges typed in, back to its own. */
+	private viewMenu(rect: DOMRect): void {
+		const menu = this.context.extension<PopupMenu>(menuExtension);
+		if (!menu || this.context.readOnly()) return;
+		// it stays open while you set one thing after another: each switch redraws its checks
+		menu.open({ x: rect.left, y: rect.bottom + 2, itemList: this.viewMenuList(menu), refresh: () => this.viewMenuList(menu) });
+	}
+
+	private viewMenuList(menu: PopupMenu): MenuEntry[] {
+		const property = (name: string): PropertyValue | undefined => this.block.property.get(name);
+		const space = this.dimension() === 3 || this.program.space;
+		const aspect = property('Aspect');
+		const shapeList = space ? ['1:1:1', '1:1:0.5', '2:2:1', '1:1:2'] : ['1:1', '4:3', '3:2', '16:9', '2:1'];
+		const range = (value: PropertyValue | undefined): string => (Array.isArray(value) ? `[${value.join(', ')}]` : '');
+		return [
+			{
+				title: t('Shape'),
+				childList: [
+					{ title: t('As tall as Height says'), checked: aspectRatioOf(aspect) === undefined, stay: true, run: () => this.context.setProperty('Aspect', aspect === 'Equal' || aspect === 'Free' ? aspect : undefined) },
+					...shapeList.map((text) => ({ title: text, checked: aspect === text, stay: true, run: () => this.context.setProperty('Aspect', text) })),
+				],
+			},
+			...(space
+				? []
+				: [
+						{
+							title: t('Equal units on both axes'),
+							checked: aspect === 'Equal' || (aspect !== 'Free' && !this.program.itemList.some((item) => item.kind === 'Data')),
+							hint: this.context.extension<HotkeyLookup>(hotkeyExtension)?.keyText('Plot.EqualScale') ?? '',
+							stay: true,
+							run: () => this.runCommand('Plot.EqualScale'),
+						},
+					]),
+			{ title: t('Grid'), checked: property('Grid') !== false, stay: true, run: () => this.context.setProperty('Grid', property('Grid') === false ? undefined : false) },
+			{ title: t('Axes'), checked: property('Axis') !== false, stay: true, run: () => this.context.setProperty('Axis', property('Axis') === false ? undefined : false) },
+			{
+				title: t('Ranges'),
+				hint: [range(property('X')), range(property('Y')), space ? range(property('Z')) : ''].filter(Boolean).join(' ') || t('Auto'),
+				separatorBefore: true,
+				run: () =>
+					void menu.prompt(t('Ranges, as X: [-2, 2], Y: [-1, 1] (empty: as the plot sees fit)'), ['X', 'Y', ...(space ? ['Z'] : [])].map((name) => `${name}: ${range(property(name)) || '[]'}`).join(', '), t('Set')).then((text) => {
+						if (text === undefined) return;
+						this.context.note.transact(() => {
+							for (const name of ['X', 'Y', ...(space ? ['Z'] : [])]) {
+								const match = new RegExp(`${name}\\s*:\\s*\\[\\s*(-?[\\d.e+-]+)\\s*,\\s*(-?[\\d.e+-]+)\\s*\\]`).exec(text);
+								const low = match ? Number(match[1]) : Number.NaN;
+								const high = match ? Number(match[2]) : Number.NaN;
+								this.context.setProperty(name, Number.isFinite(low) && Number.isFinite(high) && high > low ? [low, high] : undefined);
+							}
+						});
+					}),
+			},
+			{ title: t('Back to its own view'), hint: this.context.extension<HotkeyLookup>(hotkeyExtension)?.keyText('Plot.ResetView') ?? '', run: () => this.runCommand('Plot.ResetView') },
+		];
+	}
+
+	/** A Plot.* command on this plot; false when it does nothing here. */
+	runCommand(command: string): boolean {
+		const stage = this.stage;
+		if (!stage || stage.zoomable?.() === false) return false;
+		const pan: Readonly<Record<string, [number, number]>> = { 'Plot.PanLeft': [-0.1, 0], 'Plot.PanRight': [0.1, 0], 'Plot.PanUp': [0, 0.1], 'Plot.PanDown': [0, -0.1] };
+		if (pan[command]) {
+			if (!stage.shift) return false;
+			stage.shift(...pan[command]!);
+		} else if (command === 'Plot.ZoomIn') stage.zoom(0.7);
+		else if (command === 'Plot.ZoomOut') stage.zoom(1 / 0.7);
+		else if (command === 'Plot.ResetView') {
+			stage.resetView();
+			this.viewSettled();
+		} else if (command === 'Plot.EqualScale') {
+			if (this.context.readOnly()) return false;
+			this.context.setProperty('Aspect', this.block.property.get('Aspect') === 'Equal' ? 'Free' : 'Equal');
+		} else return false;
+		return true;
+	}
 
 	constructor(
 		readonly frame: HTMLElement,
@@ -1096,13 +1500,22 @@ export class PlotView {
 		this.toolElement.className = 'oi-plot-tool';
 		this.listElement = document.createElement('div');
 		this.listElement.className = 'oi-plot-list';
+		// a finger held on a row, or Alt + drag on one, moves that line, not the block (see bindDrag)
+		this.listElement.dataset.oiOwnDrag = '';
+		this.listElement.dataset.oiOwnAlt = '';
 		this.stageHost.append(this.toolElement);
 		this.root.append(this.stageHost, this.listElement);
 		frame.append(this.root);
 		document.addEventListener('pointerdown', this.onOutside, true);
+		document.addEventListener('keydown', this.onKey);
+		document.addEventListener('oi-draw-all', this.drawAll);
+		window.addEventListener('beforeprint', this.drawAll);
+		this.watchNear();
+		this.bindResize();
 		this.bindTool();
 		this.bindSlider();
 		this.bindList();
+		this.bindDrag();
 		this.render();
 	}
 
@@ -1116,6 +1529,14 @@ export class PlotView {
 
 	destroy(): void {
 		document.removeEventListener('pointerdown', this.onOutside, true);
+		document.removeEventListener('keydown', this.onKey);
+		document.removeEventListener('oi-draw-all', this.drawAll);
+		window.removeEventListener('beforeprint', this.drawAll);
+		this.nearWatch?.disconnect();
+		this.destroyed = true;
+		// gone while a line was dragged: the note outlines blocks again
+		if (this.lineDrag) document.body.classList.remove('oi-inner-dragging');
+		if (focusedPlot === this) focusedPlot = undefined;
 		this.stopPlay();
 		for (const cleanup of this.watchMap.values()) cleanup();
 		this.stage?.destroy();
@@ -1128,6 +1549,7 @@ export class PlotView {
 
 	/** The theme changed: drawn again once its colors and corners are in place. */
 	themeChanged(): void {
+		if (this.holdDraw()) return;
 		requestAnimationFrame(() => this.stage?.repaint());
 	}
 
@@ -1166,16 +1588,80 @@ export class PlotView {
 			viewChanged: () => this.renderTool(),
 			viewSettled: () => this.viewSettled(),
 			movable: (item) => this.movable(item),
+			pointShape: (item) => this.pointShape(item),
 			dragPoint: (item, x, y, done) => this.dragPoint(item, x, y, done),
 			interactive: () => this.interactive(),
 			focused: () => this.isFocused,
 			focus: () => {
 				this.isFocused = true;
+				focusedPlot = this;
 				this.root.classList.add('oi-plot-focused');
 			},
 			pickCategoryColor: (item, name, x, y) => this.pickCategoryColor(item, name, x, y),
 			tagColor: (name) => this.context.extension<TagAccess>(tagExtension)?.colorOf(name),
+			holdDraw: () => this.holdDraw(),
 		};
+	}
+
+	/**
+	 * A note's plots draw as they come near the screen: a long note opens (and takes a theme, a width)
+	 * without drawing the dozens below. Only in the app's own notes (`data-oi-lazy`); a picture of a
+	 * note, made off screen, draws them all, and so do printing and `oi-draw-all` (a picture of this one).
+	 */
+	private near: boolean | undefined = typeof IntersectionObserver === 'undefined' ? true : undefined;
+	private drawPending = false;
+	private nearWatch: IntersectionObserver | undefined;
+	private destroyed = false;
+
+	/** Watches how near the screen the plot is, within the box that scrolls the note (it would cut a margin off). */
+	private watchNear(): void {
+		if (typeof IntersectionObserver === 'undefined' || this.nearWatch || this.destroyed) return;
+		if (!this.root.isConnected) {
+			requestAnimationFrame(() => this.watchNear());
+			return;
+		}
+		// a plot outside the app's own notes (a picture made off screen, a preview) draws at once
+		if (!this.root.closest('[data-oi-lazy]')) {
+			this.near = true;
+			this.drawWaiting();
+			return;
+		}
+		const note = this.root.closest('.oi-note') ?? this.root;
+		let scroller = scrollerMap.get(note);
+		if (scroller === undefined) {
+			// once for a note (each look at the styles would work them out again, plot after plot)
+			scroller = note.parentElement;
+			while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+			scrollerMap.set(note, scroller);
+		}
+		this.nearWatch = new IntersectionObserver(
+			(entryList) => {
+				const entry = entryList[entryList.length - 1]!;
+				// a note taken off the page (closed, put aside) is not near anything
+				this.near = this.root.isConnected && (entry.isIntersecting || !this.root.closest('[data-oi-lazy]'));
+				if (this.near) this.drawWaiting();
+			},
+			{ root: scroller, rootMargin: '800px 0px' },
+		);
+		this.nearWatch.observe(this.root);
+	}
+	private readonly drawAll = (): void => {
+		this.near = true;
+		this.drawWaiting();
+	};
+
+	private holdDraw(): boolean {
+		if (this.near) return false;
+		this.drawPending = true;
+		return true;
+	}
+
+	private drawWaiting(): void {
+		if (!this.drawPending) return;
+		this.drawPending = false;
+		this.drawStage();
+		// what the drawing found to say under its lines (a curve with no points in view)
+		if (this.stage?.noteMap.size) this.renderList();
 	}
 
 	/** A data line drawn as bars: said so (Kind: Bar), or a chart of categories with no kind given. */
@@ -1244,6 +1730,19 @@ export class PlotView {
 		return value === 3 || value === '3' || value === '3D' ? 3 : value === 2 || value === '2' || value === '2D' ? 2 : undefined;
 	}
 
+	/** A line's points' shape: its own `Shape`, else the theme's Plot.PointShape, else round. */
+	pointShape(item: PlotItem | undefined): PointShape {
+		const own = textOf(item?.style.get('Shape'));
+		if (own === 'Round' || own === 'Square' || own === 'Cross' || own === 'Open') return own;
+		const themed = this.context.theme.token['Plot.PointShape'];
+		return themed === 'Square' ? 'Square' : 'Round';
+	}
+
+	/** `Polar: False`: r and θ are names like any other (a growth rate r, an angle you set). */
+	private polar(): boolean {
+		return this.block.property.get('Polar') !== false;
+	}
+
 	private heightCss(): string {
 		const value = this.block.property.get('Height');
 		if (typeof value === 'number' && value > 0) return `${value}px`;
@@ -1307,13 +1806,21 @@ export class PlotView {
 	}
 
 	private render(): void {
-		this.program = programOf(this.body(), this.dimension());
+		this.program = programOf(this.body(), this.dimension(), this.polar());
 		this.loadTable();
 		this.evaluated = evaluateProgram(this.program, this.override, this.snapshotMap, this.dataList());
 		this.sortOut();
 		const interactive = this.interactive();
 		this.root.classList.toggle('oi-plot-fixed', !interactive);
-		this.stageHost.style.height = this.heightCss();
+		// a box of a shape (`Aspect: 4:3`, 2D): as wide as the page, as tall as that makes it; else its Height
+		const ratio = this.dimension() !== 3 && !this.program.space ? aspectRatioOf(this.block.property.get('Aspect')) : undefined;
+		if (ratio?.length === 2) {
+			this.stageHost.style.height = '';
+			this.stageHost.style.aspectRatio = `${ratio[0]} / ${ratio[1]}`;
+		} else {
+			this.stageHost.style.aspectRatio = '';
+			this.stageHost.style.height = this.heightCss();
+		}
 		// the plot's own corners for its dots and bars (`DotRadius: 0`, `BarRadius: Card`), over the theme's
 		for (const [name, variable] of [
 			['DotRadius', '--oi-plot-dot-radius'],
@@ -1361,7 +1868,7 @@ export class PlotView {
 	};
 
 	private drawStage(): void {
-		if (!this.stage) return;
+		if (!this.stage || this.holdDraw()) return;
 		try {
 			this.stage.draw(this.drawn, this.evaluated, this.colorOf, this.block, this.context);
 		} catch (error) {
@@ -1630,16 +2137,35 @@ export class PlotView {
 			const name = label ?? (x && y ? `${y}${z ? `, ${z}` : ''} by ${x}` : item.text);
 			return `<span class="oi-plot-name">${escapeHtml(name)}</span><span class="oi-plot-note">${escapeHtml([kind, how].filter(Boolean).join(', '))}</span>`;
 		}
-		let math: string | undefined;
-		try {
-			// typeset, without source offsets: a click on it edits the line from its start
-			const node: ExpressionNode = item.name && item.left && (item.kind === 'Point' || item.kind === 'Parametric') ? { kind: 'Binary', operator: '=', left: item.left, right: item.node, start: 0, end: 0 } : item.node;
-			math = this.context.renderInline('Math', toTex(node), new Map(), 0)?.replace(/\sdata-oi-[se]="[^"]*"/g, '');
-		} catch {
-			math = undefined;
-		}
+		const tex = this.texOf(item);
+		const math = tex === undefined ? undefined : this.mathHtml(tex);
 		const body = math ?? escapeHtml(item.text);
 		return label ? `<span class="oi-plot-name">${escapeHtml(label)}</span> ${body}` : body;
+	}
+
+	/** A formula typeset as a row shows it, without source offsets (a click edits the line from its start); kept by its TeX. */
+	private mathHtml(tex: string): string | undefined {
+		let html = this.mathCache.get(tex);
+		if (html === undefined) {
+			html = this.context.renderInline('Math', tex, displayProperty, 0)?.replace(/\sdata-oi-[se]="[^"]*"/g, '') ?? '';
+			if (this.mathCache.size > 400) this.mathCache.clear();
+			this.mathCache.set(tex, html);
+		}
+		return html || undefined;
+	}
+
+	private readonly mathCache = new Map<string, string>();
+
+	/** A line's formula in TeX, as its row shows it; undefined for data, a folder, or one that doesn't read. */
+	private texOf(item: PlotItem): string | undefined {
+		if (item.kind === 'Data' || item.kind === 'Folder') return undefined;
+		try {
+			const node: ExpressionNode = item.name && item.left && (item.kind === 'Point' || item.kind === 'Parametric') ? { kind: 'Binary', operator: '=', left: item.left, right: item.node, start: 0, end: 0 } : item.node;
+			// a sequence shows as written: x_{n+1} = …
+			return item.kind === 'Sequence' ? `${item.name}_{n+1} = ${toTex(item.right!)}` : toTex(node);
+		} catch {
+			return undefined;
+		}
 	}
 
 	private renderList(): void {
@@ -1666,21 +2192,47 @@ export class PlotView {
 		const itemByLine = new Map(this.program.itemList.map((item) => [item.line, item]));
 		const picker = readOnly ? undefined : this.context.extension<ColorPicker>(colorPickerExtension);
 		const more = (index: number): string => (readOnly ? '' : `<button type="button" class="oi-plot-more" data-more="${index}" title="${t('Color, line, label, hide, delete')}" aria-label="${t('Options')}">${moreMark}</button>`);
+		/** A folder folded away hides its lines in the list (and the folders in it); `Open: False` says so. */
+		const folded = (index: number): boolean => {
+			for (let folder = this.program.folderMap.get(index); folder !== undefined; folder = this.program.folderMap.get(folder)) {
+				if (itemByLine.get(folder)?.style.get('Open') === false) return true;
+			}
+			return false;
+		};
 		lineList.forEach((line, index) => {
 			const start = offset;
 			offset += line.length + 1;
 			const editing = this.editLine === index;
 			if (!editing && line.trim() === '') return;
+			if (!editing && folded(index)) return;
+			// a line in a folder sits in from its edge, one step for each folder it is in
+			const depth = this.depthOf(index);
+			const inset = depth ? ` style="--oi-plot-depth:${depth}"` : '';
+			const folderItem = itemByLine.get(index);
+			if (!editing && folderItem?.kind === 'Folder') {
+				// a folder: ▸/▾ folds it, its dot hides or shows every line in it, a click on its name edits it
+				const open = folderItem.style.get('Open') !== false;
+				const hiddenFolder = folderItem.style.get('Hidden') === true;
+				rowList.push(
+					`<div class="oi-plot-row oi-plot-row-folder${hiddenFolder ? ' oi-plot-row-hidden' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}>` +
+						`<button type="button" class="oi-plot-fold" data-fold="${index}" aria-expanded="${open}" title="${open ? t('Fold') : t('Unfold')}">${open ? '▾' : '▸'}</button>` +
+						(readOnly ? '' : `<button type="button" class="oi-plot-dot oi-plot-dot-folder" data-folder-dot="${index}"${hiddenFolder ? ' data-hidden' : ''} aria-pressed="${!hiddenFolder}" title="${hiddenFolder ? t('Show its lines') : t('Hide its lines')}"></button>`) +
+						`<span class="oi-plot-folder-name">${escapeHtml(folderItem.name ?? '')}</span>${more(index)}</div>`,
+				);
+				return;
+			}
 			const comment = /^\s*(?:#|\/\/)/.exec(line);
 			if (!editing && comment) {
 				// a comment: a note to whoever reads the plot (# or //)
 				const text = line.trim().replace(/^(?:#|\/\/)\s?/, '');
-				if (full && text) rowList.push(`<div class="oi-plot-row oi-plot-row-comment" data-line="${index}" data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}><span class="oi-plot-dot" data-empty></span><span class="oi-plot-comment">${escapeHtml(text)}</span>${more(index)}</div>`);
+				if (full && text) rowList.push(`<div class="oi-plot-row oi-plot-row-comment" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}><span class="oi-plot-dot" data-empty></span><span class="oi-plot-comment">${escapeHtml(text)}</span>${more(index)}</div>`);
 				return;
 			}
 			const item = itemByLine.get(index);
 			const problem = problemMap.get(index);
 			const hidden = item?.style.get('Hidden') === true;
+			// in a hidden folder: drawn faint in the list, as a hidden line is
+			const faint = item ? isHidden(this.program, item) : false;
 			const drawn = item && !['Define', 'Value'].includes(item.kind) && !(item.kind === 'Function' && item.parameterList?.join() !== 'x');
 			const color = drawn ? (this.context.resolveColor(this.colorOf(item)) ?? this.colorOf(item)) : undefined;
 			// a field's dot is its gradient: the weakest arrows' color on the left, the strongest on the right; a
@@ -1690,15 +2242,20 @@ export class PlotView {
 			const gradient = field ? (own ? gradientCssText(own) : 'var(--oi-plot-gradient)') : undefined;
 			// a line's own corner for its dot (`DotRadius: 0`), over the plot's and the theme's
 			const ownCorner = item ? radiusCss(item.style.get('DotRadius')) : undefined;
-			const dotStyle = `--oi-plot-dot:${gradient ?? color}` + (ownCorner ? `;--oi-plot-dot-radius:${ownCorner}` : '');
-			const fieldTitle = item?.kind === 'Data' ? t('Color by value: low on the left, high on the right') : item?.kind === 'Field' ? t('Color by strength: weak on the left, strong on the right') : t('Color by height: low on the left, high on the right');
+			// a line of points: its dot is one of its points (round, square, a cross, a ring), so it says what it draws
+			const pointLike = item !== undefined && (item.kind === 'Point' || (item.kind === 'Data' && ['Scatter', undefined].includes(textOf(item.style.get('Kind')))));
+			const shape = pointLike ? this.pointShape(item) : undefined;
+			const corner = ownCorner ?? (shape === 'Round' || shape === 'Open' ? '50%' : shape ? '1px' : undefined);
+			// a complex line's dot is the color wheel its picture is painted with
+			const wheel = item?.kind === 'Complex' ? 'conic-gradient(from 90deg, #e23, #ec2, #3c4, #2bd, #34e, #c3d, #e23)' : undefined;
+			const dotStyle = `--oi-plot-dot:${wheel ?? gradient ?? color}` + (corner ? `;--oi-plot-dot-radius:${corner}` : '');
 			const dot =
 				drawn && (picker || (field && this.context.extension<GradientPicker>(gradientPickerExtension)))
-					? `<button type="button" class="oi-plot-dot${field ? ' oi-plot-dot-field' : ''}" data-dot="${index}" style="${escapeHtml(dotStyle)}"${hidden ? ' data-hidden' : ''} title="${field ? fieldTitle : t('Color')}" aria-label="${field ? fieldTitle : t('Color')}"></button>`
+					? `<button type="button" class="oi-plot-dot${field ? ' oi-plot-dot-field' : ''}" data-dot="${index}" style="${escapeHtml(dotStyle)}"${hidden ? ' data-hidden' : ''}${shape === 'Cross' || shape === 'Open' ? ` data-shape="${shape}"` : ''} aria-pressed="${!hidden}" title="${hidden ? t('Show (right-click for its color)') : t('Hide (right-click for its color)')}" aria-label="${hidden ? t('Show') : t('Hide')}"></button>`
 					: `<span class="oi-plot-dot${field ? ' oi-plot-dot-field' : ''}"${color ? ` style="${escapeHtml(dotStyle)}"` : ' data-empty'}${hidden ? ' data-hidden' : ''}></span>`;
 			if (editing) {
 				rowList.push(
-					`<div class="oi-plot-row oi-plot-row-editing" data-line="${index}">${dot}` +
+					`<div class="oi-plot-row oi-plot-row-editing" data-line="${index}"${inset}>${dot}` +
 						`<input class="oi-plot-line" data-field="line" data-line="${index}" value="${escapeHtml(line.trim())}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(tr`Line ${index + 1}`)}" placeholder="${t('Type, or / for what you can add')}">` +
 						`<span class="oi-plot-problem oi-plot-live-problem"${problem ? ' data-oi-problem' : ''}>${escapeHtml(problem ?? '')}</span></div>`,
 				);
@@ -1715,7 +2272,7 @@ export class PlotView {
 			const misfit = item ? this.misfitMap.get(item) : undefined;
 			const fix = misfit && !readOnly ? `<button type="button" class="oi-plot-fix" data-fix="${misfit.action}" data-line="${index}">${misfit.action === 'Space' ? t('Make it 3D') : t('Move to a new plot')}</button>` : '';
 			rowList.push(
-				`<div class="oi-plot-row${problem ? ' oi-plot-row-problem' : ''}${hidden ? ' oi-plot-row-hidden' : ''}${misfit ? ' oi-plot-row-misfit' : ''}" data-line="${index}" data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}>` +
+				`<div class="oi-plot-row${problem ? ' oi-plot-row-problem' : ''}${faint ? ' oi-plot-row-hidden' : ''}${misfit ? ' oi-plot-row-misfit' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}>` +
 					dot +
 					`<span class="oi-plot-expression">${item && !problem ? this.rowHtml(item) : escapeHtml(line.trim())}</span>` +
 					(value !== undefined && item?.kind === 'Value' ? `<span class="oi-plot-value">= ${escapeHtml(valueText(value))}</span>` : '') +
@@ -1764,7 +2321,7 @@ export class PlotView {
 		const editable = !readOnly && item.valueSpan !== undefined;
 		let nameHtml: string | undefined;
 		try {
-			nameHtml = this.context.renderInline('Math', `${toTex({ kind: 'Name', name: item.name!, start: 0, end: 0 })} =`, new Map(), 0)?.replace(/\sdata-oi-[se]="[^"]*"/g, '');
+			nameHtml = this.context.renderInline('Math', `${toTex({ kind: 'Name', name: item.name!, start: 0, end: 0 })} =`, displayProperty, 0)?.replace(/\sdata-oi-[se]="[^"]*"/g, '');
 		} catch {
 			nameHtml = undefined;
 		}
@@ -1824,7 +2381,17 @@ export class PlotView {
 				{ title: t('Vector field'), hint: space ? 'F(x, y, z) = (-y, x, 0.3)' : 'F(x, y) = (-y, x)', keywordList: ['arrow', 'quiver', 'flow'], run: () => pick(space ? 'F(x, y, z) = (-y, x, 0.3)' : 'F(x, y) = (-y, x)') },
 				{ title: t('Surface (3D)'), hint: 'z = sin(x) cos(y)', keywordList: ['3d'], run: () => pick('z = sin(x) cos(y)') },
 			);
+			// dynamical systems: a value that feeds the next, its cobweb and orbit diagram, a path through a field
+			if (!space)
+				list.push(
+					{ title: t('Sequence'), hint: 'x_{n+1} = cos(x_n)', keywordList: ['recurrence', 'iterate', 'map'], explain: t('Each value made from the one before; x_0 = … is where it starts'), separatorBefore: true, run: () => pick('x_{n+1} = cos(x_n) {Steps: 30}\nx_0 = 0.2') },
+					{ title: t('Cobweb'), hint: 'x_{n+1} = cos(x_n) {Cobweb}', keywordList: ['staircase', 'iterate', 'fixed point'], run: () => pick('x_{n+1} = cos(x_n) {Cobweb}\nx_0 = 0.2') },
+					{ title: t('Orbit diagram'), hint: '{Orbit: r}', keywordList: ['bifurcation', 'logistic', 'chaos'], explain: t('Where a sequence settles, for each value of a number'), run: () => pick('x_{n+1} = r x_n (1 - x_n) {Orbit: r}\nx_0 = 0.2') },
+					{ title: t('Solution curve'), hint: '(1, 0) {Flow: F}', keywordList: ['trajectory', 'phase', 'flow', 'ode', 'initial value'], explain: t('The path a point takes through a field F; drag the point'), run: () => pick(this.program.itemList.some((item) => item.kind === 'Field' && item.name) ? `(1, 0) {Flow: ${this.program.itemList.find((item) => item.kind === 'Field' && item.name)!.name}}` : 'F(x, y) = (y, -x - 0.5 y)\n(1, 0) {Flow: F}') },
+					{ title: t('Sum'), hint: '∑_{k=1}^{n} k^2', keywordList: ['sigma', 'series', 'product'], run: () => pick('y = ∑_{k=1}^{10} sin(k x) / k') },
+				);
 		}
+		list.push({ title: t('Folder'), hint: t('Folder: Name, its lines indented under it'), keywordList: ['group', 'hide'], run: () => pick('Folder: Lines\n\ty = x') });
 		list.push({ title: t('Comment'), hint: t('# a note to the reader'), keywordList: ['note', 'text'], run: () => pick('# ') });
 		if (kind !== 'Chart')
 			list.push(
@@ -1893,7 +2460,8 @@ export class PlotView {
 			}
 			if (item.kind === 'Data' && style('CategoryColor') instanceof Map) itemList.push({ title: t('Reset slice and bar colors'), run: () => set('CategoryColor', undefined) });
 			if (item.kind === 'Field')
-				itemList.push({ title: t('Arrows'), childList: [0.5, undefined, 2].map((value) => ({ title: value === undefined ? t('Normal') : value < 1 ? t('Fewer') : t('More'), checked: style('Density') === value || (value === undefined && style('Density') === undefined), run: () => set('Density', value) })) });
+				// how many arrows: fewer for a calm picture, many for a field that turns quickly
+				itemList.push({ title: t('Arrows'), childList: ([[0.5, 'Fewer'], [undefined, 'Normal'], [1.5, 'More'], [2, 'Many'], [3, 'Dense']] as const).map(([value, title]) => ({ title: t(title), checked: style('Density') === value || (value === undefined && style('Density') === undefined), run: () => set('Density', value) })) });
 			const kind = textOf(style('Kind'));
 			const lineLike = item.kind !== 'Point' && !(item.kind === 'Data' && ['Scatter', 'Bar', 'Pie', 'Donut', undefined].includes(kind));
 			if (lineLike) {
@@ -1941,7 +2509,7 @@ export class PlotView {
 
 	/** Draws the draft again (the plot, its sliders, the list) without writing anything. */
 	private refreshDraft(): void {
-		this.program = programOf(this.body(), this.dimension());
+		this.program = programOf(this.body(), this.dimension(), this.polar());
 		this.loadTable();
 		this.evaluated = evaluateProgram(this.program, this.override, this.snapshotMap, this.dataList());
 		this.sortOut();
@@ -2066,7 +2634,10 @@ export class PlotView {
 			const menu = this.context.extension<PopupMenu>(menuExtension);
 			const pick = (text: string): void => {
 				if (this.editLine !== line) return;
-				this.draftBody = setLine(this.editBase, line, text);
+				// more than one line (a field and the point in it, a sequence and where it starts): the others go
+				// into the text being edited at once, and the first stays in the field (a commit writes it over them)
+				if (text.includes('\n')) this.editBase = setLine(this.editBase, line, text);
+				this.draftBody = setLine(this.editBase, line, text.split('\n')[0]!);
 				this.focusLine = true;
 				this.refreshDraft();
 			};
@@ -2117,19 +2688,315 @@ export class PlotView {
 		return true;
 	}
 
+	/** A line's color: the gradient picker for a line drawn along one (its One color switches), else the color picker. */
+	private openDotColor(dot: HTMLElement): void {
+		const lineIndex = Number(dot.dataset.dot);
+		const item = this.program.itemList.find((entry) => entry.line === lineIndex);
+		const rect = dot.getBoundingClientRect();
+		if (item && this.gradientLine(item) && this.context.extension<GradientPicker>(gradientPickerExtension)) this.openGradient(lineIndex, rect);
+		else this.openLineColor(lineIndex, rect);
+	}
+
+	/** A long press on a dot opened its color (touch): the click after it is not a hide. */
+	private dotHeld = false;
+	private dragEnded = false;
+	private lineDrag: { start: number; end: number; target: { at: number; indent: string; folder?: number } | undefined } | undefined;
+
+	/** How many folders a line is in. */
+	private depthOf(line: number): number {
+		let depth = 0;
+		for (let folder = this.program.folderMap.get(line); folder !== undefined; folder = this.program.folderMap.get(folder)) depth++;
+		return depth;
+	}
+
+	/** A line and, for a folder, every line in it: what a drag moves (end not included). */
+	private unitOf(line: number): [number, number] {
+		const lineList = this.body().split('\n');
+		let end = line + 1;
+		for (let index = line + 1; index < lineList.length; index++) {
+			let inside = false;
+			for (let folder = this.program.folderMap.get(index); folder !== undefined && !inside; folder = this.program.folderMap.get(folder)) inside = folder === line;
+			if (inside) end = index + 1;
+			else if (lineList[index]!.trim() !== '') break;
+		}
+		return [line, end];
+	}
+
+	/**
+	 * A line dragged by its row to another place in the list, as in Desmos: a move of the mouse (or a press
+	 * held on a touch screen) starts it. Dropped between two rows it takes the indent of the row under it
+	 * (into that row's folder, or out of one); dropped on a folder's name it goes in at its end. A folder
+	 * moves with its lines. One step of Undo.
+	 */
+	private bindDrag(): void {
+		const list = this.listElement;
+		const marker = document.createElement('div');
+		marker.className = 'oi-plot-drop-line';
+		const indentOf = (line: number): string => /^\s*/.exec(this.body().split('\n')[line] ?? '')![0];
+		const rowList = (): HTMLElement[] => [...list.querySelectorAll<HTMLElement>('.oi-plot-row[data-line]:not(.oi-plot-row-editing)')];
+		let ghost: HTMLElement | undefined;
+		const follow = (x: number, y: number): void => {
+			if (ghost) ghost.style.transform = `translate(${x + 14}px, ${y + 10}px)`;
+		};
+		const clear = (): void => {
+			marker.remove();
+			ghost?.remove();
+			ghost = undefined;
+			// (the note outlines blocks again)
+			document.body.classList.remove('oi-inner-dragging');
+			list.classList.remove('oi-plot-dragging');
+			for (const row of list.querySelectorAll('.oi-plot-row-dragged, .oi-plot-row-drop')) row.classList.remove('oi-plot-row-dragged', 'oi-plot-row-drop');
+		};
+		const begin = (line: number): boolean => {
+			if (this.editLine !== undefined) this.commitLine();
+			if (this.editLine !== undefined || !this.body().split('\n')[line]?.trim()) return false;
+			const [start, end] = this.unitOf(line);
+			this.lineDrag = { start, end, target: undefined };
+			// what the press began to select goes
+			window.getSelection()?.removeAllRanges();
+			list.classList.add('oi-plot-dragging');
+			// the note's outline of the whole plot steps aside: only the line is lit (oi-inner-dragging, as body.dragging for a block)
+			document.body.classList.add('oi-inner-dragging');
+			let first: HTMLElement | undefined;
+			for (const row of rowList()) {
+				const at = Number(row.dataset.line);
+				if (at >= start && at < end) {
+					row.classList.add('oi-plot-row-dragged');
+					first ??= row;
+				}
+			}
+			list.append(marker);
+			if (first) {
+				ghost = document.createElement('div');
+				ghost.className = 'oi-plot-list oi-plot-ghost';
+				ghost.setAttribute('aria-hidden', 'true');
+				ghost.style.width = `${Math.min(first.getBoundingClientRect().width, 360)}px`;
+				ghost.style.fontSize = getComputedStyle(list).fontSize;
+				const copy = first.cloneNode(true) as HTMLElement;
+				copy.classList.remove('oi-plot-row-dragged');
+				copy.style.removeProperty('--oi-plot-depth');
+				ghost.append(copy);
+				document.body.append(ghost);
+			}
+			return true;
+		};
+		const aim = (clientY: number): void => {
+			const drag = this.lineDrag;
+			if (!drag) return;
+			for (const row of list.querySelectorAll('.oi-plot-row-drop')) row.classList.remove('oi-plot-row-drop');
+			const candidateList = rowList().filter((row) => {
+				const at = Number(row.dataset.line);
+				return at < drag.start || at >= drag.end;
+			});
+			let below: HTMLElement | undefined;
+			for (const row of candidateList) {
+				const rect = row.getBoundingClientRect();
+				// over the middle of a folder's row: into the folder, at its end
+				if (row.classList.contains('oi-plot-row-folder') && clientY > rect.top + rect.height * 0.25 && clientY < rect.bottom - rect.height * 0.25) {
+					const line = Number(row.dataset.line);
+					drag.target = { at: this.unitOf(line)[1], indent: `${indentOf(line)}\t`, folder: line };
+					row.classList.add('oi-plot-row-drop');
+					marker.hidden = true;
+					return;
+				}
+				if (clientY < rect.top + rect.height / 2) {
+					below = row;
+					break;
+				}
+			}
+			marker.hidden = false;
+			if (below) {
+				const line = Number(below.dataset.line);
+				drag.target = { at: line, indent: indentOf(line) };
+				marker.style.top = `${below.offsetTop - 1}px`;
+				marker.style.setProperty('--oi-plot-depth', String(this.depthOf(line)));
+			} else {
+				const last = candidateList.at(-1);
+				const lineCount = this.body().replace(/\s+$/, '').split('\n').length;
+				drag.target = { at: Math.max(lineCount, drag.end), indent: '' };
+				marker.style.top = `${last ? last.offsetTop + last.offsetHeight : 0}px`;
+				marker.style.setProperty('--oi-plot-depth', '0');
+			}
+		};
+		const drop = (): void => {
+			const drag = this.lineDrag;
+			this.lineDrag = undefined;
+			clear();
+			const target = drag?.target;
+			if (!drag || !target) return;
+			const body = this.body();
+			let next = moveLines(body, drag.start, drag.end, target.at, target.indent);
+			// into a folder folded away: it opens, so the line is seen to arrive
+			const folder = target.folder;
+			if (folder !== undefined && this.program.itemList.find((item) => item.line === folder)?.style.get('Open') === false) {
+				next = setLineStyle(next, folder > drag.start ? folder - (drag.end - drag.start) : folder, 'Open', undefined);
+			}
+			if (next !== body) this.context.setBody(next);
+		};
+		// a line pulled out past the plot's edge goes on as a Math block, dropped where blocks go (the note's
+		// block mover takes the drag); one undo step puts it there and takes it out of the list
+		const handOff = (moveEvent: PointerEvent): boolean => {
+			const drag = this.lineDrag;
+			if (!drag || drag.end - drag.start !== 1 || !this.context.dragOut) return false;
+			const rect = this.frame.getBoundingClientRect();
+			const margin = 16;
+			const { clientX: x, clientY: y } = moveEvent;
+			if (x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin) return false;
+			const item = this.program.itemList.find((entry) => entry.line === drag.start);
+			const tex = item && this.texOf(item);
+			if (!tex) return false;
+			const ghost = document.createElement('div');
+			ghost.innerHTML = this.mathHtml(tex) ?? escapeHtml(tex);
+			const line = drag.start;
+			const handed = this.context.dragOut({ source: `Math: ${tex}`, event: moveEvent, ghost, take: () => this.context.setBody(removeLine(this.body(), line)) });
+			if (!handed) return false;
+			this.lineDrag = undefined;
+			clear();
+			return true;
+		};
+		list.addEventListener('pointerdown', (event) => {
+			// plain drag or Alt + drag on a row moves the line (the list keeps Alt: data-oi-own-alt); elsewhere
+			// on the plot Alt + drag moves the whole block, as anywhere in a note
+			if (event.button !== 0 || this.context.readOnly() || this.lineDrag) return;
+			const target = event.target as Element;
+			if (target.closest('button, input, label, .oi-plot-slider-track, .oi-plot-row-editing')) return;
+			const row = target.closest<HTMLElement>('.oi-plot-row[data-line]');
+			if (!row) return;
+			const line = Number(row.dataset.line);
+			const x = event.clientX;
+			const y = event.clientY;
+			const touch = event.pointerType === 'touch';
+			let started = false;
+			// on a touch screen a finger scrolls: a drag starts from a press held still a moment
+			const timer = touch
+				? setTimeout(() => {
+						started = begin(line);
+						if (started) {
+							follow(x, y);
+							aim(y);
+						}
+					}, 350)
+				: undefined;
+			const stop = (): void => {
+				clearTimeout(timer);
+				document.removeEventListener('pointermove', move);
+				document.removeEventListener('pointerup', up);
+				document.removeEventListener('pointercancel', cancel);
+				list.removeEventListener('touchmove', hold);
+			};
+			const move = (moveEvent: PointerEvent): void => {
+				if (moveEvent.pointerId !== event.pointerId) return;
+				if (!started) {
+					const far = Math.hypot(moveEvent.clientX - x, moveEvent.clientY - y);
+					if (touch) {
+						if (far > 8) stop();
+						return;
+					}
+					if (far < 5) return;
+					started = begin(line);
+					if (!started) {
+						stop();
+						return;
+					}
+				}
+				moveEvent.preventDefault();
+				if (handOff(moveEvent)) {
+					// the note has the drag now; a held finger still mustn't scroll the page (hold stays until it lifts)
+					document.removeEventListener('pointermove', move);
+					document.removeEventListener('pointerup', up);
+					document.removeEventListener('pointercancel', cancel);
+					clearTimeout(timer);
+					const release = (): void => {
+						list.removeEventListener('touchmove', hold);
+						document.removeEventListener('pointerup', release);
+						document.removeEventListener('pointercancel', release);
+					};
+					document.addEventListener('pointerup', release);
+					document.addEventListener('pointercancel', release);
+					return;
+				}
+				follow(moveEvent.clientX, moveEvent.clientY);
+				aim(moveEvent.clientY);
+			};
+			const up = (upEvent: PointerEvent): void => {
+				if (upEvent.pointerId !== event.pointerId) return;
+				stop();
+				if (!started) return;
+				this.dragEnded = true;
+				setTimeout(() => (this.dragEnded = false), 0);
+				drop();
+			};
+			const cancel = (): void => {
+				stop();
+				this.lineDrag = undefined;
+				clear();
+			};
+			// once a line is held, the finger moves it rather than the page
+			const hold = (touchEvent: TouchEvent): void => {
+				if (started) touchEvent.preventDefault();
+			};
+			document.addEventListener('pointermove', move);
+			document.addEventListener('pointerup', up);
+			document.addEventListener('pointercancel', cancel);
+			list.addEventListener('touchmove', hold, { passive: false });
+		});
+	}
+
 	private bindList(): void {
 		const list = this.listElement;
+		// a dot's color: a right-click, or a long press on a touch screen
+		list.addEventListener('contextmenu', (event) => {
+			const dot = (event.target as Element).closest<HTMLElement>('button[data-dot]');
+			if (!dot) return;
+			event.preventDefault();
+			event.stopPropagation();
+			this.openDotColor(dot);
+		});
+		list.addEventListener('pointerdown', (event) => {
+			const dot = (event.target as Element).closest<HTMLElement>('button[data-dot]');
+			if (!dot || event.pointerType === 'mouse') return;
+			const timer = setTimeout(() => {
+				this.dotHeld = true;
+				this.openDotColor(dot);
+			}, 450);
+			const cancel = (): void => clearTimeout(timer);
+			dot.addEventListener('pointerup', cancel, { once: true });
+			dot.addEventListener('pointercancel', cancel, { once: true });
+			dot.addEventListener('pointerleave', cancel, { once: true });
+		});
 		list.addEventListener('click', (event) => {
+			// the click that ends a drag of a line edits nothing
+			if (this.dragEnded) {
+				this.dragEnded = false;
+				return;
+			}
 			const target = event.target as Element;
+			// a folder: fold it away or open it; its dot hides or shows every line in it
+			const fold = target.closest<HTMLElement>('button[data-fold]');
+			const folderDot = target.closest<HTMLElement>('button[data-folder-dot]');
+			if (fold || folderDot) {
+				event.stopPropagation();
+				const lineIndex = Number((fold ?? folderDot)!.dataset.fold ?? folderDot!.dataset.folderDot);
+				const folder = this.program.itemList.find((entry) => entry.line === lineIndex);
+				const key = fold ? 'Open' : 'Hidden';
+				const now = folder?.style.get(key);
+				const next = setLineStyle(this.block.body, lineIndex, key, fold ? (now === false ? undefined : false) : now === true ? undefined : true);
+				if (next !== this.block.body) this.context.setBody(next);
+				return;
+			}
 			const dot = target.closest<HTMLElement>('button[data-dot]');
 			if (dot) {
+				event.stopPropagation();
+				// a long press just opened its color: the click that ends it doesn't hide the line too
+				if (this.dotHeld) {
+					this.dotHeld = false;
+					return;
+				}
+				// a click shows or hides the line, as in Desmos; its color is a right-click (or a long press) away
 				const lineIndex = Number(dot.dataset.dot);
 				const item = this.program.itemList.find((entry) => entry.line === lineIndex);
-				const rect = dot.getBoundingClientRect();
-				event.stopPropagation();
-				// drawn along a gradient: the gradient picker (its One color switches); else the color picker (its Gradient switches)
-				if (item && this.gradientLine(item) && this.context.extension<GradientPicker>(gradientPickerExtension)) this.openGradient(lineIndex, rect);
-				else this.openLineColor(lineIndex, rect);
+				const next = setLineStyle(this.block.body, lineIndex, 'Hidden', item?.style.get('Hidden') === true ? undefined : true);
+				if (next !== this.block.body) this.context.setBody(next);
 				return;
 			}
 			const more = target.closest<HTMLElement>('button[data-more]');
@@ -2227,7 +3094,7 @@ export class PlotView {
 
 	/** A point dragged to (x, y): its numbers (or sliders) follow, drawn at once and written when let go. */
 	private dragPoint(item: PlotItem, x: number, y: number, done: boolean): void {
-		const base = programOf(this.block.body, this.dimension()).itemList.find((entry) => entry.line === item.line);
+		const base = programOf(this.block.body, this.dimension(), this.polar()).itemList.find((entry) => entry.line === item.line);
 		if (!base || base.node.kind !== 'Tuple') return;
 		const changeList: { start: number; end: number; text: string }[] = [];
 		base.node.itemList.forEach((part, index) => {
@@ -2269,6 +3136,7 @@ export class PlotView {
 		this.toolElement.innerHTML =
 			(moved && !readOnly ? `<button type="button" class="oi-plot-button oi-plot-keep" data-action="Keep" title="${t('Keep this view: write it into the block')}">${keepMark}<span>${t('Keep this view')}</span></button>` : '') +
 			(moved ? `<button type="button" class="oi-plot-button" data-action="Reset" title="${t('Back to the block\'s view (double-click)')}" aria-label="${t('Reset the view')}">${resetMark}</button>` : '') +
+			(readOnly ? '' : `<button type="button" class="oi-plot-button" data-action="View" title="${t('View: shape, units, grid, ranges')}" aria-label="${t('View')}">${viewMark}</button>`) +
 			`<button type="button" class="oi-plot-button" data-action="ZoomIn" title="${t('Zoom in')}" aria-label="${t('Zoom in')}">${plusMark}</button>` +
 			`<button type="button" class="oi-plot-button" data-action="ZoomOut" title="${t('Zoom out')}" aria-label="${t('Zoom out')}">${minusMark}</button>`;
 	}
@@ -2289,7 +3157,8 @@ export class PlotView {
 			} else if (action === 'Reset') {
 				this.stage.resetView();
 				this.viewSettled();
-			} else if (action === 'ZoomIn') this.stage.zoom(0.7);
+			} else if (action === 'View') this.viewMenu((event.target as Element).closest<HTMLElement>('[data-action]')!.getBoundingClientRect());
+			else if (action === 'ZoomIn') this.stage.zoom(0.7);
 			else if (action === 'ZoomOut') this.stage.zoom(1 / 0.7);
 		});
 	}

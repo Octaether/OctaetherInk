@@ -183,7 +183,7 @@ export const textModule: ModuleDefinition = {
 	name: 'Text',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Text',
 	explain:
 		'Paragraphs, headings, lists, to-dos, quotes, Obsidian callouts (> [!tip]), and tables written in Markdown, with tags (#Tag, #[Tag With Space]), [[links]], pictures (![](photo.png), ![[photo.png]]), styled words [text]{Color: Accent}, and any block inline as {Type: …}, such as {Math: x^2}. Text blocks can hold other blocks. Always on.',

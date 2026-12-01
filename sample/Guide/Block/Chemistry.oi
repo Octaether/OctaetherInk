@@ -22,6 +22,26 @@ Chem: -30 (<90 O) -330 -30
 
 A Chem block holds one structure, here 2-butanol. You draw it; the note keeps it as one short line of bonds with their direction in degrees (`-30` goes up-right, `-330` down-right), branches in parentheses (`<90 O`: a wedge up to an O), and atoms. Bare corners are carbons, and hydrogens are added by themselves.
 
+## In a sentence
+
+The combustion of methane: {Chem: CH_4 + 2O_2 -> CO_2 + 2H_2O}.
+
+A structure goes in a line the same way: butan-2-ol is {Chem: -30 (<90 O) -330 -30}, drawn small. Text with bonds at angles (`-30`, `=90`, `&1`) is a structure, anything else a formula; `{Chem {Kind: Formula}: …}` or `{Kind: Structure}` says which when the text could be either.
+
+## A reaction scheme
+
+Board:
+	Chem {X: 0, Y: 4}: &1 =30 -330 =270 -210 =150 -&1
+	Chem {X: 145.1, Y: 0}: &1 =30 -330 * (-30 Br) =270 -210 =150 -&1
+
+	{Chem: +} {X: 271.8, Y: 36}
+
+	Chem {X: 287.3, Y: 35.7}: Br
+	Arrow {X: 83.3, Y: 48, Length: 56.2}:
+		{Chem: Br_2} {Side: Above}
+
+		{Chem: FeBr_3} {Side: Below}
+
 ## A mechanism on a board
 
 Board:
@@ -53,32 +73,12 @@ Board:
 - In *Edit board*, a right click undoes what the tool does (the lone pair tool takes a pair away) or opens a menu (an arrow's kind, head, and color); a right drag moves around. Hold a tool button for more tools of its kind. On a touch screen, hold your finger instead of right-clicking.
 - Drawing a curved arrow, what its end will land on lights up: point at the two dots for that lone pair, at the letter for the atom, or at a bond. The pointer shows the tool you have. *Other* on the top bar gives more elements and groups drawn as written (Ph, CO₂H), or type your own.
 
-## A reaction scheme
-
-Board:
-	Chem {X: 0, Y: 4}: &1 =30 -330 =270 -210 =150 -&1
-	Chem {X: 145.1, Y: 0}: &1 =30 -330 * (-30 Br) =270 -210 =150 -&1
-
-	{Chem: +} {X: 271.8, Y: 36}
-
-	Chem {X: 287.3, Y: 35.7}: Br
-	Arrow {X: 83.3, Y: 48, Length: 56.2}:
-		{Chem: Br_2} {Side: Above}
-
-		{Chem: FeBr_3} {Side: Below}
-
 ## From LaTeX
 
 Chem:
 	\schemestart \chemfig{*6(=-=-=-)} \arrow{->[Br_2][FeBr_3]} \chemfig{*6(=-=(-Br)-=-)} \+ HBr \schemestop
 
 chemfig pasted from a LaTeX note draws as it is. *Edit drawing* turns it into a Board like the one above, with every structure, arrow, and label pinned where it is.
-
-## In a sentence
-
-The combustion of methane: {Chem: CH_4 + 2O_2 -> CO_2 + 2H_2O}.
-
-A structure goes in a line the same way: butan-2-ol is {Chem: -30 (<90 O) -330 -30}, drawn small. Text with bonds at angles (`-30`, `=90`, `&1`) is a structure, anything else a formula; `{Chem {Kind: Formula}: …}` or `{Kind: Structure}` says which when the text could be either.
 
 ## Drawing tool keys
 

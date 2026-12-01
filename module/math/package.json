@@ -1,13 +1,14 @@
 {
 	"name": "@octaether/module-math",
-	"version": "0.1.0",
+	"version": "1.3.0",
 	"private": true,
 	"description": "OI Math module: own TeX parser and macro engine → MathML with source maps",
 	"license": "MIT",
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./typing": "./src/typing.ts"
 	},
 	"dependencies": {
 		"@octaether/core-sdk": "*"

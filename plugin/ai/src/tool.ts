@@ -225,6 +225,7 @@ Page (the note's paper, the open tab), Chrome (ribbon, tab row, status bar, the 
 - Text: LineHeight (1 to 3, e.g. 1.6), ParagraphSpace (between blocks, e.g. 0.75em). Title: Size (the note's name, e.g. 2.2em), Align (Start, Center).
 - Link: Underline (Solid, Dotted, Hover, None). List: Checkbox (Square, Round, Check), Bullet (Dot, Dash, Square, Arrow), Number (Decimal, Alpha, Roman). Quote: Style (Bar, Fill, Card). Callout: Style (Fill, Bar, Card). Tag: Style (Fill, Outline, Text). Divider: Style (Line, Dotted, Ornament, Space).
 - Hover: Style (Character lights the letter under the pointer, Caret draws a bar where a click puts the cursor, None).
+- Math (under Module:): where the limits of big operators go, Above (over and under the symbol) or Side: Math.LimitBlock (∑ ∏ lim in a block, Above by default), Math.LimitInline (in a sentence, Side), Math.IntegralBlock and Math.IntegralInline (∫ ∮, Side). Plot.PointShape: Round or Square (a plot's points, and their dot in its list).
 
 ### Shape and frame
 - Radius (corners, in px; 999px is round): Inline (inline code, keys, plot dots), Control (buttons, fields, tabs, bar ends), Highlight (the outline around a pointed block, a picked row), Block (code, tables, plots, pictures), Card (Masonry and Board cards, chat messages), Menu (menus, pop-ups), Window (Setting, dialogs, a floating sidebar, Desk's page), Tag (tags, chips, switches). A block's Radius can name one (Radius: Card).

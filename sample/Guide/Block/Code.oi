@@ -48,6 +48,12 @@ Backticks make `inline code`. With a language, `{Code {Language: Python}: len("i
 
 Line numbers, wrapping, tab width, and the copy button for every block are in Setting → Module → Code; a block's own `LineNumber` wins. Its colors are the theme's: Setting → *Appearance* → the editor's *Block* part → *Code* changes them.
 
+## One look per language
+
+A theme can color some languages its own way and give them their own fonts: in the editor's *Block* part → *Code*, the rules are listed one under another, *Every language* first. **Add a rule** takes the names it covers as blocks write them (`Python, python, py`: the case counts, so list each spelling you use); then pick its colors and its Latin and Chinese fonts (each on its own; *Auto* keeps every language's). *Every language* sets the code fonts themselves, Latin and Chinese. Desk and Glass show it: Python and JavaScript each on their own tint.
+
+**Next:** [[TikZ]] · Back to [[Chemistry]] · [[Welcome]]
+
 ## Code languages of your own
 
 For code in a language the app doesn't color, Setting → Module → Code → *Code languages of your own* → *New code language*: a small file of its keywords, types, built-in names, comments, and strings, kept in the vault's `.oi/CodeLanguage/` (with no vault open, in this browser). Then `Code: Kotlin` (or an alias after three backticks) colors it.
@@ -61,9 +67,3 @@ Code: OI
 	Type: [Int, String, Boolean]
 	LineComment: ["//"]
 	BlockComment: ["/*", "*/"]
-
-## One look per language
-
-A theme can color some languages its own way and give them their own fonts: in the editor's *Block* part → *Code*, the rules are listed one under another, *Every language* first. **Add a rule** takes the names it covers as blocks write them (`Python, python, py`: the case counts, so list each spelling you use); then pick its colors and its Latin and Chinese fonts (each on its own; *Auto* keeps every language's). *Every language* sets the code fonts themselves, Latin and Chinese. Desk and Glass show it: Python and JavaScript each on their own tint.
-
-**Next:** [[TikZ]] · Back to [[Chemistry]] · [[Welcome]]

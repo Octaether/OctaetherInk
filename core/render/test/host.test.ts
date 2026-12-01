@@ -100,6 +100,28 @@ describe('RenderHost', () => {
 		expect(host.contentOf(top[7]!)?.textContent).toContain('a+b');
 	});
 
+	it('keeps notes drawn while another tab is in front, redrawing only what changed meanwhile', () => {
+		const { host, model, registry, renderCount, top } = setup();
+		host.setKeep(2);
+		const frame = host.frameOf(top[7]!);
+		const other = NoteModel.fromText('Another note\n', registry.formatOption());
+		host.mount(other);
+		expect(host.frameOf(top[7]!)).toBeUndefined();
+		renderCount.clear();
+		// changed while away: only that block draws again on the way back
+		model.setBody(top[7]!, 'a + b');
+		host.mount(model);
+		expect(host.frameOf(top[7]!)).toBe(frame);
+		expect(host.root.querySelectorAll('.oi-frame')).toHaveLength(39);
+		expect([...renderCount.keys()]).toEqual([top[7]]);
+		expect(host.contentOf(top[7]!)?.textContent).toContain('a+b');
+		// a note let go of draws afresh
+		host.mount(other);
+		host.release((kept) => kept === other);
+		host.mount(model);
+		expect(host.frameOf(top[7]!)).not.toBe(frame);
+	});
+
 	it('moves frames without re-rendering them', () => {
 		const { host, model, renderCount, top } = setup();
 		const frame = host.frameOf(top[9]!);

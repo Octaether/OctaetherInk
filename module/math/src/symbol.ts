@@ -29,6 +29,8 @@ export const operatorMap: Readonly<Record<string, string>> = {
 	supsetneq: '⊋', in: '∈', ni: '∋', notin: '∉', mid: '∣', nmid: '∤', parallel: '∥', perp: '⟂',
 	vdash: '⊢', dashv: '⊣', models: '⊨', asymp: '≍', doteq: '≐', coloneqq: '≔', leqslant: '⩽',
 	geqslant: '⩾', lesssim: '≲', gtrsim: '≳',
+	// the same in the singular, for less to type (TeX's own names read too)
+	exist: '∃', nexist: '∄', imply: '⟹', model: '⊨', get: '←', rightleftharpoon: '⇌', leftrightharpoon: '⇋', ldot: '…', vdot: '⋮',
 	to: '→', rightarrow: '→', leftarrow: '←', gets: '←', leftrightarrow: '↔', Rightarrow: '⇒',
 	Leftarrow: '⇐', Leftrightarrow: '⇔', implies: '⟹', impliedby: '⟸', iff: '⟺', mapsto: '↦',
 	longrightarrow: '⟶', longleftarrow: '⟵', longleftrightarrow: '⟷', Longrightarrow: '⟹',
@@ -67,11 +69,28 @@ export const largeOperatorMap: Readonly<Record<string, string>> = {
 
 export const integralSet: ReadonlySet<string> = new Set(['int', 'iint', 'iiint', 'oint']);
 
+/**
+ * A symbol typed (or kept) as its character reads as the command it comes from: ∑ is \sum (a big
+ * operator with limits), Γ is \Gamma (upright), ∂ is \partial. Character → command name; the first
+ * name wins where two give the same character.
+ */
+export const unicodeCommandMap: Readonly<Record<string, string>> = (() => {
+	const map: Record<string, string> = {};
+	for (const table of [greekMap, ordinaryMap, largeOperatorMap, operatorMap]) {
+		for (const [name, character] of Object.entries(table)) {
+			if (!/^[A-Za-z]+$/.test(name) || /^[\x00-\x7f]*$/.test(character) || map[character] !== undefined) continue;
+			map[character] = name;
+		}
+	}
+	return map;
+})();
+
 /** name → [accent character, stretchy]. */
 export const overAccentMap: Readonly<Record<string, readonly [string, boolean]>> = {
-	hat: ['^', false], widehat: ['^', true], check: ['ˇ', false], tilde: ['~', false], widetilde: ['~', true],
+	// the font's small accents (ˆ ˜ ˉ, not ^ ~ ¯, which sit high and large); the wide ones stretch from ^ and ~
+	hat: ['ˆ', false], widehat: ['^', true], check: ['ˇ', false], tilde: ['˜', false], widetilde: ['~', true],
 	acute: ['´', false], grave: ['`', false], dot: ['˙', false], ddot: ['¨', false], breve: ['˘', false],
-	bar: ['¯', false], vec: ['→', false], mathring: ['˚', false], overline: ['‾', true],
+	bar: ['ˉ', false], vec: ['→', false], mathring: ['˚', false], overline: ['‾', true],
 	overrightarrow: ['→', true], overleftarrow: ['←', true], overleftrightarrow: ['↔', true],
 	overbrace: ['⏞', true],
 };

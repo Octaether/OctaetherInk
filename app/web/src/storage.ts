@@ -143,15 +143,30 @@ export async function recentList(): Promise<RecentEntry[]> {
 	return ((await idbGet<RecentEntry[]>('State', 'Recent')) ?? []).sort((left, right) => right.time - left.time);
 }
 
+/** Who shows the recent list (the start screen, the sidebar with no vault): each hears when it changes. */
+const recentListenerSet = new Set<() => void>();
+
+/** Calls `listener` whenever the recent list changes; returns: stop. */
+export function onRecentChange(listener: () => void): () => void {
+	recentListenerSet.add(listener);
+	return () => recentListenerSet.delete(listener);
+}
+
+function tellRecent(): void {
+	for (const listener of recentListenerSet) listener();
+}
+
 export async function rememberRecent(entry: RecentEntry): Promise<void> {
 	const list = (await recentList()).filter((item) => item.id !== entry.id && !(item.kind === entry.kind && item.kind === 'Browser' && item.name === entry.name));
 	await idbSet('State', 'Recent', [entry, ...list].slice(0, 12));
 	await idbSet('State', 'Last', entry.id);
+	tellRecent();
 }
 
 export async function forgetRecent(id: string): Promise<void> {
 	await idbSet('State', 'Recent', (await recentList()).filter((item) => item.id !== id));
 	if ((await idbGet<string>('State', 'Last')) === id) await idbDelete('State', 'Last');
+	tellRecent();
 }
 
 /** What was open when the app was last used ('None' after closing the vault or file). */

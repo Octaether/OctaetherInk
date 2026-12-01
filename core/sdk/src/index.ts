@@ -402,6 +402,25 @@ export interface RenderContext extends InlineContext {
 	feature(id: string): boolean;
 	/** True in the Read view: hide editing affordances (buttons, handles). */
 	readOnly(): boolean;
+	/**
+	 * Hands a drag that leaves this block to the note, which goes on with it as with a block moved: `source`
+	 * (OI text) drops where the pointer lets go, and `take` (what left this block, such as `setBody`) runs in
+	 * the same undo step. A drag let go nowhere changes nothing. False (the block keeps the drag) where a
+	 * note takes no drops: another pane, the Read view.
+	 */
+	dragOut?(drag: DragOut): boolean;
+}
+
+/** A drag handed from inside a block to the note (`RenderContext.dragOut`). */
+export interface DragOut {
+	/** The blocks that drop, as OI text (`Math: x^2`). */
+	source: string;
+	/** The move that left the block: the drag goes on with its pointer. */
+	event: PointerEvent;
+	/** What follows the pointer (a copy of the row); nothing does when absent. */
+	ghost?: HTMLElement;
+	/** Takes it out of the block, in the drop's undo step. */
+	take(): void;
 }
 
 /** A point on screen (CSS px from the viewport's top left, as getBoundingClientRect gives). */
@@ -689,6 +708,8 @@ export interface HostContext {
 	feature(id: string): boolean;
 	extension<T>(name: string): T | undefined;
 	setting(id: string): PropertyValue | undefined;
+	/** Changes one of its own settings, as Setting does (saved, one step of Ctrl+Z); undefined: back to the default. */
+	setSetting?(id: string, value: PropertyValue | undefined): void;
 	theme(): ThemeContext;
 	/**
 	 * Chooses the app's theme, as picking it in Setting → Appearance does (saved; `System` follows the
@@ -1368,6 +1389,8 @@ export interface MenuEntry {
 	keywordList?: readonly string[];
 	danger?: boolean;
 	separatorBefore?: boolean;
+	/** The menu stays open after it runs (a switch, one of a few choices), redrawn from the menu's `refresh`. */
+	stay?: boolean;
 	run?(): void;
 	/** A submenu. */
 	childList?: readonly MenuEntry[];
@@ -1384,7 +1407,7 @@ export interface QueryMenu {
 
 export interface PopupMenu {
 	/** Opens a menu at a point on screen (client px); one menu is open at a time. */
-	open(option: { x: number; y: number; itemList: readonly MenuEntry[]; search?: boolean; onClose?(): void }): void;
+	open(option: { x: number; y: number; itemList: readonly MenuEntry[]; search?: boolean; onClose?(): void; /** The entries anew, after one that stays runs (its checks moved). */ refresh?(): readonly MenuEntry[] }): void;
 	/**
 	 * Opens a menu that the keys of your field drive: typing stays in the field (give the menu what is
 	 * typed with `setQuery`), while ↑ ↓ Enter Tab and Esc go to the menu. `onClose` runs however it closes.

@@ -37,6 +37,33 @@ Table {Title: Expenses, Column: {Amount: {Unit: $, Summary: Sum}}}:
 - **A title** (*Add a title*, first in the bar) names the table: plots (`Plot {Data: Gym log}`), calendars (`Calendar {Data: Gym log}`), and other notes find it by it. The ⋯ menu → *Plot this table* puts a plot of it below.
 - **Choices:** a Choice (or List) cell opens its choices on a click: pick one, add one, or clear it. *Edit choices* (also in the column's menu → *Choices*) colors, renames (every cell follows), reorders, and deletes them.
 
+## Kinds of content
+
+Each column is one kind of content. A **Text** cell is drawn as a line of a paragraph: **bold**, links, [[links to notes]], #tags, and blocks in a line (`{Chem: …}`); a cell that is one block alone needs no braces (`Chem: -30 (<90 O) -330 -30`). A **Math**, **Chemistry**, or **Code** column draws each cell as that block, so its cells need no `Chem:` at all: a structure (`-30 (<90 O) -330 -30`) or a formula (`2H_2 + O_2 -> 2H_2O`) is told apart by itself. **Plain text** shows it as it is: a `.csv` from elsewhere starts so. Change a column's kind from its menu → *Type*.
+
+Table {Column: {Formula: {Type: Math}, Reaction: {Type: Chem}}}:
+	Name,Formula,Reaction
+	"**Water**, see [[Chemistry]]",E = mc^2,2H_2 + O_2 -> 2H_2O
+	"Benzene {Chem: &1 =30 -330 =270 -210 =150 -&1}",\frac{1}{2}mv^2,CH_4 + 2O_2 -> CO_2 + 2H_2O
+	Chem: -30 (<90 O) -330 -30,\sum__{k=1}^^n k,-30 (<90 O) -330 -30
+
+Widths are automatic: a column is never narrower than its header's words, columns of the same kind (dates, numbers) share one width, and text wraps instead of being cut. A column's menu → *Width* (Narrow, Normal, Wide) sets a step when you want one.
+
+## Settings
+
+| Setting | What it does |
+|:--|:--|
+| `Title` | A name plots, calendars, and other notes find it by |
+| `Column: {Name: {…}}` | Each column's `Type` (Text, Number, Date, Checkbox, Tag, Link), `Unit`, `Summary` (Sum, Average, Count, Min, Max), `Formula`, `Decimal` |
+| `Sort`, `Filter`, `Group` | `{Date: Down}`, `"Calorie > 1900"`, `{Date: Week}` |
+| `Show` | `Table` (the default), `Board`, `Gallery`, `List` |
+| `Source`, `Sheet` | Rows from notes (a folder, a tag), or a sheet of an Excel file |
+| `Wide: True` | Wider than the text (right-click → *Full width*) |
+
+The examples [[Tracker]] and [[Budget]] use tables with plots and a calendar.
+
+**Next:** [[Calendar]] · Back to [[Plot]] · [[Welcome]]
+
 ## Formulas, filters, and groups
 
 Table {Column: {Calorie: {Unit: kcal, Summary: Average}, Net: {Formula: "Calorie - Burned", Unit: kcal}}, Filter: "Calorie > 1900", Group: {Date: Week}}:
@@ -74,30 +101,3 @@ Table {Show: Board, Column: {Status: {Type: Choice, Choice: [To read, Reading, D
 Table {Source: "tag:Guide"}:
 
 - **Rows from** in the bar shows where the notes come from as chips: **×** takes a folder or tag away, **+** adds one of the vault's. Drag a row by its handle to give the table an order of its own (the notes stay as they are). Renaming a column renames that property in every note listed, after saying how many. `Ctrl+Z` takes back what a table of notes wrote, in every note at once.
-
-## Kinds of content
-
-Each column is one kind of content. A **Text** cell is drawn as a line of a paragraph: **bold**, links, [[links to notes]], #tags, and blocks in a line (`{Chem: …}`); a cell that is one block alone needs no braces (`Chem: -30 (<90 O) -330 -30`). A **Math**, **Chemistry**, or **Code** column draws each cell as that block, so its cells need no `Chem:` at all: a structure (`-30 (<90 O) -330 -30`) or a formula (`2H_2 + O_2 -> 2H_2O`) is told apart by itself. **Plain text** shows it as it is: a `.csv` from elsewhere starts so. Change a column's kind from its menu → *Type*.
-
-Table {Column: {Formula: {Type: Math}, Reaction: {Type: Chem}}}:
-	Name,Formula,Reaction
-	"**Water**, see [[Chemistry]]",E = mc^2,2H_2 + O_2 -> 2H_2O
-	"Benzene {Chem: &1 =30 -330 =270 -210 =150 -&1}",\frac{1}{2}mv^2,CH_4 + 2O_2 -> CO_2 + 2H_2O
-	Chem: -30 (<90 O) -330 -30,\sum__{k=1}^^n k,-30 (<90 O) -330 -30
-
-Widths are automatic: a column is never narrower than its header's words, columns of the same kind (dates, numbers) share one width, and text wraps instead of being cut. A column's menu → *Width* (Narrow, Normal, Wide) sets a step when you want one.
-
-## Settings
-
-| Setting | What it does |
-|:--|:--|
-| `Title` | A name plots, calendars, and other notes find it by |
-| `Column: {Name: {…}}` | Each column's `Type` (Text, Number, Date, Checkbox, Tag, Link), `Unit`, `Summary` (Sum, Average, Count, Min, Max), `Formula`, `Decimal` |
-| `Sort`, `Filter`, `Group` | `{Date: Down}`, `"Calorie > 1900"`, `{Date: Week}` |
-| `Show` | `Table` (the default), `Board`, `Gallery`, `List` |
-| `Source`, `Sheet` | Rows from notes (a folder, a tag), or a sheet of an Excel file |
-| `Wide: True` | Wider than the text (right-click → *Full width*) |
-
-The examples [[Tracker]] and [[Budget]] use tables with plots and a calendar.
-
-**Next:** [[Calendar]] · Back to [[Plot]] · [[Welcome]]

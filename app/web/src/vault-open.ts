@@ -4,10 +4,10 @@
 import { t, tr } from '@octaether/core-sdk';
 import { type FileSystem, MemoryFileSystem, Vault, baseName, extensionOf, isNote, nameProblem, parentPath } from '@octaether/core-vault';
 import { BrowserFileSystem, DirectoryFileSystem, canOpenFolder, downloadBlob, ensurePermission } from './file-system';
-import { icon } from './icon';
+import { icon, markIcon } from './icon';
 import { currentLanguage, languageList } from './language';
 import { bestFuzzyScore, openPicker } from './palette';
-import { type RecentEntry, clearLast, createId, forgetRecent, idbGet, idbSet, recentList, rememberRecent } from './storage';
+import { type RecentEntry, clearLast, createId, forgetRecent, idbGet, idbSet, onRecentChange, recentList, rememberRecent } from './storage';
 import { Menu, type MenuItem, escapeHtml, openModal, toast } from './ui';
 import { nowText } from './workspace';
 import { type ZipFile, makeZip } from '@octaether/core-sdk/zip';
@@ -61,15 +61,33 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 			QuickNote: () => void app.createNote(),
 		};
 		for (const button of container.querySelectorAll<HTMLButtonElement>('[data-action]')) button.addEventListener('click', () => run[button.dataset.action!]?.());
-		const holder = container.querySelector<HTMLElement>('.sidebar-empty-list')!;
-		void vaultEntryList().then((list) => {
-			if (list.length === 0) return;
-			holder.innerHTML =
-				'<p class="sidebar-empty-head">Recent</p>' +
-				list.map((entry, index) => `<button type="button" class="sidebar-empty-link" data-index="${index}">${vaultIcon(entry.kind)}<span>${escapeHtml(entry.name)}</span></button>`).join('');
-			for (const button of holder.querySelectorAll<HTMLButtonElement>('[data-index]')) button.addEventListener('click', () => void openRecent(list[Number(button.dataset.index)]!, true));
-		});
+		noVaultHolder = container.querySelector<HTMLElement>('.sidebar-empty-list')!;
+		void renderNoVaultRecent();
 	}
+
+	/** Where the sidebar with no vault lists what was open (the same list as the start screen's). */
+	let noVaultHolder: HTMLElement | undefined;
+	async function renderNoVaultRecent(): Promise<void> {
+		const holder = noVaultHolder;
+		if (!holder?.isConnected) return;
+		const list = await recentList();
+		if (holder !== noVaultHolder) return;
+		holder.innerHTML =
+			list.length === 0
+				? ''
+				: `<p class="sidebar-empty-head">${escapeHtml(t('Recent'))}</p>` +
+					list
+						.map(
+							(entry, index) =>
+								`<div class="sidebar-empty-item"><button type="button" class="sidebar-empty-link" data-index="${index}">${entry.kind === 'File' ? icon.File : vaultIcon(entry.kind)}<span>${escapeHtml(entry.name)}</span></button>` +
+								`<button type="button" class="sidebar-empty-remove" data-remove="${index}" title="${escapeHtml(t('Remove from the list (nothing is deleted)'))}" aria-label="${escapeHtml(t('Remove {name} from the list', { name: entry.name }))}">${markIcon.Cross}</button></div>`,
+						)
+						.join('');
+		for (const button of holder.querySelectorAll<HTMLButtonElement>('[data-index]')) button.addEventListener('click', () => void openRecent(list[Number(button.dataset.index)]!, true));
+		for (const button of holder.querySelectorAll<HTMLButtonElement>('[data-remove]')) button.addEventListener('click', () => void forgetRecent(list[Number(button.dataset.remove)]!.id));
+	}
+	// one that couldn't open, or was removed on the start screen: gone here too
+	onRecentChange(() => void renderNoVaultRecent());
 	// ---------------------------------------------------------------- vaults and files
 
 	/** Opens a vault with the tabs it had; what was open stays on screen until it is ready. */
@@ -419,7 +437,14 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 		if (current) itemList.push({ title: current.name, literal: true, icon: vaultIcon(current.kind), hint: '✓', run: () => undefined });
 		for (const entry of await vaultEntryList()) {
 			if (entry.id === current?.id) continue;
-			itemList.push({ title: entry.name, literal: true, icon: vaultIcon(entry.kind), ...(entry.kind === 'Browser' ? { hint: t('in this browser') } : {}), run: () => void openRecent(entry, true) });
+			itemList.push({
+				title: entry.name,
+				literal: true,
+				icon: vaultIcon(entry.kind),
+				...(entry.kind === 'Browser' ? { hint: t('in this browser') } : {}),
+				run: () => void openRecent(entry, true),
+				remove: { title: 'Remove from the list (nothing is deleted)', run: () => void forgetRecent(entry.id) },
+			});
 		}
 		itemList.push(
 			{ title: 'Create new vault', icon: icon.FolderPlus, separatorBefore: true, run: () => void createVault() },

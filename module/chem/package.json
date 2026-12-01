@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/module-chem",
-	"version": "0.1.0",
+	"version": "1.2.1",
 	"private": true,
 	"description": "OI Chem module: own structure syntax and chemfig, drawn from zero; the drawing tool and the Board editor",
 	"license": "MIT",

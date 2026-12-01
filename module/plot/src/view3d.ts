@@ -8,7 +8,7 @@ import { type RenderContext, type ResolvedBlock, escapeHtml } from '@octaether/c
 import { numberTickList } from './axis';
 import { type Rgb, cachedSliderReference, densityOf, gradientOff, gradientRgb, gradientStepCount, gradientStopOf, gridArrowList, lineGradientStop, themeGradientStop } from './field';
 import { type Box, type Matrix, type Mesh, contourList, curveList, fromBox, implicitMesh, multiply, orbitMatrix, perspective, project, surfaceMesh, toBox } from './mesh';
-import type { PlotItem, PlotProgram } from './parse';
+import { type PlotItem, type PlotProgram, aspectRatioOf, isHidden } from './parse';
 import { type Evaluated, localScope, pointListOf, seriesOf, toNumber } from './program';
 import { type Stage, type StageHost, keepNumber } from './view';
 
@@ -159,7 +159,10 @@ class Stage3D implements Stage {
 						else this.sleep();
 					}, { rootMargin: '200px' });
 		this.observer?.observe(this.element);
-		this.resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.schedule());
+		this.resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+						// off the page (its note put aside): drawn again when it comes back
+						if (this.element.isConnected) this.schedule();
+					});
 		this.resize?.observe(this.element);
 	}
 
@@ -228,6 +231,8 @@ class Stage3D implements Stage {
 	}
 
 	draw(program: PlotProgram, evaluated: Evaluated, colorOf: (item: PlotItem) => string, block: ResolvedBlock, context: RenderContext): void {
+		const ratio = aspectRatioOf(block.property.get('Aspect'));
+		this.aspect = ratio && ratio.length === 3 ? (ratio.map((part) => part / Math.max(...ratio)) as [number, number, number]) : [1, 1, 1];
 		const cameraValue = block.property.get('Camera');
 		this.blockCamera = {
 			yaw: cameraValue instanceof Map && typeof cameraValue.get('Yaw') === 'number' ? (cameraValue.get('Yaw') as number) : 35,
@@ -302,12 +307,12 @@ class Stage3D implements Stage {
 		const list: Drawable[] = [];
 		const opacityOf = (item: PlotItem): number => (typeof item.style.get('Opacity') === 'number' ? Math.max(0.05, Math.min(1, item.style.get('Opacity') as number)) : 1);
 		for (const { item, work } of surfaceList) {
-			if (item.style.get('Hidden') === true) continue;
+			if (isHidden(program, item)) continue;
 			list.push({ kind: 'Mesh', color: resolve(colorOf(item)), ...rampOf(item), opacity: opacityOf(item), mesh: surfaceMesh(work, box, 72) });
 		}
 		const cssOf = (color: string): string => context.resolveColor(color) ?? color;
 		for (const item of program.itemList) {
-			if (item.style.get('Hidden') === true) continue;
+			if (isHidden(program, item)) continue;
 			try {
 				if (isFlat(item)) this.buildFlat(item, evaluated, box, list, pointBag, cssOf(colorOf(item)), opacityOf(item));
 				else if (item.kind === 'Field') this.buildField(item, evaluated, box, list, cssOf, cssOf(colorOf(item)), opacityOf(item));
@@ -343,7 +348,7 @@ class Stage3D implements Stage {
 			}
 		}
 		for (const { item, pointList } of pointBag) {
-			if (item.style.get('Hidden') === true) continue;
+			if (isHidden(program, item)) continue;
 			const flat: number[] = [];
 			for (const [px, py, pz] of pointList) if (Number.isFinite(px!) && Number.isFinite(py!) && Number.isFinite(pz!)) flat.push(toBox(px!, box.x), toBox(py!, box.y), toBox(pz!, box.z));
 			list.push({ kind: 'Point', color: resolve(colorOf(item)), ramp: false, opacity: 1, pointList: flat, width: 7 });
@@ -586,8 +591,14 @@ class Stage3D implements Stage {
 
 	private matrix(width: number, height: number): Matrix {
 		const camera = this.camera ?? this.blockCamera;
-		return multiply(perspective((32 * Math.PI) / 180, width / height, 0.1, 50), orbitMatrix(camera.yaw, camera.pitch, camera.distance));
+		const [ax, ay, az] = this.aspect;
+		// the box's own shape (`Aspect: 1:1:0.5`): the cube stretched before the camera looks at it
+		const shape: Matrix = new Float32Array([ax, 0, 0, 0, 0, ay, 0, 0, 0, 0, az, 0, 0, 0, 0, 1]);
+		return multiply(multiply(perspective((32 * Math.PI) / 180, width / height, 0.1, 50), orbitMatrix(camera.yaw, camera.pitch, camera.distance)), shape);
 	}
+
+	/** The box's proportions, x : y : z, the longest 1 (`Aspect: 1:1:0.5`); a cube when not given. */
+	private aspect: [number, number, number] = [1, 1, 1];
 
 	private paint(): void {
 		const width = Math.max(120, this.element.clientWidth || 600);

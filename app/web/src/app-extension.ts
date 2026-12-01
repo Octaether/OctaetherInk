@@ -98,11 +98,12 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 		separatorBefore: entry.separatorBefore,
 		icon: entry.checked ? '✓' : undefined,
 		keywordList: entry.keywordList,
+		stay: entry.stay,
 		run: entry.run,
 		itemList: entry.childList?.map(menuItemOf),
 	});
 	registry.registerExtension(menuExtension, {
-		open: ({ x, y, itemList, search, onClose }) => void new Menu(itemList.map(menuItemOf), { x, y, search, onClose }),
+		open: ({ x, y, itemList, search, onClose, refresh }) => void new Menu(itemList.map(menuItemOf), { x, y, search, onClose, ...(refresh ? { refresh: () => refresh().map(menuItemOf) } : {}) }),
 		openQuery: ({ x, y, itemList, emptyText, free, onClose }) => {
 			const menu = new Menu(itemList.map(menuItemOf), { x, y, externalQuery: true, emptyText, free, onClose });
 			return { setQuery: (query) => menu.setQuery(query), place: (left, top, above) => menu.place(left, top, above), close: () => menu.close() };

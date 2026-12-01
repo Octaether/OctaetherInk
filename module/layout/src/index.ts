@@ -222,7 +222,7 @@ export const layoutModule: ModuleDefinition = {
 	name: 'Layout',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Layout',
 	explain: 'Blocks that hold blocks: Grid with Columns (side by side, stacks on narrow screens) and Callout (a colored box with a title, like Obsidian’s callouts). Always on. Blocks placed freely are the Board module.',
 	core: true,

@@ -103,7 +103,7 @@ export const markdownModule: ModuleDefinition = {
 	name: 'Markdown',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Markdown',
 	explain:
 		'A whole Markdown document kept as one block ("Markdown:" with the Markdown on the lines below): headings, nested lists and to-dos, quotes, tables, pictures, and fenced code, drawn like the rest of the note. For a README or a page from elsewhere that should stay exactly as it is.',

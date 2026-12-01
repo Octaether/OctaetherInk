@@ -30,7 +30,7 @@ export const aiPlugin: PluginDefinition = {
 	name: 'AI',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '0.1.0',
+	version: '1.3.0',
 	title: 'AI',
 	explain:
 		'Connect an AI of your own to write and format notes: Claude, OpenAI, Gemini, DeepSeek, OpenRouter, a model on this computer (Ollama), or any OpenAI-compatible server. It knows how every block that is switched on is written, so its answers are real blocks: math, tables, plots, callouts. Your key stays in this browser, requests go straight to the provider, and nothing enters a note until you choose. Until you connect one, nothing is sent anywhere.',

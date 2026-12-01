@@ -73,6 +73,8 @@ export const folioTheme: ThemeDefinition = {
 		'Heading.Weight': '700',
 		'Heading.Spacing': '-0.022em',
 		'Heading.Rule': '1.5px',
+		// square corners everywhere: a plot's points too, like the dots in its list
+		'Plot.PointShape': 'Square',
 	},
 	color: {
 		Light: {
@@ -1124,7 +1126,7 @@ export const themePlugin: PluginDefinition = {
 	name: 'Theme',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '0.3.0',
+	version: '1.3.0',
 	title: 'Theme',
 	settingHome: 'Appearance',
 	explain: 'More looks for the app: Folio (Swiss), Desk (paper on a desk), Dock (one calm column), Notebook (colored notebooks, as in OneNote), Glass (frosted glass over a wallpaper), Paper, and HighContrast, each in light and dark. Make your own in Setting → Appearance, keep it on this device or in the vault, and share it as a file.',

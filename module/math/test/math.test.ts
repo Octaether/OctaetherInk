@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMath, tokenize } from '../src';
+import { renderMath, tokenize, unicodeCommandMap } from '../src';
 
 const resolveColor = (value: string): string | undefined => (value === 'Accent' ? 'var(--oi-color-accent)' : /^#[0-9a-f]{6}$/.test(value) ? value : undefined);
 
@@ -54,8 +54,10 @@ describe('renderMath', () => {
 		expect(bare('\\lim_{x \\to 0} f')).toContain('<munder><mi>lim</mi>');
 	});
 
-	it('adds function application after function names', () => {
-		expect(bare('\\sin x')).toContain('<mi>sin</mi><mo>&#x2061;</mo><mi>x</mi>');
+	it('adds function application after function names, with TeX’s thin space before a letter (none before a bracket)', () => {
+		expect(bare('\\sin x')).toContain('<mi>sin</mi><mo rspace="0.1667em">&#x2061;</mo><mi>x</mi>');
+		expect(bare('\\sin(x)')).toContain('<mi>sin</mi><mo>&#x2061;</mo><mo');
+		expect(bare('\\sin\\left(x\\right)')).toContain('<mi>sin</mi><mo>&#x2061;</mo>');
 	});
 
 	it('expands macros; expanded pieces point back to the call, arguments to their own source', () => {
@@ -69,7 +71,7 @@ describe('renderMath', () => {
 
 	it('supports optional macro arguments and \\DeclareMathOperator', () => {
 		expect(bare('\\newcommand{\\p}[2][x]{#1+#2} \\p{y} \\p[z]{w}')).toContain('<mi>x</mi><mo>+</mo><mi>y</mi>');
-		expect(bare('\\DeclareMathOperator{\\Tr}{Tr} \\Tr A')).toContain('<mi>Tr</mi><mo>&#x2061;</mo><mi>A</mi>');
+		expect(bare('\\DeclareMathOperator{\\Tr}{Tr} \\Tr A')).toContain('<mi>Tr</mi><mo rspace="0.1667em">&#x2061;</mo><mi>A</mi>');
 	});
 
 	it('stops runaway macros with a problem instead of hanging', () => {
@@ -141,5 +143,56 @@ describe('scripts right above, right below, or at the side', () => {
 		expect(side).toMatch(/<msubsup/);
 		// what the writer chose stays
 		expect(renderMath(String.raw`\sum__{k=1}^^n k`, { display: true, limit: 'Side', resolveColor }).mathml).toMatch(/<munderover/);
+	});
+});
+
+describe('a symbol as its character', () => {
+	it('reads every character exactly as the command it comes from (∑ is \\sum, Γ is \\Gamma, ∂ is \\partial)', () => {
+		const differentList: string[] = [];
+		for (const [character, name] of Object.entries(unicodeCommandMap)) {
+			for (const display of [true, false]) {
+				// alone, and with scripts (a big operator's limits, a letter's index)
+				for (const shape of ['#', '#_{a}^{b} x']) {
+					const command = bare(shape.replace('#', `\\${name} `).replace(/ _/, '_'), display);
+					const typed = bare(shape.replace('#', character), display);
+					if (command !== typed) differentList.push(`${character} \\${name} (${display ? 'block' : 'inline'})`);
+				}
+			}
+		}
+		expect(differentList).toEqual([]);
+	});
+	it('draws capital Greek upright and small Greek slanted, as TeX does', () => {
+		expect(bare('Γ')).toBe(bare(String.raw`\Gamma`));
+		expect(bare('Γ')).toMatch(/mathvariant="normal"/);
+		expect(bare('γ')).not.toMatch(/mathvariant/);
+	});
+	it('reads the singular names too: \\exist, \\imply, \\limit, \\nolimit, cases as case', () => {
+		expect(bare(String.raw`\exist x`)).toBe(bare(String.raw`\exists x`));
+		expect(bare(String.raw`\imply`)).toBe(bare(String.raw`\implies`));
+		expect(bare(String.raw`\sum\limit_{k}`, false)).toBe(bare(String.raw`\sum\limits_{k}`, false));
+		expect(bare(String.raw`\sum\nolimit_{k}`)).toBe(bare(String.raw`\sum\nolimits_{k}`));
+		expect(bare(String.raw`\begin{case} a & b \end{case}`)).toBe(bare(String.raw`\begin{cases} a & b \end{cases}`));
+		expect(problemOf(String.raw`\exist \imply \model \get`)).toEqual([]);
+	});
+});
+
+describe('where limits go by default (the settings, else the theme)', () => {
+	const at = (source: string, display: boolean, place: { sum: 'Above' | 'Side'; integral: 'Above' | 'Side' }, limit?: 'Auto' | 'Above' | 'Side'): string =>
+		renderMath(source, { display, place, ...(limit ? { limit } : {}), resolveColor }).mathml;
+	it('sums, products, and lim follow `sum`; integrals follow `integral`, in a block or a sentence alike', () => {
+		expect(at(String.raw`\sum_{k=1}^n k`, false, { sum: 'Above', integral: 'Side' })).toMatch(/<munderover/);
+		expect(at(String.raw`\sum_{k=1}^n k`, true, { sum: 'Side', integral: 'Side' })).toMatch(/<msubsup/);
+		expect(at(String.raw`\lim_{x\to 0} x`, true, { sum: 'Side', integral: 'Above' })).toMatch(/<msub/);
+		expect(at(String.raw`\int_0^1 x`, true, { sum: 'Side', integral: 'Above' })).toMatch(/<munderover/);
+		expect(at('∫_0^1 x', true, { sum: 'Above', integral: 'Side' })).toMatch(/<msubsup/);
+	});
+	it('a block’s Limit, and ^^ or __ on one symbol, come over the default', () => {
+		expect(at(String.raw`\int_0^1 x`, true, { sum: 'Side', integral: 'Side' }, 'Above')).toMatch(/<munderover/);
+		expect(at(String.raw`\sum_{k=1}^n k`, true, { sum: 'Above', integral: 'Side' }, 'Side')).toMatch(/<msubsup/);
+		expect(at(String.raw`\sum__{k=1}^^n k`, false, { sum: 'Side', integral: 'Side' })).toMatch(/<munderover/);
+		expect(at(String.raw`\sum\nolimits_{k=1}^n k`, true, { sum: 'Above', integral: 'Side' })).toMatch(/<msubsup/);
+	});
+	it('keeps what is above and below by its nature (\\overset, \\overbrace) whatever the default', () => {
+		expect(at(String.raw`\overset{!}{=}`, true, { sum: 'Side', integral: 'Side' }, 'Side')).toMatch(/<mover/);
 	});
 });

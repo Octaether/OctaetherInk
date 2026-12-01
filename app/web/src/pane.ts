@@ -89,6 +89,7 @@ class PaneView {
 		this.element.append(bar, this.head, this.content);
 		this.renderHost = new RenderHost(this.noteRoot, host.registry, host.themeRegistry);
 		this.renderHost.setReadOnly(true);
+		this.renderHost.setLazy(true);
 		// a note with a theme of its own shows its page in it (as in the pane with the focus)
 		this.renderHost.onTheme(() => {
 			const theme = this.renderHost.noteTheme();

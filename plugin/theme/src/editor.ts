@@ -1430,7 +1430,17 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				choiceRow('Quote', 'Quote.Style', ['Bar', 'Fill', 'Card']) +
 				choiceRow('Callout', 'Callout.Style', ['Fill', 'Bar', 'Card']) +
 				choiceRow('Tag', 'Tag.Style', ['Fill', 'Outline', 'Text']) +
-				choiceRow('Divider', 'Divider.Style', ['Line', 'Dotted', 'Ornament', 'Space'])
+				choiceRow('Divider', 'Divider.Style', ['Line', 'Dotted', 'Ornament', 'Space']) +
+				// where big operators' scripts go: typesetting, so the theme's (Setting → Math can choose over it)
+				`<h5 class="theme-editor-group">${escapeHtml(t('Math'))}</h5>` +
+				`<p class="theme-editor-explain">${escapeHtml(t('Where the limits of sums, products, and integrals go: Above stacks them over and under the symbol, Side puts them beside it.'))}</p>` +
+				choiceRow('∑ ∏ lim in a block', 'Math.LimitBlock', ['Above', 'Side']) +
+				choiceRow('∑ ∏ lim in a sentence', 'Math.LimitInline', ['Side', 'Above']) +
+				choiceRow('∫ ∮ in a block', 'Math.IntegralBlock', ['Side', 'Above']) +
+				choiceRow('∫ ∮ in a sentence', 'Math.IntegralInline', ['Side', 'Above']) +
+				// a plot's points (a line's own Shape comes first)
+				`<h5 class="theme-editor-group">${escapeHtml(t('Plot'))}</h5>` +
+				choiceRow('Point', 'Plot.PointShape', ['Round', 'Square'])
 			);
 		if (part === 'Shape') {
 			const shadow = theme.color?.[mode]?.['Shadow.Page'] ?? tokenNow('Shadow.Page');

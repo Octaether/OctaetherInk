@@ -71,7 +71,7 @@ export const tikzModule: ModuleDefinition = {
 	name: 'TikZ',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'TikZ',
 	explain:
 		'Drawings in a TikZ subset: \\draw, \\fill, \\node, \\coordinate, \\foreach, plots of functions, arrows, arcs, circles, grids, and to[out,in] curves. Our own parser and renderer; labels can hold $math$.',

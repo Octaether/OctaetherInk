@@ -175,6 +175,13 @@ export const choiceTokenMap: Readonly<Record<string, readonly string[]>> = {
 	'Scrollbar.Style': ['Normal', 'Thin', 'Hidden'],
 	Motion: ['Normal', 'Less', 'None'],
 	'Title.Align': ['Start', 'Center'],
+	// where big operators' scripts go (the Math module reads them; your Math settings come over them)
+	'Math.LimitBlock': ['Above', 'Side'],
+	'Math.LimitInline': ['Side', 'Above'],
+	'Math.IntegralBlock': ['Side', 'Above'],
+	'Math.IntegralInline': ['Side', 'Above'],
+	// the shape of a plot's points, and of the dot that stands for a line of points in its list
+	'Plot.PointShape': ['Round', 'Square'],
 };
 
 /** Rejects anything that could load resources or break out of a declaration (untrusted theme files). */

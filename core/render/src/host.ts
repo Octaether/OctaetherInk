@@ -9,7 +9,7 @@
 
 import { type BlockNode, type PropertyMap, type PropertyValue, parseFlowMapText, repairPropertyText, serializeNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
-import { type BlockTypeDefinition, type ChildFrame, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type ThemeDefinition, escapeHtml, t } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ChildFrame, type DragOut, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type ThemeDefinition, escapeHtml, t } from '@octaether/core-sdk';
 import type { Registry } from './registry';
 import { envelopeStyle, kebab, resolveLength } from './style';
 import { type ThemeRegistry, applyThemeVariable, resolveColor, themeContext } from './theme';
@@ -23,6 +23,17 @@ interface FrameRecord {
 	renderKey: string;
 	handle: RenderHandle | undefined;
 	definition: BlockTypeDefinition | undefined;
+}
+
+/** A note drawn before and put aside (another tab in front): its frames and the root's marks, kept as drawn. */
+interface ParkedNote {
+	recordMap: Map<string, FrameRecord>;
+	nodeList: Node[];
+	rootAttribute: [string, string][];
+	rootLayoutText: string;
+	readOnly: boolean;
+	registryRevision: number;
+	themeRevision: number;
 }
 
 export { escapeHtml };
@@ -81,6 +92,13 @@ export class RenderHost {
 	/** The note's own theme (`Theme:` in its header), when it names one there is. */
 	private noteThemeName = '';
 	private readonly themeListenerSet = new Set<() => void>();
+	/** Notes drawn before, kept to come back to at once (switching tabs), the last left at the end. */
+	private readonly parkedMap = new Map<NoteModel, ParkedNote>();
+	/** How many notes are kept drawn when put aside (setKeep); 0 = none, each mount draws afresh. */
+	private keep = 0;
+	/** Counts module and theme changes, so a note kept aside knows what to redraw. */
+	private registryRevision = 0;
+	private themeRevision = 0;
 
 	constructor(
 		readonly root: HTMLElement,
@@ -90,20 +108,68 @@ export class RenderHost {
 		root.classList.add('oi-note');
 		this.disposeList.push(
 			registry.subscribe(() => {
+				this.registryRevision++;
 				this.installModuleStyle();
 				this.applyTheme();
 				this.refresh();
 			}),
-			themeRegistry.subscribe(() => this.applyTheme(true)),
+			themeRegistry.subscribe(() => {
+				this.themeRevision++;
+				this.applyTheme(true);
+			}),
 		);
 		this.installModuleStyle();
 		this.applyTheme();
+	}
+
+	/**
+	 * Blocks far off screen may wait to be drawn (`data-oi-lazy` on the root; a plot draws as it comes
+	 * near). For the app's own notes; a note drawn off screen for a picture draws everything.
+	 */
+	setLazy(lazy: boolean): void {
+		this.lazy = lazy;
+		if (lazy) this.root.dataset.oiLazy = '';
+		else delete this.root.dataset.oiLazy;
+	}
+
+	private lazy = false;
+
+	/** Where a drag that leaves a block goes on (`RenderContext.dragOut`): the app's block mover; none, no drag out. */
+	setDragOut(handler: ((drag: DragOut) => boolean) | undefined): void {
+		this.dragOutHandler = handler;
+	}
+
+	private dragOutHandler: ((drag: DragOut) => boolean) | undefined;
+
+	/**
+	 * Keeps up to `count` notes drawn when another is shown (or none is), so coming back to one only
+	 * redraws the blocks that changed meanwhile. A kept note holds its blocks' resources (canvases, 3D
+	 * views), so the count stays small; the least recent goes first.
+	 */
+	setKeep(count: number): void {
+		this.keep = Math.max(0, count);
+		this.trimParked();
+	}
+
+	/** Lets go of notes kept aside that `wanted` says no to (their tab closed). */
+	release(wanted: (model: NoteModel) => boolean): void {
+		for (const [model, parked] of this.parkedMap) {
+			if (wanted(model)) continue;
+			this.dropParked(parked);
+			this.parkedMap.delete(model);
+		}
 	}
 
 	mount(model: NoteModel): void {
 		this.unmount();
 		this.model = model;
 		this.unsubscribeModel = model.subscribe((change) => this.onChange(change));
+		const parked = this.parkedMap.get(model);
+		if (parked) {
+			this.parkedMap.delete(model);
+			this.restore(parked);
+			return;
+		}
 		this.resetRoot();
 		this.reconcile();
 	}
@@ -111,7 +177,8 @@ export class RenderHost {
 	unmount(): void {
 		this.unsubscribeModel?.();
 		this.unsubscribeModel = undefined;
-		for (const record of this.recordMap.values()) this.destroyHandle(record);
+		if (this.model && this.keep > 0) this.park(this.model);
+		else for (const record of this.recordMap.values()) this.destroyHandle(record);
 		this.recordMap.clear();
 		this.root.replaceChildren();
 		this.model = undefined;
@@ -121,8 +188,58 @@ export class RenderHost {
 		}
 	}
 
+	/** Puts the note shown aside as drawn: its frames leave the page, its blocks keep their state. */
+	private park(model: NoteModel): void {
+		const rootAttribute: [string, string][] = [];
+		for (const name of this.root.getAttributeNames()) rootAttribute.push([name, this.root.getAttribute(name) ?? '']);
+		this.parkedMap.set(model, {
+			recordMap: new Map(this.recordMap),
+			nodeList: [...this.root.childNodes],
+			rootAttribute,
+			rootLayoutText: this.rootLayoutText,
+			readOnly: this.readOnly,
+			registryRevision: this.registryRevision,
+			themeRevision: this.themeRevision,
+		});
+		this.trimParked();
+	}
+
+	/** Shows a note kept aside again; only what changed since (its text, modules, theme, Read view) draws again. */
+	private restore(parked: ParkedNote): void {
+		const model = this.model!;
+		for (const name of this.root.getAttributeNames()) this.root.removeAttribute(name);
+		for (const [name, value] of parked.rootAttribute) this.root.setAttribute(name, value);
+		this.root.classList.toggle('oi-read-only', this.readOnly);
+		this.root.replaceChildren(...parked.nodeList);
+		this.readNoteTheme();
+		for (const [key, record] of parked.recordMap) this.recordMap.set(key, record);
+		const stale = parked.readOnly !== this.readOnly || parked.registryRevision !== this.registryRevision;
+		if (stale) for (const record of this.recordMap.values()) record.renderKey = '';
+		if (stableText(model.noteProperty('Layout') ?? null) !== parked.rootLayoutText) {
+			this.resetRoot();
+			for (const record of this.recordMap.values()) record.renderKey = '';
+		} else this.rootLayoutText = parked.rootLayoutText;
+		// blocks drawn in the theme before a theme change paint again
+		if (!stale && parked.themeRevision !== this.themeRevision) this.applyTheme();
+		this.reconcile();
+	}
+
+	private trimParked(): void {
+		while (this.parkedMap.size > this.keep) {
+			const [model, parked] = this.parkedMap.entries().next().value!;
+			this.dropParked(parked);
+			this.parkedMap.delete(model);
+		}
+	}
+
+	private dropParked(parked: ParkedNote): void {
+		for (const record of parked.recordMap.values()) this.destroyHandle(record);
+	}
+
 	destroy(): void {
+		this.keep = 0;
 		this.unmount();
+		this.trimParked();
 		for (const dispose of this.disposeList) dispose();
 		for (const element of this.styleElementMap.values()) element.remove();
 		this.styleElementMap.clear();
@@ -214,6 +331,11 @@ export class RenderHost {
 			},
 			readOnly: () => this.readOnly,
 			feature: (id) => this.registry.isFeatureActive(id),
+			// asked for when the drag leaves, so a mover set up after the block drew still takes it
+			dragOut: (drag) => {
+				if (!this.dragOutHandler || this.readOnly || !model.get(key)) return false;
+				return this.dragOutHandler(drag);
+			},
 		};
 	}
 
@@ -230,6 +352,7 @@ export class RenderHost {
 		for (const name of [...this.root.classList]) if (!keep.includes(name)) this.root.classList.remove(name);
 		this.root.removeAttribute('style');
 		for (const name of Object.keys(this.root.dataset)) delete this.root.dataset[name];
+		if (this.lazy) this.root.dataset.oiLazy = '';
 		this.rootLayoutText = stableText(this.model?.noteProperty('Layout') ?? null);
 		this.readNoteTheme();
 	}

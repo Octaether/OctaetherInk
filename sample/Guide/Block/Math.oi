@@ -17,26 +17,40 @@ Math: \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 2. On an empty line type `$$`, then `Enter`: a math block. Type `\frac{a}{b}` and `Esc`.
 3. In a sentence, type `{Math: x^2}` (or select text and press `Ctrl+Shift+M`).
 4. Add `{Numbered: True}` before a math block's colon: it gets a number at the right.
+5. In a math block, type `\al`: a list of symbols opens. `Enter` puts in α. Then type `ppt`: it becomes ∂/∂t with a place to fill; type `f` and press `Tab` to leave it.
 
 ## In a sentence
 
 Write {Math: E = mc^2} as `{Math: E = mc^2}`, the same way as any other block in a line of text.
 
-## Above, below, or at the side
+## Dollar signs
 
-`^` and `_` go where TeX puts them: at the side in a line, above and below a sum on its own line. Double them to put one right above or below anything, in a line too: {Math: \sum__{k=1}^^n k} is `\sum__{k=1}^^n k`, and {Math: x^^*} is `x^^*`. Mixed, the doubled one stacks and the other goes to the side: `\lim__{x\to 0}^2`. For a whole block, `Math {Limit: Above}:` stacks every big operator's (integrals too), and `Limit: Side` puts them all at the side.
+As in Obsidian, `$$` is an *alias* of `Math:`: put it around an equation, on one line or on lines of their own.
 
-Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+$$
+\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
+$$
 
-## Numbers and macros
+A single `$` is always a dollar sign, so prices never turn into math.
 
-Math {Numbered: True}:
-	\newcommand{\R}{\mathbb{R}}
-	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+## Typing symbols
 
-Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+- **The `\` list:** a `\` in a math block opens a list of symbols in the theme's menu. Keep typing to narrow it; `↑` `↓`, `Page Up` `Page Down`, the wheel, or a click choose; `Enter` or `Tab` puts the symbol in; `Esc` keeps what you typed.
+- **As you finish a name:** `\pi` becomes π as soon as the name ends (a space, a digit, `^`, `(`…), and `\sum` becomes ∑. The note keeps the character, which reads exactly as `\pi` does. *Export → Markdown* writes `\pi` back, for Obsidian and other apps.
+- **Shortcuts** write more from a few letters, and leave places to fill:
 
-A `\newcommand` defined in one block works in the blocks after it, in the same note.
+| Type | Gives |
+|:--|:--|
+| `ppt`, `pp2x`, `ppxy` | {Math: \frac{\partial}{\partial t}}, {Math: \frac{\partial^2}{\partial x^2}}, {Math: \frac{\partial^2}{\partial x \partial y}} |
+| `ddt`, `dd2x` | {Math: \frac{d}{dt}}, {Math: \frac{d^2}{dx^2}} |
+| `xdot`, `xddot`, `xbar`, `xhat`, `xvec` | {Math: \dot{x}}, {Math: \ddot{x}}, {Math: \bar{x}}, {Math: \hat{x}}, {Math: \vec{x}} |
+| `sq`, `//` | {Math: \sqrt{x}}, {Math: \frac{a}{b}} |
+| `sum`, `int`, `lim` | {Math: \sum_{k=1}^{n}}, {Math: \int_a^b}, {Math: \lim_{x \to a}} |
+| `pmat`, `bmat3`, `cases` | a matrix (2 × 2; `bmat3` 3 × 3, `bmat23` 2 rows of 3), cases |
+
+- **Tab** goes to the next place to fill, and out of a group when there is none. In a matrix, `Tab` goes to the next cell and `Enter` adds a row.
+- **Ctrl+Z** right after a shortcut or a symbol gives back the letters you typed.
+- *Setting → Module → Math → Shortcut* lists them all by group: turn one off, change it, give it more triggers after a space in its first field (`\varepsilon :e`, as in LaTeX Suite: one that starts with a sign, such as `:e`, becomes math the moment it is typed), remove one (*Removed*, at the end, puts it back), make groups of your own and drag rows into them or groups up and down by ⋮⋮, add your own (`{letter}` stands for any letter, `#` for a place to fill), and export or import them as a CSV file. *Symbol list* there turns the `\` list off.
 
 ## Matrices, cases, and aligned lines
 
@@ -51,21 +65,27 @@ Math:
 
 Math: |x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
 
+## Above, below, or at the side
+
+`^` and `_` go where TeX puts them: at the side in a line, above and below a sum on its own line. Double them to put one right above or below anything, in a line too: {Math: \sum__{k=1}^^n k} is `\sum__{k=1}^^n k`, and {Math: x^^*} is `x^^*`. Mixed, the doubled one stacks and the other goes to the side: `\lim__{x\to 0}^2`. For a whole block, `Math {Limit: Above}:` stacks every big operator's (integrals too), and `Limit: Side` puts them all at the side. Where they go everywhere else is the theme's (its Type part → Math), and *Setting → Module → Math* can say otherwise for you: sums and integrals each, in a block and in a sentence.
+
+Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+
+## Numbers and macros
+
+Math {Numbered: True}:
+	\newcommand{\R}{\mathbb{R}}
+	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+
+Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+
+A `\newcommand` defined in one block works in the blocks after it, in the same note.
+
 ## Color
 
 Math: \textcolor{Accent}{F} = m\,\textcolor{Danger}{a}
 
 A theme color (`Accent`, `Danger`, `Success`) changes with the theme; a hex code (`#3d8a7a`) stays.
-
-## Dollar signs
-
-As in Obsidian, `$$` is an *alias* of `Math:`: put it around an equation, on one line or on lines of their own.
-
-$$
-\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
-$$
-
-A single `$` is always a dollar sign, so prices never turn into math.
 
 ## Quick reference
 
@@ -75,10 +95,10 @@ A single `$` is always a dollar sign, so prices never turn into math.
 | `\frac{a}{b}`, `\sqrt{x}`, `\sqrt[3]{x}` | Fractions and roots |
 | `\sum`, `\int`, `\prod`, `\lim_{x\to 0}` | Big operators |
 | `x^^a`, `x__b` | Right above, right below |
-| `\alpha \beta \pi \Delta \infty` | Greek letters and symbols |
+| `\alpha \beta \pi \Delta \infty` | Greek letters and symbols (or α β π Δ ∞ as they are) |
 | `\mathbf{v}`, `\mathbb{R}`, `\vec{F}`, `\hat{x}` | Styles and accents |
 | `\leq \geq \neq \approx \to \Rightarrow` | Relations and arrows |
 
-Settings: *Setting → Module → Math* (the math font, which equations are numbered, the `$$` alias).
+Settings: *Setting → Module → Math* (the math font, which equations are numbered, the `$` alias, where limits go, the `\` list, and the shortcuts).
 
 **Next:** [[Chemistry]] · Back to [[Board]] · [[Welcome]]

@@ -27,6 +27,7 @@ import type { EditSession } from '@octaether/core-edit';
 import type { BlockNode } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import { type RenderHost, readLayout } from '@octaether/core-render';
+import type { DragOut } from '@octaether/core-sdk';
 import { boardLayoutEvent } from '@octaether/module-board';
 
 export interface GutterOption {
@@ -49,7 +50,7 @@ type Drop = { mode: DropMode; key: string; across?: boolean };
 /** Properties that place a block in a fixed container; a block moved where blocks flow loses them. */
 const placeKeyList = ['X', 'Y', 'Near', 'Side', 'Gap', 'At', 'Rotate', 'Layer'];
 
-export function setupGutter(option: GutterOption): { hide(): void; refresh(): void } {
+export function setupGutter(option: GutterOption): { hide(): void; refresh(): void; /** A block moving a part of itself (a plot's line). */ innerDrag(): boolean } {
 	const { host } = option;
 	const gutter = document.getElementById('gutter')!;
 	const addButton = document.getElementById('gutterAdd')!;
@@ -69,6 +70,9 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	let altLevel = 0;
 	let altInner: string | undefined;
 	let altKey: string | undefined;
+
+	/** A block moving a part of itself (a plot's line): no block is outlined meanwhile, whatever would show one. */
+	const innerDrag = (): boolean => document.body.classList.contains('oi-inner-dragging');
 
 	/** The part of the window where a block can be seen: its page's scrolling area (each pane has its own). */
 	const visibleRect = (element: Element): { top: number; right: number; bottom: number; left: number } => {
@@ -222,11 +226,18 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (dragKey || press || option.readOnly()) return;
 		const target = event.target as Element | null;
 		if (!target) return;
+		// a block moving a part of itself (a plot's line) lights that part, not the whole block
+		if (innerDrag()) return;
 		if (gutter.contains(target) || inCorridor(event.clientX, event.clientY)) {
 			window.clearTimeout(hideTimer);
 			return;
 		}
 		const key = host.root.contains(target) ? host.keyAt(target) : undefined;
+		// Alt over a part that takes Alt + drag itself (a plot's lines): that part moves, so no block is outlined
+		if (event.altKey && target.closest('[data-oi-own-alt]')) {
+			box.hidden = true;
+			return;
+		}
 		if (event.altKey) {
 			window.clearTimeout(hideTimer);
 			showAlt(key);
@@ -245,6 +256,10 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	});
 	document.addEventListener('keydown', (event) => {
 		if (event.key !== 'Alt' || event.repeat || !pointer || dragKey || option.readOnly()) return;
+		if (document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-oi-own-alt]')) {
+			box.hidden = true;
+			return;
+		}
 		showAlt(keyAtPoint(pointer.x, pointer.y));
 	});
 	document.addEventListener('keyup', (event) => {
@@ -267,12 +282,13 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (!dragKey) box.hidden = true;
 	});
 	let altUsed = false;
-	// Alt + the wheel: out to the block around (wheel up), back in (down)
+	// Alt + the wheel: out to the block around (wheel up), back in (down); taken before a block's own wheel (a plot's zoom)
 	host.root.addEventListener(
 		'wheel',
 		(event) => {
 			if (!event.altKey || option.readOnly() || dragKey) return;
 			event.preventDefault();
+			event.stopPropagation();
 			altUsed = true;
 			const inner = keyAtPoint(event.clientX, event.clientY);
 			if (!inner) return;
@@ -283,7 +299,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			altLevel = Math.max(0, Math.min(depthOut(inner), altLevel + (event.deltaY < 0 ? 1 : -1)));
 			showAlt(inner);
 		},
-		{ passive: false },
+		{ passive: false, capture: true },
 	);
 	view?.addEventListener(
 		'scroll',
@@ -320,6 +336,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	/** A press that may become a drag: what it picks up, and what a press that stays put does. */
 	let press: { key: string; pointerId: number; touch: boolean; onClick: ((event: PointerEvent) => void) | undefined } | undefined;
 	let swallowClick = false;
+	/** A drag handed over from inside a block (a plot's line): new blocks to drop, and what takes them out of it. */
+	let carry: { nodeList: BlockNode[]; take(): void; ghost: HTMLElement | undefined } | undefined;
 
 	const frameList = (): HTMLElement[] => {
 		const dragFrame = dragKey ? host.frameOf(dragKey) : undefined;
@@ -390,16 +408,16 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		if (!best) return undefined;
 		const key = best.frame.dataset.oiKey!;
-		if (!model.get(key) || model.get(dragKey!)?.type === 'Column') return undefined;
+		if (!model.get(key) || (dragKey && model.get(dragKey)?.type === 'Column')) return undefined;
 		const rect = best.frame.getBoundingClientRect();
 		return { mode: x < (rect.left + rect.right) / 2 ? 'Before' : 'After', key, across: true };
 	};
 
 	const target = (x: number, y: number): Drop | undefined => {
 		const model = option.model();
-		if (!model || !dragKey) return undefined;
+		if (!model || (!dragKey && !carry)) return undefined;
 		// a block on a free Board moves on it (first: the block itself is under the pointer)
-		const board = freeBoardOf(dragKey);
+		const board = dragKey ? freeBoardOf(dragKey) : undefined;
 		// a Board's box is tight around what's on it, so moving a block out past its edge (to grow it) stays a move:
 		// a margin around it counts as on it, wider once the block is already moving there, so it doesn't flip back
 		// to a drop between blocks at the edge; more at the sides, where a Board has room to grow, than above and
@@ -416,7 +434,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (!frame) return undefined;
 		const key = frame.dataset.oiKey!;
 		const node = model.get(key);
-		const dragged = model.get(dragKey);
+		const dragged = dragKey ? model.get(dragKey) : carry?.nodeList[0];
 		if (!node || !dragged || key === dragKey) return undefined;
 		const rect = frame.getBoundingClientRect();
 		// the left or right edge of a block where blocks flow: side by side (beside a block in a column, a new column)
@@ -426,7 +444,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			// a finger rests wide: on touch the side zones are narrow, so a drag up or down stays one
 			const edge = Math.min(press?.touch ? 20 : 48, side.width * (press?.touch ? 0.1 : 0.18));
 			const sideKey = column ? column.dataset.oiKey! : key;
-			if (sideKey !== dragKey && !host.frameOf(dragKey)?.contains(column ?? frame)) {
+			if (sideKey !== dragKey && !(dragKey && host.frameOf(dragKey)?.contains(column ?? frame))) {
 				if (x <= side.left + edge) return { mode: 'Left', key: sideKey };
 				if (x >= side.right - edge) return { mode: 'Right', key: sideKey };
 			}
@@ -535,20 +553,24 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	const begin = (): void => {
 		dragging = true;
 		box.hidden = true;
-		const frame = host.frameOf(dragKey!);
+		const frame = dragKey ? host.frameOf(dragKey) : undefined;
 		frame?.classList.add('oi-dragging');
 		document.body.classList.add('dragging');
-		if (frame) {
+		// what follows the pointer: what a block handed over (a plot's line), or a copy of the block
+		let shown: HTMLElement | undefined = carry?.ghost;
+		if (!shown && frame) {
+			shown = frame.cloneNode(true) as HTMLElement;
+			shown.classList.remove('oi-dragging');
+			shown.removeAttribute('data-oi-key');
+			shown.style.translate = '';
+			for (const element of shown.querySelectorAll('[data-oi-key]')) element.removeAttribute('data-oi-key');
+		}
+		if (shown) {
 			ghost = document.createElement('div');
 			ghost.className = 'drag-ghost';
 			ghost.setAttribute('aria-hidden', 'true');
-			const copy = frame.cloneNode(true) as HTMLElement;
-			copy.classList.remove('oi-dragging');
-			copy.removeAttribute('data-oi-key');
-			copy.style.translate = '';
-			for (const element of copy.querySelectorAll('[data-oi-key]')) element.removeAttribute('data-oi-key');
-			ghost.style.width = `${Math.min(frame.getBoundingClientRect().width, 460)}px`;
-			ghost.append(copy);
+			if (frame && !carry) ghost.style.width = `${Math.min(frame.getBoundingClientRect().width, 460)}px`;
+			ghost.append(shown);
 			document.getElementById('layer')!.append(ghost);
 		}
 		gutter.classList.add('gutter-dragging');
@@ -588,6 +610,10 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		window.removeEventListener('pointermove', onPressMove, true);
 		window.removeEventListener('pointerup', finish, true);
 		window.removeEventListener('pointercancel', finish, true);
+		if (carry) {
+			finishCarry(event, carry);
+			return;
+		}
 		const dragFrame = host.frameOf(key);
 		const frameRect = dragFrame?.getBoundingClientRect();
 		const moved = dragFrame !== undefined && dragFrame.style.translate !== '';
@@ -656,13 +682,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			}
 			const from = model.parentOf(key)?.key;
 			model.transact(() => {
-				if (place.mode === 'Into') model.move(key, place.key, model.get(place.key)!.childList.at(-1)?.key ?? null);
-				else if (place.mode === 'First') model.move(key, place.key, null);
-				else {
-					const where = model.placeOf(place.key);
-					const afterKey = place.mode === 'After' ? place.key : where.index > 0 ? where.list[where.index - 1]!.key : null;
-					if (afterKey !== key) model.move(key, where.parentKey, afterKey);
-				}
+				const slot = slotOf(model, place);
+				if (slot.afterKey !== key) model.move(key, slot.parentKey, slot.afterKey);
 				// a column dropped outside a grid gives up its blocks; the grid it left may be one column now
 				if (model.get(key)?.type === 'Column' && model.parentOf(key)?.type !== 'Grid') spreadColumn(model, key);
 				tidyColumn(model, from);
@@ -674,6 +695,74 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		} catch {
 			// dropping a block into itself (or into a block that can't hold blocks) changes nothing
 		}
+	};
+
+	/**
+	 * A drag handed over from inside a block (`RenderContext.dragOut`: a plot's line pulled out of its list):
+	 * the same drop places as a block moved, the new blocks put there and taken out of the block in one undo
+	 * step. It can't move on a Board by X and Y (it isn't on one yet): over one it drops between its blocks.
+	 */
+	const startCarry = (drag: DragOut): boolean => {
+		const model = option.model();
+		if (!model || press || dragKey) return false;
+		let nodeList: BlockNode[];
+		try {
+			nodeList = model.parseFragment(drag.source);
+		} catch {
+			return false;
+		}
+		if (nodeList.length === 0) return false;
+		option.session.close();
+		carry = { nodeList, take: () => drag.take(), ghost: drag.ghost };
+		const event = drag.event;
+		press = { key: '', pointerId: event.pointerId, touch: event.pointerType === 'touch', onClick: undefined };
+		start = { x: event.clientX, y: event.clientY };
+		last = start;
+		window.addEventListener('pointermove', onPressMove, true);
+		window.addEventListener('pointerup', finish, true);
+		window.addEventListener('pointercancel', finish, true);
+		begin();
+		showDrop(target(start.x, start.y));
+		moveGhost(start.x, start.y);
+		return true;
+	};
+	host.setDragOut(startCarry);
+
+	const finishCarry = (event: PointerEvent, handed: NonNullable<typeof carry>): void => {
+		carry = undefined;
+		dragging = false;
+		cancelAnimationFrame(scrollFrame);
+		document.body.classList.remove('dragging');
+		gutter.classList.remove('gutter-dragging');
+		ghost?.remove();
+		ghost = undefined;
+		const place = drop;
+		showDrop(undefined);
+		swallowClick = true;
+		window.setTimeout(() => (swallowClick = false), 0);
+		const model = option.model();
+		if (!model || !place || place.mode === 'Move' || event.type === 'pointercancel') return;
+		let firstKey: string | undefined;
+		try {
+			model.transact(() => {
+				// beside a block (Left, Right): in after it, then into a column with it
+				const beside = place.mode === 'Left' || place.mode === 'Right';
+				const slot = beside ? { parentKey: model.placeOf(place.key).parentKey, afterKey: place.key } : slotOf(model, place);
+				const { parentKey } = slot;
+				let { afterKey } = slot;
+				for (const node of handed.nodeList) {
+					afterKey = model.insert(parentKey, afterKey, node);
+					firstKey ??= afterKey;
+				}
+				if (!firstKey) return;
+				if (beside) placeBeside(model, firstKey, place.key, place.mode as 'Left' | 'Right');
+				tidyPlace(model, firstKey, (type) => fixedType(type), fixedType(rootLayout().type));
+				handed.take();
+			});
+		} catch {
+			return;
+		}
+		if (firstKey) option.session.select(firstKey);
 	};
 
 	handle.addEventListener('pointerdown', (event) => {
@@ -690,20 +779,20 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 	});
 
-	// Alt + drag, a selected block, or a held finger: from anywhere on the block
-	host.root.addEventListener('pointerdown', (event) => {
-		if (option.readOnly() || event.button !== 0 || press) return;
-		const element = event.target as Element;
-		if (event.pointerType === 'touch') {
-			holdStart(event);
-			return;
-		}
-		// a block that uses Alt + drag itself (a calendar copies events with it) keeps it there
-		if (event.altKey && !element.closest('[data-oi-own-alt]')) {
+	// Alt + drag: a block from anywhere on it, taken before the block's own handlers see the press (capture), so no
+	// block has to give way to Alt itself (a plot doesn't pan); a part that uses Alt + drag itself (a calendar copies
+	// events with it, a plot moves a line) keeps it there (data-oi-own-alt)
+	host.root.addEventListener(
+		'pointerdown',
+		(event) => {
+			if (!event.altKey || option.readOnly() || event.button !== 0 || press || event.pointerType === 'touch') return;
+			const element = event.target as Element;
+			if (element.closest('[data-oi-own-alt]')) return;
 			const inner = host.keyAt(element);
 			const key = altKey ?? (inner ? climb(inner, altLevel) : undefined);
 			if (!key) return;
 			event.preventDefault();
+			event.stopPropagation();
 			altUsed = true;
 			// Alt + click: the block is selected
 			beginPress(key, event, () => {
@@ -712,6 +801,16 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 				option.session.select(key);
 				showBox(key, true);
 			});
+		},
+		true,
+	);
+	// a selected block, or a held finger: from anywhere on the block
+	host.root.addEventListener('pointerdown', (event) => {
+		if (option.readOnly() || event.button !== 0 || press) return;
+		const element = event.target as Element;
+		if (event.pointerType === 'touch') {
+			// a part of a block whose rows a held finger drags itself (a plot's list of lines) keeps that
+			if (!element.closest('[data-oi-own-drag]')) holdStart(event);
 			return;
 		}
 		const selected = option.session.selected();
@@ -841,7 +940,16 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		refresh: () => {
 			if (hoverKey) show(hoverKey);
 		},
+		innerDrag,
 	};
+}
+
+/** Where a drop puts a block: in which parent, after which block (null: first). Not for Left, Right, or Move. */
+function slotOf(model: NoteModel, place: Drop): { parentKey: string | null; afterKey: string | null } {
+	if (place.mode === 'Into') return { parentKey: place.key, afterKey: model.get(place.key)!.childList.at(-1)?.key ?? null };
+	if (place.mode === 'First') return { parentKey: place.key, afterKey: null };
+	const where = model.placeOf(place.key);
+	return { parentKey: where.parentKey, afterKey: place.mode === 'Before' ? (where.index > 0 ? where.list[where.index - 1]!.key : null) : place.key };
 }
 
 /** Moves a block on a Board by (dx, dy) px: its X and Y, and the ends of an arrow that are points. */
@@ -864,7 +972,13 @@ function tidyPlace(model: NoteModel, key: string, fixed: (type: string) => boole
 	const node = model.get(key);
 	const parent = model.parentOf(key);
 	if (!node || (parent ? fixed(parent.type) : rootFixed)) return;
-	for (const name of placeKeyList) if (node.property.has(name)) model.setProperty(key, name, undefined);
+	for (const name of placeKeyList) {
+		const value = node.property.get(name);
+		if (value === undefined) continue;
+		// a place on a Board is one number (X: 120); a list is the block's own (a plot's range, X: [-6, 6])
+		if ((name === 'X' || name === 'Y') && typeof value !== 'number') continue;
+		model.setProperty(key, name, undefined);
+	}
 }
 
 /**

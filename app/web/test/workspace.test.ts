@@ -419,7 +419,7 @@ describe('a file changed by another app', () => {
 		fs.changeOutside('Lab.oi', 'Theirs\n');
 		await settle();
 		expect(workspace.note!.model.serialize()).toBe('Mine\n');
-		expect(messageList.at(-1)).toMatch(/changed in another app/);
+		expect(messageList.at(-1)).toMatch(/was changed outside the app while you had edits here not yet saved/);
 		actionList.at(-1)!.run();
 		expect(workspace.note!.model.serialize()).toBe('Theirs\n');
 		expect(workspace.isDirty()).toBe(false);

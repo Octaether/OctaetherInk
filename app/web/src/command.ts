@@ -146,6 +146,9 @@ export function installCommand(app: AppContext): CommandApi {
 		{ id: 'Vault.Switch', title: 'Switch vault', run: () => void app.switchVault() },
 		{ id: 'Vault.Close', title: 'Close the vault', run: () => void app.closeVault() },
 		{ id: 'Trash.Open', title: 'Open the trash', run: () => app.openTrash() },
+		// your whole setup as one file (settings, hotkeys, themes, snippets), and back in on another device
+		{ id: 'Setup.Export', title: 'Export your setup as a file', run: () => void Promise.all([import('./setup-file'), import('../../../package.json')]).then(([module, info]) => module.exportSetup(info.version)) },
+		{ id: 'Setup.Import', title: 'Import a setup file', run: () => void import('./setup-file').then((module) => module.importSetup()) },
 		{ id: 'Command.Palette', title: 'Open the command palette', run: () => openCommandPalette(commandRegistry, app.hotkeyText) },
 		{ id: 'Setting.Open', title: 'Open Setting', explain: 'Argument: a page (Editor, Appearance, or Module:AI for a module’s or plugin’s own)', run: (argument) => app.openSetting(typeof argument === 'string' && argument ? argument : undefined) },
 		{

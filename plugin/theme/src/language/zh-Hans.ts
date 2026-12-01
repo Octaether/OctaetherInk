@@ -327,6 +327,14 @@ const dictionary: Readonly<Record<string, string>> = {
 	"The theme’s gradient (Color); click to give this its own": "主题的渐变（颜色）；点击为它设置自己的",
 	"Same as the theme’s gradient": "与主题的渐变相同",
 	"What a plot’s fields and surfaces are colored along until they have their own; a theme’s CSS can use it as var(--oi-color-gradient)": "图像中的向量场和曲面在没有自己的渐变时按它着色；主题的 CSS 可以用 var(--oi-color-gradient) 使用它",
+	"Math": "数学",
+	"Where the limits of sums, products, and integrals go: Above stacks them over and under the symbol, Side puts them beside it.": "求和、求积与积分的上下限位置：Above 放在符号的正上方和正下方，Side 放在符号旁边。",
+	"∑ ∏ lim in a block": "独立公式中的 ∑ ∏ lim",
+	"∑ ∏ lim in a sentence": "句中的 ∑ ∏ lim",
+	"∫ ∮ in a block": "独立公式中的 ∫ ∮",
+	"∫ ∮ in a sentence": "句中的 ∫ ∮",
+	"Plot": "图",
+	"Point": "点",
 };
 
 export default dictionary;

@@ -72,7 +72,7 @@ export const htmlModule: ModuleDefinition = {
 	name: 'HTML',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'HTML',
 	explain:
 		'A block of HTML ("HTML:" with the HTML on the lines below), or inline as {HTML: <kbd>Ctrl</kbd>}. It is cleaned first: scripts, forms, frames, event handlers, and anything that could leave the block are removed, and links open in a new tab.',

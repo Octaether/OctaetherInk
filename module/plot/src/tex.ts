@@ -36,6 +36,9 @@ function rank(node: ExpressionNode): number {
 			}
 		case 'Unary':
 			return node.operator === '!' ? 8 : 6;
+		// a sum's body runs to the next + or −, as a product does
+		case 'Series':
+			return 5;
 		default:
 			return 9;
 	}
@@ -107,5 +110,7 @@ export function toTex(node: ExpressionNode): string {
 			return `\\left(${node.itemList.map(toTex).join(', ')}\\right)`;
 		case 'Piecewise':
 			return `\\begin{cases}${node.caseList.map((entry) => (entry.condition ? `${toTex(entry.value)} & ${toTex(entry.condition)}` : `${toTex(entry.value)} & \\text{otherwise}`)).join(' \\\\ ')}\\end{cases}`;
+		case 'Series':
+			return `${node.operator === 'Sum' ? '\\sum' : '\\prod'}_{${name(node.index)}=${toTex(node.from)}}^{${toTex(node.to)}} ${wrap(node.body, 5)}`;
 	}
 }

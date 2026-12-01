@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/plugin-theme",
-	"version": "0.1.0",
+	"version": "1.3.0",
 	"private": true,
 	"description": "OI Theme plugin: the Folio, Desk, Dock, Notebook, Paper, and HighContrast themes, and your own themes as files",
 	"license": "MIT",

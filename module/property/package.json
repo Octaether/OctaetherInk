@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/module-property",
-	"version": "1.0.0",
+	"version": "1.2.0",
 	"private": true,
 	"description": "OI Property module: a Property block of typed fields (text, list, number, checkbox, date, date & time), edited in place",
 	"license": "MIT",

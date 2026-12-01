@@ -146,8 +146,9 @@ test('a plot: a drag is one Ctrl+Z; bars and legend keys take the theme’s corn
 	await openNote(page, 'Welcome.oi');
 	await addSource(page, 'Plot:\n\ty = x');
 	const stage = page.locator('#note .oi-plot-frame').last();
-	await stage.locator('svg.oi-plot-svg').waitFor();
+	// a plot far down the note draws as it comes near
 	await stage.scrollIntoViewIfNeeded();
+	await stage.locator('svg.oi-plot-svg').waitFor();
 	await page.waitForTimeout(200);
 	const box = (await stage.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

@@ -10,7 +10,8 @@ test.use({ ...phone });
 test('on a phone: a held block drags its arrow along on a Board shrunk to fit, and Other is in the Elements group', async ({ page }) => {
 	const errorList = await start(page);
 	await openNote(page, 'Block/Chemistry.oi');
-	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').first();
+	// the mechanism's Board (the one with the hydroxide)
+	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').filter({ has: page.locator('text.oi-chem-atom', { hasText: /^OH/ }) }).first();
 	await board.scrollIntoViewIfNeeded();
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	await page.waitForTimeout(500);

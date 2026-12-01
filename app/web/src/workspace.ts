@@ -482,7 +482,8 @@ export class Workspace {
 					this.setSaveState(note, 'Saved');
 				};
 				if (!this.isDirty(note)) load();
-				else this.option.notify(tr`“${stemOf(note.path)}” changed in another app while you were editing it. Yours is kept.`, { title: t('Show theirs'), run: load });
+				// says what happened, what is on screen, and what the next save does; the button takes the file instead
+				else this.option.notify(tr`The file “${stemOf(note.path)}” was changed outside the app while you had edits here not yet saved. You still see your version, and the next save will replace the file with it.`, { title: t('Use the file instead'), run: load });
 			}
 		}
 	}

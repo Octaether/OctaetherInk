@@ -190,7 +190,7 @@ export const chemModule: ModuleDefinition = {
 	name: 'Chem',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.1',
 	title: 'Chemistry',
 	explain:
 		'Structures in our own short syntax (bonds, angles, branches, rings, wedges, charges, lone pairs) drawn with a drawing tool like ChemDraw, and chemfig as well: reaction schemes, electron-pushing arrows from lone pairs and bonds, and text labels anywhere in the drawing. Our own parser and renderer; inline formulas as {Chem: 2H_2 + O_2 -> 2H_2O}.',

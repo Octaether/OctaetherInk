@@ -130,7 +130,7 @@ export const tableModule: ModuleDefinition = {
 	name: 'Table',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Table',
 	explain:
 		'Tables you type into like a spreadsheet, kept as CSV in the note: column types, formulas, filters, sorting, groups (by month, by week), a summary per column, Analyze, and Board, Gallery, and List layouts. With Source, the notes of a folder or tag are the rows. Plot and Calendar can show a table.',

@@ -91,3 +91,43 @@ describe('expression', () => {
 		expect(nameListOf(parseExpression('a sin(b x) + pi')).sort()).toEqual(['a', 'b', 'x']);
 	});
 });
+
+describe('TeX as Math writes it', () => {
+	it('reads fractions, roots, groups, Greek names, and operators', () => {
+		close(evaluate(String.raw`\frac{1}{4} + \frac{x}{2}`, { x: 3 }), 1.75);
+		close(evaluate(String.raw`\sqrt{9} + \sqrt[3]{8} + \sqrt[4]{16}`), 7);
+		close(evaluate(String.raw`2\pi`), 2 * Math.PI);
+		close(evaluate(String.raw`x^{2} \cdot 2`, { x: 3 }), 18);
+		close(evaluate(String.raw`\mu x`, { μ: 2, x: 3 }, { split: true }), 6);
+		close(evaluate(String.raw`a_{12} \times 2`, { a_12: 4 }), 8);
+		close(evaluate(String.raw`\left( x + 1 \right)^{2}`, { x: 2 }), 9);
+		close(evaluate(String.raw`e^{-x} \le 1`, { x: 1 }), 1);
+		close(evaluate('3⋅2 + √9'), 9);
+		close(evaluate(String.raw`\sin\left(\frac{\pi}{2}\right)`), 1);
+	});
+	it('a Greek letter’s other form is the same name (Math writes \\phi as ϕ)', () => {
+		close(evaluate('ϕ + ϵ', { φ: 1, ε: 2 }), 3);
+		close(evaluate(String.raw`\phi + \varphi`, { φ: 1 }), 2);
+	});
+	it('says which command it doesn’t know', () => {
+		expect(() => parseExpression(String.raw`\foo x`)).toThrow('\\foo isn’t known in a formula');
+	});
+});
+
+describe('sums and products', () => {
+	it('∑ and ∏ over whole steps, written as Math writes them (\\sum, __ and ^^)', () => {
+		close(evaluate('∑_{k=1}^{4} k^2'), 30);
+		close(evaluate(String.raw`\sum__{k=1}^^{n} k`, { n: 10 }), 55);
+		close(evaluate('∏_{k=1}^{5} k'), 120);
+		// the body runs to the next + or −
+		close(evaluate('∑_{k=1}^{3} 2k + 1'), 13);
+		close(evaluate('2∑_{k=1}^{3} k'), 12);
+	});
+	it('reads the index as its own, not a name from outside', () => {
+		expect(nameListOf(parseExpression('∑_{k=1}^{n} k x', { split: true })).sort()).toEqual(['n', 'x']);
+		close(evaluate('∑_{k=1}^{3} k', { k: 100 }), 6);
+	});
+	it('says where it starts when that is missing', () => {
+		expect(() => parseExpression('∑ k')).toThrow('∑ needs where it starts');
+	});
+});

@@ -13,7 +13,7 @@ import { implicitMesh, multiply, orbitMatrix, perspective, project, surfaceMesh 
 import { parsePlot, splitStyle } from '../src/parse';
 import { evaluateProgram, pointListOf, seriesOf } from '../src/program';
 import { joinSegment, marchSquare, sampleFunction } from '../src/sample';
-import { insertLine, removeLine, replaceSpan, setLine, setLineStyle, setSliderRange } from '../src/source';
+import { insertLine, moveLines, removeLine, replaceSpan, setLine, setLineStyle, setSliderRange } from '../src/source';
 import { toTex } from '../src/tex';
 import { radiusCss } from '../src/view';
 
@@ -311,9 +311,14 @@ describe('plots of tables, pies, colors, and sliders', () => {
 		expect(root.querySelector('.oi-plot-hover-dot')).toBeNull();
 	});
 
-	it('sets a line’s color from its dot', async () => {
+	it('hides a line with a click on its dot, and sets its color with a right-click', async () => {
 		const { model, root } = await mountWith('Plot:\n\ty = x {Width: 3}\n\ty = 2x\n', '#c0643c');
-		(root.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).click();
+		const dot = (): HTMLElement => root.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement;
+		dot().click();
+		expect(model.document.itemList[0]!.body).toBe('y = x {Width: 3, Hidden: True}\ny = 2x');
+		dot().click();
+		expect(model.document.itemList[0]!.body).toBe('y = x {Width: 3}\ny = 2x');
+		dot().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 		expect(model.document.itemList[0]!.body).toBe('y = x {Width: 3, Color: #c0643c}\ny = 2x');
 		// and it reads back as that color
 		expect(parsePlot(model.document.itemList[0]!.body).itemList[0]!.style.get('Color')).toBe('#c0643c');
@@ -361,7 +366,7 @@ describe('plots of tables, pies, colors, and sliders', () => {
 		const model = NoteModel.fromText(`${table}Plot {Data: Spending}:\n\t(Category, Amount) {Kind: Bar}\n`, registry.formatOption());
 		new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry()).mount(model);
 		for (let tries = 0; tries < 60 && !document.querySelector('button.oi-plot-dot[data-dot="0"]'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
-		(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).click();
+		(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 		expect(asked).toEqual(['Color']);
 		gradientOpen!();
 		expect(asked).toEqual(['Color', 'Gradient']);
@@ -384,7 +389,7 @@ describe('plots of tables, pies, colors, and sliders', () => {
 		const body = (): string => model.document.itemList[0]!.body;
 		const dot = async (): Promise<void> => {
 			for (let tries = 0; tries < 60 && !document.querySelector('button.oi-plot-dot[data-dot="0"]'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
-			(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).click();
+			(document.querySelector('button.oi-plot-dot[data-dot="0"]') as HTMLElement).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 		};
 		// colored along the theme's gradient: its dot opens the gradient, whose One color opens the color picker in its place
 		await dot();
@@ -730,5 +735,70 @@ describe('the editing layer', () => {
 		for (let tries = 0; tries < 60 && root.querySelectorAll('.oi-plot-axis-name').length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
 		expect([...root.querySelectorAll('.oi-plot-axis-name')].map((element) => element.textContent)).toEqual(['Date', 'Weight (kg)']);
 		expect(root.querySelector('.oi-plot-row')!.textContent).toContain('Weight by Date');
+	});
+});
+
+describe('r: a polar curve, or a number of yours', () => {
+	const kindList = (body: string, polar = true): string[] => parsePlot(body, undefined, polar).itemList.map((item) => `${item.kind}${item.name ? ` ${item.name}` : ''}`);
+	it('r = … alone is a polar curve, as before', () => {
+		expect(kindList('r = 2')).toEqual(['Polar']);
+		expect(kindList('r = 1 + cos(θ)\ny = x')).toEqual(['Polar', 'Explicit y']);
+	});
+	it('read as a number elsewhere (y = r x(1 - x)), it is that number, with a slider', () => {
+		const program = parsePlot('y = r x (1 - x)\nr = 3.2');
+		expect(program.itemList.map((item) => item.kind)).toEqual(['Explicit', 'Define']);
+		expect(program.itemList[1]!.slider).toBeDefined();
+		expect(program.problemList).toEqual([]);
+		const evaluated = evaluateProgram(program, new Map(), new Map());
+		expect(evaluated.scope.variable.r).toBe(3.2);
+	});
+	it('with a slider of its own, it is a number; with θ, it stays a curve', () => {
+		expect(kindList('r = 2 {Slider: [0, 4]}')).toEqual(['Define r']);
+		expect(kindList('r = 1 + cos(θ)\ny = r x')).toEqual(['Polar', 'Explicit y']);
+	});
+	it('Polar: False: r and θ are names like any other', () => {
+		expect(kindList('r = 2\nθ = 0.5\ny = r sin(θ x)', false)).toEqual(['Define r', 'Define θ', 'Explicit y']);
+	});
+	it('reads a line as Math writes it: \frac, \mu, \sum', () => {
+		const program = parsePlot(String.raw`\mu = 2` + '\n' + String.raw`y = \frac{\mu x}{2} + \sum_{k=1}^{3} k`);
+		expect(program.problemList).toEqual([]);
+		expect(program.itemList.map((item) => item.kind)).toEqual(['Define', 'Explicit']);
+		expect(program.itemList[0]!.name).toBe('μ');
+		expect(toTex(program.itemList[1]!.right!)).toContain('\\sum_{k=1}^{3}');
+	});
+});
+
+describe('the box', () => {
+	it('reads a shape: 4:3 in 2D, 1:1:0.5 in 3D; nothing else', async () => {
+		const { aspectRatioOf } = await import('../src/parse');
+		expect(aspectRatioOf('4:3')).toEqual([4, 3]);
+		expect(aspectRatioOf('1:1:0.5')).toEqual([1, 1, 0.5]);
+		expect(aspectRatioOf('Equal')).toBeUndefined();
+		expect(aspectRatioOf('0:1')).toBeUndefined();
+	});
+	it('a line typed in the list keeps its place in a folder', () => {
+		expect(setLine('Folder: A\n\ty = x', 1, 'y = 2x')).toBe('Folder: A\n\ty = 2x');
+		expect(setLineStyle('Folder: A\n\ty = x', 1, 'Hidden', true)).toBe('Folder: A\n\ty = x {Hidden: True}');
+	});
+	it('a line picked with more lines (a field and its point) keeps them all', () => {
+		expect(setLine('y = x\n', 1, 'F(x, y) = (y, -x)\n(1, 0) {Flow: F}')).toBe('y = x\nF(x, y) = (y, -x)\n(1, 0) {Flow: F}');
+		expect(setLine('Folder: A\n\t', 1, 'x_{n+1} = cos(x_n) {Cobweb}\nx_0 = 0.2')).toBe('Folder: A\n\tx_{n+1} = cos(x_n) {Cobweb}\n\tx_0 = 0.2');
+	});
+	it('a line dragged to another place, into a folder or out of one; a folder with its lines', () => {
+		const body = 'y = x\nFolder: A\n\ty = 2x\n\ty = 3x\ny = 4x';
+		// down past the folder, out of nothing into nothing
+		expect(moveLines(body, 0, 1, 5, '')).toBe('Folder: A\n\ty = 2x\n\ty = 3x\ny = 4x\ny = x');
+		// into the folder, at its end (dropped on its name)
+		expect(moveLines(body, 4, 5, 4, '\t')).toBe('y = x\nFolder: A\n\ty = 2x\n\ty = 3x\n\ty = 4x');
+		// out of the folder, to the top
+		expect(moveLines(body, 2, 3, 0, '')).toBe('y = 2x\ny = x\nFolder: A\n\ty = 3x\ny = 4x');
+		// the folder and its lines, below the last line
+		expect(moveLines(body, 1, 4, 5, '')).toBe('y = x\ny = 4x\nFolder: A\n\ty = 2x\n\ty = 3x');
+		// a folder into another: its lines go one step further in
+		expect(moveLines('Folder: B\nFolder: A\n\ty = x', 1, 3, 1, '\t')).toBe('Folder: B\n\tFolder: A\n\t\ty = x');
+		// where it was: nothing moves
+		expect(moveLines(body, 0, 1, 1, '')).toBe(body);
+		const program = parsePlot(moveLines(body, 4, 5, 4, '\t'));
+		expect([...program.folderMap]).toEqual([[2, 1], [3, 1], [4, 1]]);
 	});
 });

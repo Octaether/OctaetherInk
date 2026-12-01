@@ -42,6 +42,10 @@ Each has its own start screen too. On a phone every theme keeps the phone's layo
 
 In the editor's **Color** part, *Start from one color*: pick a **Background**, and every layer is tinted in its hue for light and dark, text kept readable; or an **Accent** (links, buttons, tags). Then change any one color.
 
+## Folder colors
+
+Right-click a folder in the sidebar → *Folder color*. Its notes take that color in the graph, and in **Notebook** its notebook, its sections, and its notes' tabs do too.
+
 ## Your own theme
 
 The editor under the cards always shows the theme in use. Look around a built-in theme freely; the first thing you change makes it yours, `MyFolio` for Folio, and `Ctrl+Z` takes that back too. Six parts:
@@ -78,10 +82,6 @@ To change just one thing about a block, give it a setting instead of a theme: `C
 
 Text {Font: Heading, Size: 1.25em}: This line uses the theme's heading font: `Text {Font: Heading, Size: 1.25em}:`.
 
-## Folder colors
-
-Right-click a folder in the sidebar → *Folder color*. Its notes take that color in the graph, and in **Notebook** its notebook, its sections, and its notes' tabs do too.
-
 ## A theme as a file
 
 A theme is a short text file that names the theme it builds on (`Base`) and holds only what it changes:
@@ -109,6 +109,56 @@ For what the editor can't do, write CSS. Setting → *Appearance* → **CSS snip
 - Nothing in CSS can load from the web: such parts are taken out, and the snippet says what went.
 - It names the app's parts by names kept from version to version, such as `[data-oi-part="Page"][data-oi-tag~="Exam"]` for the notes tagged #Exam, so it keeps working after an update.
 - If CSS hides what you need, **Ctrl+Shift+Alt+S** turns all of it off (safe mode); the same keys turn it on again.
+
+### Try these
+
+Copy one (the button in the corner of the block), then Setting → *Appearance* → **CSS snippets** → *New snippet*, and paste it over the example. Each shows on this note right away; turn it off with its switch.
+
+Headings in the theme's accent, with a line under each section:
+
+Code: CSS
+	.oi-text h2 {
+		color: var(--oi-color-accent);
+		border-bottom: 1px solid var(--oi-color-accent);
+	}
+
+A band across the top of every note tagged `Guide` (this one is). Change `Guide` to a tag of yours, such as `Exam`:
+
+Code: CSS
+	[data-oi-part="Page"][data-oi-tag~="Guide"] {
+		border-top: 6px solid var(--oi-color-accent);
+	}
+
+Folders in bold in the file tree:
+
+Code: CSS
+	[data-oi-part="TreeRow"][data-kind="Folder"] {
+		font-weight: 600;
+	}
+
+Every plot on a card with a soft shadow:
+
+Code: CSS
+	[data-oi-block="Plot"] {
+		border-radius: var(--oi-radius-card);
+		box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+	}
+
+Only in dark mode: code blocks with a bar in the accent on their left:
+
+Code: CSS
+	:root[data-oi-mode="Dark"] .oi-code {
+		border-left: 3px solid var(--oi-color-accent);
+	}
+
+No status bar (safe mode brings back anything a snippet hides):
+
+Code: CSS
+	[data-oi-part="StatusBar"] {
+		display: none;
+	}
+
+Every name CSS can use, and what it marks, is in the README's *Theme CSS* section; the [[AI]] knows them too.
 
 A theme can also give itself controls (`Option:` in its file), shown in the editor's *This theme* part, and choose the ribbon's and the header's buttons.
 

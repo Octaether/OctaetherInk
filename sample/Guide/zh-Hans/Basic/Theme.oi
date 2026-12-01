@@ -42,6 +42,10 @@ Table {Title: Theme sample, Column: {Score: {Summary: Average}}}:
 
 在编辑器的**颜色**部分里，*从一种颜色开始*：选一种**背景**颜色，每个图层都会按它的色相在浅色和深色下着色，文字保持清晰；或者选一种**强调色**（链接、按钮、标签）。之后可以再改任意一种颜色。
 
+## 文件夹颜色
+
+在侧边栏中右键点击文件夹 → *文件夹颜色*。它的笔记在关系图中会使用这个颜色；在 **Notebook** 中，它的笔记本、分区和笔记的标签页也会。
+
 ## 你自己的主题
 
 卡片下方的编辑器总是显示当前使用的主题。内置主题可以随意查看；你改的第一处会让它成为你的（Folio 变成 `MyFolio`），`Ctrl+Z` 也能撤回这一步。共六个部分：
@@ -78,10 +82,6 @@ Callout {Kind: Note, Theme: Folio}: 这个标注使用 Folio
 
 Text {Font: Heading, Size: 1.25em}: 这一行使用主题的标题字体：`Text {Font: Heading, Size: 1.25em}:`。
 
-## 文件夹颜色
-
-在侧边栏中右键点击文件夹 → *文件夹颜色*。它的笔记在关系图中会使用这个颜色；在 **Notebook** 中，它的笔记本、分区和笔记的标签页也会。
-
 ## 主题文件
 
 主题是一个简短的文本文件，写明它基于哪个主题（`Base`），只记录它改动的部分：
@@ -109,6 +109,56 @@ Code: OI
 - CSS 里任何从网上加载的东西都会被去掉，片段下面会写明去掉了什么。
 - 它用应用各部分的固定名称来指代它们，比如 `[data-oi-part="Page"][data-oi-tag~="Exam"]` 指带 #Exam 标签的笔记，所以更新之后依然有效。
 - 如果 CSS 把你需要的东西藏起来了，按 **Ctrl+Shift+Alt+S** 可以全部关闭（安全模式）；再按一次重新打开。
+
+### 试试这些
+
+复制一段（块角上的按钮），然后打开设置 → *外观* → **CSS 片段** → *新建片段*，粘贴替换掉示例。每一段都会立刻显示在这篇笔记上；用它的开关关闭。
+
+标题用主题的强调色，每节下面加一条线：
+
+Code: CSS
+	.oi-text h2 {
+		color: var(--oi-color-accent);
+		border-bottom: 1px solid var(--oi-color-accent);
+	}
+
+给每篇带 `Guide` 标签的笔记顶部加一条色带（这篇就是）。把 `Guide` 换成你自己的标签，比如 `Exam`：
+
+Code: CSS
+	[data-oi-part="Page"][data-oi-tag~="Guide"] {
+		border-top: 6px solid var(--oi-color-accent);
+	}
+
+文件树里的文件夹用粗体：
+
+Code: CSS
+	[data-oi-part="TreeRow"][data-kind="Folder"] {
+		font-weight: 600;
+	}
+
+每个绘图放在一张带柔和阴影的卡片上：
+
+Code: CSS
+	[data-oi-block="Plot"] {
+		border-radius: var(--oi-radius-card);
+		box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+	}
+
+只在深色模式下：代码块左边加一条强调色的竖条：
+
+Code: CSS
+	:root[data-oi-mode="Dark"] .oi-code {
+		border-left: 3px solid var(--oi-color-accent);
+	}
+
+不显示状态栏（片段藏起来的任何东西，安全模式都能找回）：
+
+Code: CSS
+	[data-oi-part="StatusBar"] {
+		display: none;
+	}
+
+CSS 能用的每个名称及其所指，都在 README 的 *Theme CSS* 一节里；[[AI]] 也都知道。
 
 主题还可以给自己加控件（文件里的 `Option:`），显示在编辑器的*这个主题*部分，也可以选择功能区和标题栏的按钮。
 

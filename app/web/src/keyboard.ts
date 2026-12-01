@@ -52,7 +52,7 @@ export function installKeyboard(app: AppContext): KeyboardApi {
 		(event) => {
 			// the "/" menu takes its keys from the block editor
 			const menu = currentMenu();
-			if (menu?.option.externalQuery && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key)) {
+			if (menu?.option.externalQuery && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) {
 				if (menu.handleKey(event)) {
 					event.preventDefault();
 					event.stopPropagation();

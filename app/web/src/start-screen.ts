@@ -22,6 +22,8 @@ export interface StartScreenOption {
 	openRecent(entry: RecentEntry): void;
 	removeRecent(entry: RecentEntry): Promise<void>;
 	recentList(): Promise<RecentEntry[]>;
+	/** Calls back when the recent list changes; returns: stop. */
+	onRecentChange?(listener: () => void): () => void;
 	hotkeyText(command: string): string;
 }
 
@@ -51,7 +53,9 @@ export class StartScreen {
 	constructor(
 		readonly element: HTMLElement,
 		readonly option: StartScreenOption,
-	) {}
+	) {
+		option.onRecentChange?.(() => void this.renderRecent());
+	}
 
 	async render(message?: string): Promise<void> {
 		const option = this.option;
@@ -86,12 +90,22 @@ export class StartScreen {
 			Sample: option.openSample,
 		};
 		for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-action]')) button.addEventListener('click', () => action[button.dataset.action!]?.());
+		await this.renderRecent();
+	}
+
+	/** The vaults and files opened before (drawn again when that list changes: one that couldn't open, one removed in the sidebar). */
+	async renderRecent(): Promise<void> {
+		const option = this.option;
 		const list = await option.recentList();
 		const recent = this.element.querySelector<HTMLElement>('.start-recent');
+		if (!recent) return;
 		// nothing opened yet: no empty box, just the actions
-		if (!recent || list.length === 0) return;
-		recent.hidden = false;
+		recent.hidden = list.length === 0;
 		const holder = recent.querySelector<HTMLElement>('.start-list')!;
+		if (list.length === 0) {
+			holder.replaceChildren();
+			return;
+		}
 		holder.innerHTML = list
 			.map(
 				(entry, index) =>
@@ -101,7 +115,7 @@ export class StartScreen {
 			.join('');
 		for (const button of holder.querySelectorAll<HTMLButtonElement>('[data-index]')) button.addEventListener('click', () => option.openRecent(list[Number(button.dataset.index)]!));
 		for (const button of holder.querySelectorAll<HTMLButtonElement>('[data-remove]')) {
-			button.addEventListener('click', () => void option.removeRecent(list[Number(button.dataset.remove)]!).then(() => this.render()));
+			button.addEventListener('click', () => void option.removeRecent(list[Number(button.dataset.remove)]!));
 		}
 	}
 }

@@ -26,6 +26,8 @@ describe('Markdown export', () => {
 	it('writes OI’s inline forms as Markdown’s', () => {
 		expect(inlineMarkdown('The rate {Math: v = k[A]^{2}} and {Chem: H_2O}, [red]{Color: Danger} #[Lecture 05] #Exam')).toBe('The rate $v = k[A]^{2}$ and H_2O, red #Lecture-05 #Exam');
 		expect(inlineMarkdown('`{Math: x}` stays, {Code {Language: Python}: print(1)} too')).toBe('`{Math: x}` stays, `print(1)` too');
+		// symbols kept as characters go out as TeX's commands, so other apps read them; words in \text stay
+		expect(inlineMarkdown('{Math: ∑_{k} πr^2 → ∞, ∃x \\text{π}}')).toBe('$\\sum_{k} \\pi r^2 \\to \\infty, \\exists x \\text{π}$');
 		expect(inlineMarkdown('**bold** ==mark== [[Note]] [site](https://a.b) \\{Key: v}')).toBe('**bold** ==mark== [[Note]] [site](https://a.b) {Key: v}');
 	});
 

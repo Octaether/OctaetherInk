@@ -13,9 +13,11 @@ The **Plot** module draws functions and data, one per line, as Desmos does. Drag
 
 1. **Play a slider:** in the first plot below, press ▶ beside `a`. The wave grows and shrinks.
 2. **Add a function:** click the blank line under its list, type `y = cos(x)`, and `Enter`.
-3. **Recolor it:** click the new line's color dot and pick a color.
+3. **Hide it, recolor it:** click the new line's color dot to hide it (again to show it); right-click the dot for its color.
 4. **Chart a table:** in *Charts of a table*, change a weight in the table: the line moves, and its trend line too.
 5. **Recolor a slice:** right-click a slice of the pie and pick a color for it.
+6. **Reorder:** drag a line by its row, up or down the list.
+7. **Follow a path:** in *Dynamical systems*, drag the point on the Van der Pol plane: its path through the field follows, onto the same loop wherever it starts.
 
 ## Functions and sliders
 
@@ -33,9 +35,28 @@ Plot {X: [-6, 6]}:
 - **Each line's ⋯ menu** sets its color, a solid, dashed, or dotted line, its thickness, its label; hides or shows it; for data, its kind of chart, grouping, and trend; deletes it. It writes the same `{…}` you could type.
 - **A number gets a slider** on its own line: `a = 1.5  0 ━●━ 3  ▶`. ▶ plays it. Click the number to type one, or the ends of the slider for its range and step (no step: any value).
 - **A point with a name** (`P = (2, f(2))`) is labelled by it, and its parts can be anything, functions too. **Drag a point** with a ring: its numbers follow, or its sliders when it is written `(a, b)`.
-- **Click a line's color dot** to pick its color.
-- `x² + y² = 9` is an implicit curve, and `y < f(x)` shades a region. `r = 1 + cos(θ)` is polar, `(cos t, sin t)` parametric. Write `2x`, `a x`, `sin 2x`, `π`, `sqrt(x)`; `{x < 0: -x, x}` is piecewise. A line with no variable, such as `mean([1, 2, 3])`, shows its value.
+- **A line's color dot** hides it or shows it again, as in Desmos; right-click it (or hold it on a touch screen) for its color.
+- **Drag a row** (or `Alt` + drag it) up or down to move its line. Pull it out past the plot's edge and it becomes a Math block where you let go. `Ctrl+Z` puts it back.
+- **Folders:** `Folder: Name` keeps the lines indented under it together. Its dot hides them all, ▸ folds them away in the list; drop a row on a folder's name to put it in, or below the folder's last line to take it out.
+- `x² + y² = 9` is an implicit curve, and `y < f(x)` shades a region. `r = 1 + cos(θ)` is polar, `(cos t, sin t)` parametric. Write `2x`, `a x`, `sin 2x`, `π`, `sqrt(x)`; `{x < 0: -x, x}` is piecewise. A line with no variable, such as `mean([1, 2, 3])`, shows its value. `r` is a number when another line reads it as one (a slider for it, `x r`), or with `Polar: False` on the plot.
 - Style goes at the end of a line (the ⋯ menu writes it for you): `{Color: Accent, Style: Dashed, Width: 3, Label: Top, Hidden: True, Domain: [0, 2]}`.
+
+## Formulas as Math writes them
+
+A line reads TeX as a Math block writes it, so a formula can go from one to the other as it is: `\frac`, `\sqrt`, `\sin`, Greek letters (`\mu` or μ, sliders too), and sums and products, `∑_{k=1}^{n}` and `∏`. Here, a square wave from the first n terms of its Fourier series:
+
+Plot {X: [-4, 4], Y: [-1.5, 1.5], Aspect: 3:1}:
+	y = \frac{4}{\pi} ∑_{k=1}^{n} \frac{\sin((2k - 1) x)}{2k - 1}
+	n = 4 {Slider: [1, 30, 1]}
+
+## The box and the view
+
+- **The box's shape:** `Aspect: 3:1` (or 4:3, 1:1, 16:9) keeps it that shape at any width; in 3D, `Aspect: 1:1:0.5` is the box's x : y : z. `Aspect: Equal` gives one unit the same length on both axes.
+- **The view button** (top right, on a plot you point at) sets it without typing: the shape, equal units, the grid, the axes, ranges typed in, and back to its own view. It stays open while you set one thing after another.
+- **Drag the bottom edge** to make a plot taller or shorter. Nothing stretches: the plot shows more, or less, and writes the shape it snaps to.
+- **Keys**, after a click on a plot: the arrows move it, `+` and `−` zoom, `0` goes back to its own view, `E` switches equal units. Setting → Hotkey → Plot changes them.
+- `Interactive: False` fixes a plot at its X, Y (and Z, Camera): it shows exactly that, and the pointer does nothing.
+- The dots in the list, the legend's keys, and the bars' ends take the theme's corners (Shape, or Block → Plot); a plot can say its own: `Plot {DotRadius: 0, BarRadius: Round}`.
 
 ## Charts of a table
 
@@ -83,13 +104,68 @@ A field gives an arrow at each place: `F(x, y) = (P, Q)`. Here, a pendulum: each
 Plot {X: [-7, 7], Y: [-3.5, 3.5]}:
 	F(x, y) = (y, -sin(x)) {Gradient: ["#440154", "#21918c", "#fde725"]}
 
-Plot {X: [-2, 2], Y: [-2, 2], Z: [-2, 2], Camera: {Yaw: 35, Pitch: 25}}:
-	F(x, y, z) = (-y, x, -z / 2) {Gradient: [Success, Warning, Danger]}
-
 - **The arrows sit on the plot's own grid**: they move as you drag it and grow as you zoom in, until more fill in between.
 - **The field's color strip** (left of its line) is its gradient: weak arrows' color on the left, strong on the right. Click it (or ⋯ → *Color by strength*) to change it, and the arrows change as you do: drag a color anywhere along (its place shows in %, or type it), click it to pick its color, click the bar to add one, or start from a ready one (Viridis, Magma, blue to red…) or one of yours (*Save*, or *Import* a GIMP .ggr, an SVG, or a CSS gradient); *Reverse* turns it around, `Ctrl+Z` steps back, *Done* keeps it, `Esc` puts back what was there. *One color* opens the color picker in its place (its *Gradient* comes back here); *The theme's gradient* takes the field's own away. It writes `{Gradient: […]}`, a color's place only when it isn't evenly spaced (`"Teal 40%"`); `{Gradient: None}` is one color, the theme's for the line.
 - **⋯ → Arrows** gives fewer or more of them (`Density: 0.5` or `2`).
-- `F(x, y, z) = (P, Q, R)` is a field in space; a 2D field in a 3D plot lies on the plane z = 0 (`{Z: 1}` lifts it).
+- A field is where paths start from: see *Dynamical systems* next.
+
+## Dynamical systems
+
+A line `x_{n+1} = …` is a **sequence**: each value made from the one before, starting from `x_0`. Drawn against n, the logistic map at r = 3.2 settles into a 2-cycle; drag r past 3.45 for 4, past 3.57 for chaos.
+
+Plot {X: [0, 40], Y: [0, 1], Aspect: 3:1, XLabel: n, YLabel: x_n}:
+	x_{n+1} = r x_n (1 - x_n)
+	x_0 = 0.2 {Slider: [0, 1]}
+	r = 3.2 {Slider: [2.5, 4]}
+
+Grid {Gap: 16px}:
+	Column {Width: 50%}:
+		Plot {X: [0, 1.6], Y: [0, 1.6], Aspect: 1:1}:
+			# a cobweb: up to the curve, across to y = x, again
+			x_{n+1} = cos(x_n) {Cobweb}
+			x_0 = 0.2 {Slider: [0, 1.5]}
+	Column {Width: 50%}:
+		Plot {X: [2.8, 4], Y: [0, 1], Aspect: 1:1, XLabel: r, YLabel: x}:
+			# the orbit diagram: where it settles, for each r
+			x_{n+1} = r x_n (1 - x_n) {Orbit: r}
+			x_0 = 0.2
+
+- `{Cobweb}` draws the map, y = x, and the cobweb from x_0; `y = cos(x) {Cobweb: 0.2}` draws one on any function.
+- `{Orbit: r}` runs the sequence for each r across the plot and marks where it settles (`Skip: 300, Keep: 150` say how long it runs first and how much it keeps): one curve, then 2, 4, 8, then chaos with its windows.
+- `{Steps: 50}` draws more (or fewer) of a sequence.
+
+A **solution curve** is the path a point takes through a field, as time runs. `Flow` draws them, written in one of two places:
+
+| Written | Means | Draws |
+|:--|:--|:--|
+| `F(x, y) = (y, -x)` | a field named F: at each (x, y), which way to go | the arrows |
+| `(0.5, 0) {Flow: F}` | on a point: the field it moves through, by its name | one path, from that point (its starting value) |
+| `F(x, y) = (…) {Flow: 5}` | on the field: how many starts on each side | 5 × 5 paths, from starts spread over the view |
+
+A path goes both ways in time from where it starts: ahead with arrows the way time runs, back fainter. Drag the point and its path follows; write the point `(a, b)` with sliders to move it from the list.
+
+Plot {X: [-4, 4], Y: [-3, 3], Aspect: 4:3}:
+	# Van der Pol: every path winds onto the same loop
+	F(x, y) = (y, μ (1 - x^2) y - x)
+	μ = 1 {Slider: [0, 4]}
+	(0.5, 0) {Flow: F}
+	Folder: Nullclines
+		y = 0 {Style: Dashed}
+		y = x / (μ (1 - x^2)) {Style: Dashed}
+
+Plot {X: [-7, 7], Y: [-3.5, 3.5]}:
+	# a pendulum's phase portrait: paths from a 5 × 5 grid
+	F(x, y) = (y, -sin(x)) {Flow: 5}
+
+- The nullclines above are in a folder: its dot hides them both.
+
+## Complex functions
+
+`w = f(z)` paints the plane: at each z, the color is the angle of f(z) and the light its size, so a zero is a dark spot with the colors turning around it once, and a pole a bright one. `i` is the imaginary unit.
+
+Plot {X: [-2, 2], Y: [-1.5, 1.5], Aspect: 4:3}:
+	# zeros at ±1, poles at ±i
+	w = (z^2 - 1) / (z^2 + 1)
 
 ## In 3D
 
@@ -100,8 +176,14 @@ Plot {X: [-3, 3], Y: [-3, 3], Camera: {Yaw: 35, Pitch: 25}}:
 - A line with `z`, or a point with three parts, makes the plot 3D: surfaces, implicit surfaces (`x² + y² + z² = 4`), curves in space, and points from three columns.
 - Drag to turn it, `Shift` + drag to move it, scroll after a click to zoom. Every move, in 2D too, is one `Ctrl+Z`.
 - A surface is colored by height with the theme's gradient (Setting → Appearance → Color → *Gradient*, or Block → Plot for plots alone). Click its color strip for a gradient of its own (`{Gradient: [Navy, Teal, Gold]}`), or give it one `Color`.
-- The dots in the list, the legend's keys, and the bars' ends take the theme's corners (Shape, or Block → Plot); a plot can say its own: `Plot {DotRadius: 0, BarRadius: Round}`.
-- `Interactive: False` fixes a plot at its X, Y (and Z, Camera): it shows exactly that, and the pointer does nothing.
+- `Aspect: 1:1:0.5` gives the box its x : y : z, here half as tall as it is wide.
+
+A field in space has three parts:
+
+Plot {X: [-2, 2], Y: [-2, 2], Z: [-2, 2], Camera: {Yaw: 35, Pitch: 25}}:
+	F(x, y, z) = (-y, x, -z / 2) {Gradient: [Success, Warning, Danger]}
+
+- `F(x, y, z) = (P, Q, R)` is a field in space; a 2D field in a 3D plot lies on the plane z = 0 (`{Z: 1}` lifts it).
 
 ## Quick reference
 
@@ -113,10 +195,15 @@ Plot {X: [-3, 3], Y: [-3, 3], Camera: {Yaw: 35, Pitch: 25}}:
 | `r = 1 + cos(θ)`, `(cos t, sin t)` | Polar and parametric curves |
 | `P = (2, 3)` | A point, labelled P; drag it when it has a ring |
 | `(Date, Weight) {Kind: Line}` | A chart of a table's columns (`Plot {Data: Title}`) |
-| `F(x, y) = (y, -x)` | A vector field |
+| `F(x, y) = (y, -x)` | A vector field (`{Flow: 4}`: paths through it) |
+| `(1, 0) {Flow: F}` | A solution curve from a point, through the field F |
+| `x_{n+1} = cos(x_n)`, `x_0 = 0.2` | A sequence (`{Cobweb}`, `{Orbit: r}`) |
+| `w = z^2 + 1` | A complex function, painted over the plane |
+| `y = ∑_{k=1}^{n} k x^k` | A sum (`∏` a product), and TeX: `\frac`, `\sqrt`, `\mu` |
+| `Folder: Name` | The lines indented under it, together |
 | `z = sin(x) cos(y)` | A surface (the plot turns 3D) |
 | `# a note` | A comment |
 
-Plot settings in its braces: `X`, `Y`, `Z` (`[-6, 6]`), `Data`, `Camera`, `Interactive`, `DotRadius`, `BarRadius`. Line style after the line: `Color`, `Style` (Solid, Dashed, Dotted), `Width`, `Label`, `Hidden`, `Domain`, `Kind`, `Group`, `Combine`, `Trend`, `Gradient`.
+Plot settings in its braces: `X`, `Y`, `Z` (`[-6, 6]`), `Aspect` (`4:3`, `1:1:0.5`, `Equal`), `Polar: False`, `Data`, `Camera`, `Interactive`, `DotRadius`, `BarRadius`. Line style after the line: `Color`, `Style` (Solid, Dashed, Dotted), `Width`, `Label`, `Hidden`, `Domain`, `Shape` (Round, Square, Cross, Open), `Kind`, `Group`, `Combine`, `Trend`, `Gradient`, `Flow`, `Cobweb`, `Orbit`, `Steps`.
 
 **Next:** [[Table]] · Back to [[TikZ]] · [[Welcome]]

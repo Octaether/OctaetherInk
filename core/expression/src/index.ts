@@ -7,6 +7,9 @@
 //   functions sin … atanh, atan2, exp ln log log2 sqrt cbrt abs sign floor ceil round min max nCr
 //   nPr, and over lists mean median sum count stdev var range quantile; constants pi π e tau τ
 //   names x, a_1, θ (or theta), Weight (a capital first: a table column, never split into letters)
+//   sums and products ∑_{k=1}^{n} k^2, ∏_{k=1}^{n} k (\sum, \prod; __ and ^^ as in Math)
+//   and TeX as Math writes it: \frac{a}{b}, \sqrt{x}, \sqrt[3]{x}, x^{2n}, a_{12}, \mu, \pi, \cdot,
+//   \times, \le, \sin x, \left( \right), \, — so a formula copied from a Math block reads here too
 //
 // Trigonometry is in radians (Plot); TikZ keeps its own degree-based evaluator.
 
@@ -30,6 +33,8 @@ export type ExpressionNode = Span &
 		| { kind: 'List'; itemList: ExpressionNode[] }
 		| { kind: 'Tuple'; itemList: ExpressionNode[] }
 		| { kind: 'Piecewise'; caseList: { condition: ExpressionNode | undefined; value: ExpressionNode }[] }
+		/** ∑ or ∏ of `body` for `index` from `from` to `to` (whole steps): `∑_{k=1}^{n} k^2`. `index` is its own. */
+		| { kind: 'Series'; operator: 'Sum' | 'Product'; index: string; from: ExpressionNode; to: ExpressionNode; body: ExpressionNode }
 	);
 
 /** A mistake in an expression, with where it is (character offsets in the text). */
@@ -160,6 +165,24 @@ const greekMap: Readonly<Record<string, string>> = {
 	nu: 'ν', xi: 'ξ', rho: 'ρ', sigma: 'σ', phi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
 };
 
+/** A Greek letter's other form is the same name (Math writes \phi as ϕ, \epsilon as ϵ; φ and ε here). */
+const greekVariantMap: Readonly<Record<string, string>> = { ϕ: 'φ', ϵ: 'ε', ϑ: 'θ', ϱ: 'ρ', ς: 'σ', ϖ: 'π' };
+const sameGreek = (name: string): string => name.replace(/[ϕϵϑϱςϖ]/g, (character) => greekVariantMap[character]!);
+
+/** TeX as Math writes it, read here too: \mu, \Gamma, \pi, \infty (names), \cdot, \le (operators), and what is only space. */
+const texNameMap: Readonly<Record<string, string>> = {
+	...greekMap,
+	varepsilon: 'ε', vartheta: 'θ', varphi: 'φ', varrho: 'ρ', varsigma: 'σ', omicron: 'ο', tau: 'τ', upsilon: 'υ', pi: 'π', varpi: 'π',
+	Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+	infty: '∞', exp: 'exp', ln: 'ln', log: 'log',
+};
+const texOperatorMap: Readonly<Record<string, string>> = {
+	cdot: '*', times: '*', ast: '*', div: '/', le: '<=', leq: '<=', leqslant: '<=', ge: '>=', geq: '>=', geqslant: '>=', ne: '!=', neq: '!=', lt: '<', gt: '>',
+	frac: 'frac', dfrac: 'frac', tfrac: 'frac', sqrt: 'sqrt', sum: '∑', prod: '∏', vert: '|', lvert: '|', rvert: '|', mid: '|', lbrace: '{', rbrace: '}', '{': '{', '}': '}',
+};
+/** Commands that only size or space things, read as nothing: \left( is (, \, a thin space. */
+const texSkipSet = new Set(['left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'displaystyle', 'textstyle', 'quad', 'qquad', 'limits', 'nolimits', 'limit', 'nolimit', ',', ';', ':', '!', ' ']);
+
 const keywordSet = new Set(['and', 'or', 'not', 'mod', 'contains']);
 
 /** Built-in function names (for an editor's suggestions, and to tell `f(x)` calls from products). */
@@ -222,6 +245,42 @@ function tokenize(text: string, option: ParseOption): Token[] {
 			at += number[0].length;
 			continue;
 		}
+		// TeX: \mu, \frac, \cdot, \left( …
+		if (character === '\\') {
+			const command = /^\\([A-Za-z]+|[^A-Za-z])/.exec(rest);
+			const name = command?.[1] ?? '';
+			const end = at + (command?.[0].length ?? 1);
+			if (texSkipSet.has(name)) {
+				at = end;
+				continue;
+			}
+			if (name === 'operatorname' || name === 'mathrm' || name === 'text') {
+				// \operatorname{sign}: the name inside
+				const inner = /^\{([A-Za-z][A-Za-z0-9]*)\}/.exec(text.slice(end));
+				if (!inner) throw new ExpressionError(`\\${name} needs a name in braces`, at, end);
+				tokenList.push({ kind: 'Name', text: inner[1]!, start: at, end: end + inner[0].length });
+				at = end + inner[0].length;
+				continue;
+			}
+			const operator = texOperatorMap[name];
+			if (operator) tokenList.push({ kind: 'Operator', text: operator, start: at, end });
+			else if (texNameMap[name] || builtinFunctionSet.has(name)) tokenList.push({ kind: 'Name', text: texNameMap[name] ?? name, start: at, end });
+			else throw new ExpressionError(`\\${name} isn’t known in a formula`, at, end);
+			at = end;
+			continue;
+		}
+		// ∑_{k=1}^{n}: a script's _ (and Math's stacked __ and ^^, read the same)
+		if ((character === '_' && (text[at + 1] === '{' || text[at + 1] === '_')) || (character === '^' && text[at + 1] === '^')) {
+			const size = text[at + 1] === character ? 2 : 1;
+			tokenList.push({ kind: 'Operator', text: character, start: at, end: at + size });
+			at += size;
+			continue;
+		}
+		if (character === '∞') {
+			tokenList.push({ kind: 'Name', text: '∞', start: at, end: at + 1 });
+			at++;
+			continue;
+		}
 		if (character === '"') {
 			const close = text.indexOf('"', at + 1);
 			if (close < 0) throw new ExpressionError('a text without its closing "', at, text.length);
@@ -239,6 +298,13 @@ function tokenize(text: string, option: ParseOption): Token[] {
 				while (subEnd < text.length && namePart.test(text[subEnd]!)) subEnd++;
 				subscript = text.slice(end, subEnd);
 				end = subEnd;
+			} else if (text[end] === '_' && text[end + 1] === '{') {
+				// a_{12}, as TeX writes it: the same name as a_12
+				const inner = /^\{([A-Za-z0-9Ͱ-Ͽ]+)\}/.exec(text.slice(end + 1));
+				if (inner) {
+					subscript = `_${inner[1]}`;
+					end += 1 + inner[0].length;
+				}
 			}
 			if (base.startsWith('_')) base = base.slice(1);
 			const pieceList: { text: string; start: number }[] = [];
@@ -262,14 +328,14 @@ function tokenize(text: string, option: ParseOption): Token[] {
 			pieceList.forEach((piece, index) => {
 				const last = index === pieceList.length - 1;
 				const name = (last ? piece.text + subscript : piece.text).trim();
-				tokenList.push({ kind: 'Name', text: greekMap[name] ?? name, start: piece.start, end: last ? end : piece.start + piece.text.length });
+				tokenList.push({ kind: 'Name', text: sameGreek(greekMap[name] ?? name), start: piece.start, end: last ? end : piece.start + piece.text.length });
 			});
 			at = end;
 			continue;
 		}
-		const operator = /^(?:<=|>=|!=|==|\*\*|[≤≥≠·×÷−²³+\-*/^()[\]{},:<>=!|])/.exec(rest);
+		const operator = /^(?:<=|>=|!=|==|\*\*|[≤≥≠·⋅×÷−²³+\-*/^()[\]{},:<>=!|∑∏√∣])/.exec(rest);
 		if (operator) {
-			const map: Record<string, string> = { '≤': '<=', '≥': '>=', '≠': '!=', '==': '=', '**': '^', '·': '*', '×': '*', '÷': '/', '−': '-' };
+			const map: Record<string, string> = { '≤': '<=', '≥': '>=', '≠': '!=', '==': '=', '**': '^', '·': '*', '⋅': '*', '×': '*', '÷': '/', '−': '-', '∣': '|' };
 			const symbol = operator[0];
 			if (symbol === '²' || symbol === '³') {
 				tokenList.push({ kind: 'Operator', text: '^', start: at, end: at + 1 }, { kind: 'Number', text: symbol, value: symbol === '²' ? 2 : 3, start: at, end: at + 1 });
@@ -377,12 +443,12 @@ class Parser {
 		return left;
 	}
 
-	/** Whether the next token can start a factor written right after another (2x, a(b), x sin x). */
+	/** Whether the next token can start a factor written right after another (2x, a(b), x sin x, 2\frac{1}{x}, 3√x, 2∑…). */
 	private startsImplicit(): boolean {
 		const token = this.token;
 		if (token.kind === 'Number') return true;
 		if (token.kind === 'Name') return !keywordSet.has(token.text);
-		return token.kind === 'Operator' && token.text === '(';
+		return token.kind === 'Operator' && ['(', 'frac', 'sqrt', '√', '∑', '∏'].includes(token.text);
 	}
 
 	private multiplicative(): ExpressionNode {
@@ -500,7 +566,43 @@ class Parser {
 						this.next();
 					}
 					const close = this.expect('}');
+					// {2n}, as TeX groups (x^{2n}, \frac{a}{b}): what is inside
+					if (caseList.length === 1 && !caseList[0]!.condition) return { ...caseList[0]!.value, start: token.start, end: close.end };
 					return { kind: 'Piecewise', caseList, start: token.start, end: close.end };
+				}
+				// \frac{a}{b}
+				if (token.text === 'frac') {
+					this.next();
+					const top = this.primary();
+					const bottom = this.primary();
+					return { kind: 'Binary', operator: '/', left: top, right: bottom, start: token.start, end: bottom.end };
+				}
+				// \sqrt{x}, \sqrt[3]{x}, √x
+				if (token.text === 'sqrt' || token.text === '√') {
+					this.next();
+					let index: ExpressionNode | undefined;
+					if (token.text === 'sqrt' && this.isOperator('[')) {
+						this.next();
+						index = this.or();
+						this.expect(']');
+					}
+					const radicand = token.text === '√' ? this.postfix() : this.primary();
+					if (!index) return { kind: 'Call', name: 'sqrt', argumentList: [radicand], start: token.start, end: radicand.end };
+					if (index.kind === 'Number' && index.value === 3) return { kind: 'Call', name: 'cbrt', argumentList: [radicand], start: token.start, end: radicand.end };
+					const one: ExpressionNode = { kind: 'Number', value: 1, start: index.start, end: index.end };
+					return { kind: 'Binary', operator: '^', left: radicand, right: { kind: 'Binary', operator: '/', left: one, right: index, start: index.start, end: index.end }, start: token.start, end: radicand.end };
+				}
+				// ∑_{k=1}^{n} body, ∏ likewise: the body runs to the next + or −
+				if (token.text === '∑' || token.text === '∏') {
+					this.next();
+					if (!this.isOperator('_')) throw new ExpressionError(`${token.text} needs where it starts: ${token.text}_{k=1}^{n}`, token.start, token.end);
+					this.next();
+					const lower = this.primary();
+					if (lower.kind !== 'Binary' || lower.operator !== '=' || lower.left.kind !== 'Name') throw new ExpressionError(`${token.text} starts like this: _{k=1}`, lower.start, lower.end);
+					this.expect('^');
+					const upper = this.primary();
+					const body = this.multiplicative();
+					return { kind: 'Series', operator: token.text === '∑' ? 'Sum' : 'Product', index: lower.left.name, from: lower.right, to: upper, body, start: token.start, end: body.end };
 				}
 				break;
 			}
@@ -700,7 +802,35 @@ export function compile(node: ExpressionNode, option: CompileOption = {}): Compi
 				return Number.NaN;
 			};
 		}
+		case 'Series': {
+			const from = compile(node.from, option);
+			const to = compile(node.to, option);
+			const body = compile(node.body, option);
+			const { index, operator } = node;
+			return (scope) => {
+				const first = Math.ceil(numberOf(from(scope)));
+				const last = Math.floor(numberOf(to(scope)));
+				if (!Number.isFinite(first) || !Number.isFinite(last)) return Number.NaN;
+				// a plot asks thousands of times: a million steps is as far as one goes
+				if (last - first > 1_000_000) throw new ExpressionError(`${operator === 'Sum' ? '∑' : '∏'} over more than a million steps`, node.start, node.end);
+				// the index is the sum's own: a scope over the outer one, one place changed each step
+				const variable: Record<string, Value | undefined> = Object.create(scope.variable);
+				const inner: Scope = { ...scope, variable };
+				let total = operator === 'Sum' ? 0 : 1;
+				for (let step = first; step <= last; step++) {
+					variable[index] = step;
+					const value = numberOf(body(inner));
+					total = operator === 'Sum' ? total + value : total * value;
+				}
+				return total;
+			};
+		}
 	}
+}
+
+/** A value as one number (a list or text that isn't one: NaN). */
+function numberOf(value: Value): number {
+	return typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : Number.NaN;
 }
 
 /** x^y, with odd roots of negative numbers kept real (x^(1/3) of −8 is −2). */
@@ -750,6 +880,13 @@ export function nameListOf(node: ExpressionNode): string[] {
 					walk(entry.value);
 				}
 				break;
+			case 'Series': {
+				walk(item.from);
+				walk(item.to);
+				// the index is the sum's own, not a name it reads from outside
+				for (const name of nameListOf(item.body)) if (name !== item.index) nameSet.add(name);
+				break;
+			}
 			default:
 		}
 	};

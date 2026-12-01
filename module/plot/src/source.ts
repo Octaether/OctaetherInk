@@ -13,8 +13,29 @@ export function numberText(value: number): string {
 export function setLine(body: string, index: number, text: string): string {
 	const lineList = body.split('\n');
 	if (index >= lineList.length) lineList.push(text);
-	else lineList[index] = text;
+	else {
+		// a line typed in the list keeps its indent (its place in a folder); one typed with its own indent keeps that
+		const indent = /^\s*/.exec(lineList[index]!)![0];
+		lineList[index] = indent && text !== '' && !/^\s/.test(text) ? text.split('\n').map((part) => indent + part).join('\n') : text;
+	}
 	return lineList.join('\n');
+}
+
+/**
+ * Lines `start` to `end` (not included) moved to just before line `at` (the line count: after the last),
+ * the first one indented with `indent` and the rest kept as far in from it as they were (a folder and
+ * its lines move together, into a folder or out of one). `at` inside them leaves them where they are,
+ * indented anew.
+ */
+export function moveLines(body: string, start: number, end: number, at: number, indent: string): string {
+	const lineList = body.split('\n');
+	const moved = lineList.slice(start, end);
+	const base = /^\s*/.exec(moved[0] ?? '')![0];
+	const shifted = moved.map((line) => (line.trim() === '' ? line : indent + (line.startsWith(base) ? line.slice(base.length) : line.trimStart())));
+	const rest = [...lineList.slice(0, start), ...lineList.slice(end)];
+	const place = at <= start ? at : at >= end ? at - (end - start) : start;
+	rest.splice(Math.max(0, Math.min(place, rest.length)), 0, ...shifted);
+	return rest.join('\n');
 }
 
 /** A new line after `index` (-1: first). */

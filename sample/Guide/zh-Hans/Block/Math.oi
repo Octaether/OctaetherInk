@@ -17,26 +17,40 @@ Math: \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 2. 在空行输入 `$$`，然后按 `Enter`：一个公式块。输入 `\frac{a}{b}`，按 `Esc`。
 3. 在句子中输入 `{Math: x^2}`（或者选中文字后按 `Ctrl+Shift+M`）。
 4. 在公式块的冒号前加上 `{Numbered: True}`：它的右侧会出现编号。
+5. 在公式块中输入 `\al`：会打开一个符号列表。按 `Enter` 放入 α。再输入 `ppt`：它变成 ∂/∂t，并留出一个待填的位置；输入 `f`，按 `Tab` 离开。
 
 ## 写在句子中
 
 把 {Math: E = mc^2} 写成 `{Math: E = mc^2}`，和其他任何块放进一行文字的方式一样。
 
-## 上方、下方，还是旁边
+## 美元符号
 
-`^` 和 `_` 放在 TeX 放的位置：行内放在旁边，单独一行的求和号放在上下。写两个就能把它放在任何符号的正上方或正下方，行内也一样：{Math: \sum__{k=1}^^n k} 写作 `\sum__{k=1}^^n k`，{Math: x^^*} 写作 `x^^*`。混用时，写两个的那个叠在上下，另一个放在旁边：`\lim__{x\to 0}^2`。整个块用 `Math {Limit: Above}:` 让所有大型运算符（包括积分）的上下标都叠在上下，`Limit: Side` 则全部放在旁边。
+和 Obsidian 一样，`$$` 是 `Math:` 的*别名*：把它放在公式两侧，可以写在同一行，也可以各占一行。
 
-Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+$$
+\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
+$$
 
-## 编号和宏
+单个 `$` 永远是美元符号，所以价格不会变成公式。
 
-Math {Numbered: True}:
-	\newcommand{\R}{\mathbb{R}}
-	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+## 输入符号
 
-Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+- **`\` 列表：** 在公式块中输入 `\` 会在主题的菜单中打开符号列表。继续输入来缩小范围；`↑` `↓`、`Page Up` `Page Down`、滚轮或点击来选择；`Enter` 或 `Tab` 放入符号；`Esc` 保留你输入的内容。
+- **名称输完即转换：** 名称一结束（空格、数字、`^`、`(` 等），`\pi` 就变成 π，`\sum` 变成 ∑。笔记中保存的是这个字符，它和 `\pi` 的读法完全一样。*导出 → Markdown* 会把 `\pi` 写回去，方便 Obsidian 等应用使用。
+- **快捷输入** 用几个字母写出更多内容，并留出待填的位置：
 
-在一个块中定义的 `\newcommand`，在同一篇笔记中它后面的块里都能使用。
+| 输入 | 得到 |
+|:--|:--|
+| `ppt`、`pp2x`、`ppxy` | {Math: \frac{\partial}{\partial t}}、{Math: \frac{\partial^2}{\partial x^2}}、{Math: \frac{\partial^2}{\partial x \partial y}} |
+| `ddt`、`dd2x` | {Math: \frac{d}{dt}}、{Math: \frac{d^2}{dx^2}} |
+| `xdot`、`xddot`、`xbar`、`xhat`、`xvec` | {Math: \dot{x}}、{Math: \ddot{x}}、{Math: \bar{x}}、{Math: \hat{x}}、{Math: \vec{x}} |
+| `sq`、`//` | {Math: \sqrt{x}}、{Math: \frac{a}{b}} |
+| `sum`、`int`、`lim` | {Math: \sum_{k=1}^{n}}、{Math: \int_a^b}、{Math: \lim_{x \to a}} |
+| `pmat`、`bmat3`、`cases` | 矩阵（2 × 2；`bmat3` 是 3 × 3，`bmat23` 是 2 行 3 列）、分段 |
+
+- **Tab** 跳到下一个待填的位置，没有时就跳出当前的组。在矩阵中，`Tab` 跳到下一个单元格，`Enter` 新增一行。
+- 快捷输入或符号转换之后立即按 **Ctrl+Z**，会还原成你输入的字母。
+- *设置 → 模块 → Math → 快捷输入* 按分组列出全部快捷输入：可以关闭某一项、修改它、在第一栏里空一格写上它的其他写法（`\varepsilon :e`，和 LaTeX Suite 一样：以符号开头的写法，如 `:e`，一输完就立即转换）、移除某一项（末尾的*已移除*里可以恢复）、建立你自己的分组，用 ⋮⋮ 把行拖进去或把分组上下移动、添加你自己的（`{letter}` 代表任意字母，`#` 代表待填的位置），也可以导出或导入为 CSV 文件。那里的*符号列表* 可以关闭 `\` 列表。
 
 ## 矩阵、分段和对齐
 
@@ -51,21 +65,27 @@ Math:
 
 Math: |x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
 
+## 上方、下方，还是旁边
+
+`^` 和 `_` 放在 TeX 放的位置：行内放在旁边，单独一行的求和号放在上下。写两个就能把它放在任何符号的正上方或正下方，行内也一样：{Math: \sum__{k=1}^^n k} 写作 `\sum__{k=1}^^n k`，{Math: x^^*} 写作 `x^^*`。混用时，写两个的那个叠在上下，另一个放在旁边：`\lim__{x\to 0}^2`。整个块用 `Math {Limit: Above}:` 让所有大型运算符（包括积分）的上下标都叠在上下，`Limit: Side` 则全部放在旁边。其他地方放在哪里由主题决定（它的 字体 部分 → Math），*设置 → 模块 → Math* 也可以按你的意思另行设定：求和与积分各自分开，块中和句子中也各自分开。
+
+Math {Limit: Side}: \sum_{k=1}^n k = \frac{n(n+1)}{2}
+
+## 编号和宏
+
+Math {Numbered: True}:
+	\newcommand{\R}{\mathbb{R}}
+	f:\R\to\R,\quad f(x) = \sum_{n=0}^{\infty} \frac{x^n}{n!}
+
+Math {Numbered: True}: \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}
+
+在一个块中定义的 `\newcommand`，在同一篇笔记中它后面的块里都能使用。
+
 ## 颜色
 
 Math: \textcolor{Accent}{F} = m\,\textcolor{Danger}{a}
 
 主题颜色（`Accent`、`Danger`、`Success`）会随主题变化；十六进制颜色（`#3d8a7a`）保持不变。
-
-## 美元符号
-
-和 Obsidian 一样，`$$` 是 `Math:` 的*别名*：把它放在公式两侧，可以写在同一行，也可以各占一行。
-
-$$
-\oint_{\partial S} \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}
-$$
-
-单个 `$` 永远是美元符号，所以价格不会变成公式。
 
 ## 速查
 
@@ -75,10 +95,10 @@ $$
 | `\frac{a}{b}`、`\sqrt{x}`、`\sqrt[3]{x}` | 分数和根号 |
 | `\sum`、`\int`、`\prod`、`\lim_{x\to 0}` | 大型运算符 |
 | `x^^a`、`x__b` | 正上方、正下方 |
-| `\alpha \beta \pi \Delta \infty` | 希腊字母和符号 |
+| `\alpha \beta \pi \Delta \infty` | 希腊字母和符号（也可以直接写 α β π Δ ∞） |
 | `\mathbf{v}`、`\mathbb{R}`、`\vec{F}`、`\hat{x}` | 字体和重音 |
 | `\leq \geq \neq \approx \to \Rightarrow` | 关系和箭头 |
 
-设置：*设置 → 模块 → Math*（公式字体、哪些公式编号、`$$` 别名）。
+设置：*设置 → 模块 → Math*（公式字体、哪些公式编号、`$` 别名、上下标的位置、`\` 列表和快捷输入）。
 
 **下一篇：** [[Chemistry]] · 返回 [[Board]] · [[Welcome]]

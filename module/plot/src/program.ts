@@ -240,11 +240,11 @@ export function pointListOf(item: PlotItem, evaluated: Evaluated): number[][] {
 
 /** A plot's program, read once per body. */
 const programCache = new Map<string, PlotProgram>();
-export function programOf(body: string, dimension: number | undefined): PlotProgram {
-	const key = `${dimension ?? ''}|${body}`;
+export function programOf(body: string, dimension: number | undefined, polar = true): PlotProgram {
+	const key = `${dimension ?? ''}|${polar}|${body}`;
 	let program = programCache.get(key);
 	if (!program) {
-		program = parsePlot(body, dimension);
+		program = parsePlot(body, dimension, polar);
 		if (programCache.size > 64) programCache.clear();
 		programCache.set(key, program);
 	}

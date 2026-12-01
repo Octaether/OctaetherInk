@@ -37,6 +37,33 @@ Table {Title: Expenses, Column: {Amount: {Unit: $, Summary: Sum}}}:
 - **标题**（工具栏第一项 *添加标题*）为表格命名：图像（`Plot {Data: Gym log}`）、日历（`Calendar {Data: Gym log}`）和其他笔记通过它找到表格。⋯ 菜单 → *为此表格绘图* 会在下方添加它的图像。
 - **选项：** 点击 Choice（或 List）单元格会打开它的选项：选一个、添加一个或清空。*编辑选项*（也在列菜单 → *选项* 中）可以为选项上色、重命名（所有单元格随之更新）、调整顺序和删除。
 
+## 内容的种类
+
+每一列是一种内容。**Text** 单元格像段落里的一行那样显示：**粗体**、链接、[[笔记链接]]、#标签和行内块（`{Chem: …}`）；整个单元格只有一个块时不用花括号（`Chem: -30 (<90 O) -330 -30`）。**Math**、**Chemistry**、**Code** 列把每个单元格显示成那种块，所以单元格里根本不用写 `Chem:`：结构式（`-30 (<90 O) -330 -30`）和化学式（`2H_2 + O_2 -> 2H_2O`）会自己区分开。**纯文本**照原样显示：从别处来的 `.csv` 一开始就是这样。在列的菜单 → *类型* 里改变一列的种类。
+
+Table {Column: {Formula: {Type: Math}, Reaction: {Type: Chem}}}:
+	Name,Formula,Reaction
+	"**水**，见 [[Chemistry]]",E = mc^2,2H_2 + O_2 -> 2H_2O
+	"苯 {Chem: &1 =30 -330 =270 -210 =150 -&1}",\frac{1}{2}mv^2,CH_4 + 2O_2 -> CO_2 + 2H_2O
+	Chem: -30 (<90 O) -330 -30,\sum__{k=1}^^n k,-30 (<90 O) -330 -30
+
+宽度是自动的：一列不会窄过表头的文字，同种内容的列（日期、数字）宽度相同，文字会换行而不是被截断。需要时，在列的菜单 → *宽度*（窄、普通、宽）里选一档。
+
+## 设置
+
+| 设置 | 作用 |
+|:--|:--|
+| `Title` | 图像、日历和其他笔记用来找到它的名字 |
+| `Column: {名称: {…}}` | 每列的 `Type`（Text、Number、Date、Checkbox、Tag、Link）、`Unit`、`Summary`（Sum、Average、Count、Min、Max）、`Formula`、`Decimal` |
+| `Sort`、`Filter`、`Group` | `{Date: Down}`、`"Calorie > 1900"`、`{Date: Week}` |
+| `Show` | `Table`（默认）、`Board`、`Gallery`、`List` |
+| `Source`、`Sheet` | 来自笔记的行（文件夹、标签），或 Excel 文件的某个工作表 |
+| `Wide: True` | 比正文更宽（右键 → *全宽*） |
+
+示例 [[Tracker]] 和 [[Budget]] 把表格与图像、日历一起使用。
+
+**下一篇：** [[Calendar]] · 返回 [[Plot]] · [[Welcome]]
+
 ## 公式、筛选和分组
 
 Table {Column: {Calorie: {Unit: kcal, Summary: Average}, Net: {Formula: "Calorie - Burned", Unit: kcal}}, Filter: "Calorie > 1900", Group: {Date: Week}}:
@@ -74,30 +101,3 @@ Table {Show: Board, Column: {Status: {Type: Choice, Choice: [To read, Reading, D
 Table {Source: "tag:Guide"}:
 
 - 工具栏里的**行来自**把笔记的来源显示成小标签：**×** 去掉一个文件夹或标签，**+** 添加仓库里的一个。拖动一行左侧的把手，可以给表格自己的顺序（笔记本身不变）。重命名一列会在列出的每篇笔记里重命名这个属性，改之前会告诉你涉及多少篇。表格写入其他笔记的改动，`Ctrl+Z` 能一次全部撤回。
-
-## 内容的种类
-
-每一列是一种内容。**Text** 单元格像段落里的一行那样显示：**粗体**、链接、[[笔记链接]]、#标签和行内块（`{Chem: …}`）；整个单元格只有一个块时不用花括号（`Chem: -30 (<90 O) -330 -30`）。**Math**、**Chemistry**、**Code** 列把每个单元格显示成那种块，所以单元格里根本不用写 `Chem:`：结构式（`-30 (<90 O) -330 -30`）和化学式（`2H_2 + O_2 -> 2H_2O`）会自己区分开。**纯文本**照原样显示：从别处来的 `.csv` 一开始就是这样。在列的菜单 → *类型* 里改变一列的种类。
-
-Table {Column: {Formula: {Type: Math}, Reaction: {Type: Chem}}}:
-	Name,Formula,Reaction
-	"**水**，见 [[Chemistry]]",E = mc^2,2H_2 + O_2 -> 2H_2O
-	"苯 {Chem: &1 =30 -330 =270 -210 =150 -&1}",\frac{1}{2}mv^2,CH_4 + 2O_2 -> CO_2 + 2H_2O
-	Chem: -30 (<90 O) -330 -30,\sum__{k=1}^^n k,-30 (<90 O) -330 -30
-
-宽度是自动的：一列不会窄过表头的文字，同种内容的列（日期、数字）宽度相同，文字会换行而不是被截断。需要时，在列的菜单 → *宽度*（窄、普通、宽）里选一档。
-
-## 设置
-
-| 设置 | 作用 |
-|:--|:--|
-| `Title` | 图像、日历和其他笔记用来找到它的名字 |
-| `Column: {名称: {…}}` | 每列的 `Type`（Text、Number、Date、Checkbox、Tag、Link）、`Unit`、`Summary`（Sum、Average、Count、Min、Max）、`Formula`、`Decimal` |
-| `Sort`、`Filter`、`Group` | `{Date: Down}`、`"Calorie > 1900"`、`{Date: Week}` |
-| `Show` | `Table`（默认）、`Board`、`Gallery`、`List` |
-| `Source`、`Sheet` | 来自笔记的行（文件夹、标签），或 Excel 文件的某个工作表 |
-| `Wide: True` | 比正文更宽（右键 → *全宽*） |
-
-示例 [[Tracker]] 和 [[Budget]] 把表格与图像、日历一起使用。
-
-**下一篇：** [[Calendar]] · 返回 [[Plot]] · [[Welcome]]

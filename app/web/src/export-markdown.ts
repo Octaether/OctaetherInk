@@ -6,6 +6,7 @@
 // lost. Loaded only when a note is exported.
 
 import { type BlockNode, type FormatOption, serializeNode } from '@octaether/core-format';
+import { standardTex } from '@octaether/module-math/typing';
 
 export interface MarkdownOption {
 	/** The note's name: pictures are called `Name 1.png`, `Name 2.png`. */
@@ -62,7 +63,8 @@ export function inlineMarkdown(text: string): string {
 			const end = head ? closingBrace(text, at) : -1;
 			if (head && end > 0) {
 				const content = text.slice(at + head[0].length, end);
-				out += head[1] === 'Math' ? `$${content}$` : head[1] === 'Code' ? `\`${content}\`` : content;
+				// math as other apps' TeX: symbols kept as characters (∑, π) written as commands again
+				out += head[1] === 'Math' ? `$${standardTex(content)}$` : head[1] === 'Code' ? `\`${content}\`` : content;
 				at = end + 1;
 				continue;
 			}
@@ -177,7 +179,7 @@ export function noteMarkdown(itemList: readonly BlockNode[], option: MarkdownOpt
 			}
 			return fenced(node);
 		}
-		if (node.type === 'Math') return ['$$', ...body.split('\n'), '$$'];
+		if (node.type === 'Math') return ['$$', ...standardTex(body).split('\n'), '$$'];
 		if (node.type === 'Code') {
 			const fence = '`'.repeat(Math.max(3, ...body.split('\n').map((line) => (/^`+/.exec(line.trim())?.[0].length ?? 0) + 1)));
 			return [`${fence}${text(node.property.get('Language'))}`, ...body.split('\n'), fence];

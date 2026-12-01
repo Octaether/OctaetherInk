@@ -4,9 +4,19 @@ import type { MathNode } from './parse';
 
 export interface EmitOption {
 	display: boolean;
-	/** Where ^ and _ go: Auto as TeX (sums above and below on their own line); Above for every big operator, in line too; Side always at the side. */
+	/** The block's Limit: Auto follows `place`; Above stacks every big operator's scripts; Side puts them all at the side. */
 	limit?: 'Auto' | 'Above' | 'Side';
+	/**
+	 * Where big operators' scripts go by default, here (a block or a sentence): sums, products, and lim,
+	 * and integrals apart (the settings, else the theme). Not given: as TeX (sums stacked in a block only).
+	 */
+	place?: { sum: 'Above' | 'Side'; integral: 'Above' | 'Side' };
 	resolveColor(value: string): string | undefined;
+}
+
+/** The operator at the bottom of a script's base (∫ in `\int\limits`, ∑ under its own scripts). */
+function baseOperator(node: MathNode): MathNode {
+	return node.kind === 'Script' ? baseOperator(node.base) : node;
 }
 
 function escapeXml(text: string): string {
@@ -37,8 +47,13 @@ class Emitter {
 				let inner = '';
 				node.childList.forEach((child, index) => {
 					inner += this.node(child);
-					// U+2061 FUNCTION APPLICATION gives "sin x" its proper spacing
-					if (isFunction(child) && index < node.childList.length - 1) inner += '<mo>&#x2061;</mo>';
+					// U+2061 FUNCTION APPLICATION after a function's name; MathML Core gives it no space, so the thin
+					// space TeX puts in "sin x" is its own (none before a bracket: "sin(x)")
+					if (isFunction(child) && index < node.childList.length - 1) {
+						const next = node.childList[index + 1]!;
+						const bracket = next.kind === 'Fenced' || next.kind === 'Space' || (next.kind === 'Operator' && (next.fence === 'Open' || /^[([{|‖⟨⌊⌈]$/.test(next.text)));
+						inner += bracket ? '<mo>&#x2061;</mo>' : '<mo rspace="0.1667em">&#x2061;</mo>';
+					}
 				});
 				return `<mrow${span(node)}>${inner}</mrow>`;
 			}
@@ -74,7 +89,11 @@ class Emitter {
 					? `<mroot${span(node)}>${this.wrap(node.base)}${this.wrap(node.index)}</mroot>`
 					: `<msqrt${span(node)}>${this.node(node.base)}</msqrt>`;
 			case 'Accent': {
-				const accent = `<mo stretchy="${node.stretchy}">${escapeXml(node.accent)}</mo>`;
+				// over one slanted letter, a small accent sits a little right, over the letter's top (TeX's skew); a
+				// vector's arrow is drawn small, as TeX's is
+				const slanted = !node.under && !node.stretchy && node.base.kind === 'Identifier' && !node.base.normal && [...node.base.text].length === 1;
+				const style = [node.accent === '→' && !node.stretchy ? 'font-size: 0.65em' : '', slanted ? `transform: translateX(${node.accent === '˙' || node.accent === '¨' ? 0.14 : node.accent === '→' ? 0.12 : 0.1}em)` : ''].filter(Boolean).join('; ');
+				const accent = `<mo stretchy="${node.stretchy}"${style ? ` style="${style}"` : ''}>${escapeXml(node.accent)}</mo>`;
 				return node.under
 					? `<munder${span(node)} accentunder="true">${this.wrap(node.base)}${accent}</munder>`
 					: `<mover${span(node)} accent="true">${this.wrap(node.base)}${accent}</mover>`;
@@ -103,13 +122,7 @@ class Emitter {
 	}
 
 	private script(node: Extract<MathNode, { kind: 'Script' }>): string {
-		const big = node.limit !== 'Never' || (node.base.kind === 'Operator' && node.base.large === true);
-		const under =
-			node.chosen || !this.option.limit || this.option.limit === 'Auto'
-				? node.limit === 'Always' || (node.limit === 'Display' && this.option.display)
-				: this.option.limit === 'Above'
-					? big
-					: false;
+		const under = this.stacked(node);
 		const base = this.wrap(node.base);
 		const sub = node.sub ? this.wrap(node.sub) : '';
 		const sup = node.sup ? this.wrap(node.sup) : '';
@@ -119,6 +132,25 @@ class Emitter {
 		}
 		const tag = node.sub ? (under ? 'munder' : 'msub') : under ? 'mover' : 'msup';
 		return `<${tag}${span(node)}>${base}${sub}${sup}</${tag}>`;
+	}
+
+	/**
+	 * Whether scripts go above and below: as the writer put them (`^^`, `__`, \limits, \nolimits), else
+	 * as the block says (Limit), else as the settings or theme say for this kind of operator, here.
+	 */
+	private stacked(node: Extract<MathNode, { kind: 'Script' }>): boolean {
+		if (node.chosen) return node.limit === 'Always';
+		// over and under by their nature (\overset, \overbrace, \xrightarrow); plain symbols at the side
+		if (node.limit === 'Always') return true;
+		const base = baseOperator(node.base);
+		const big = node.limit === 'Display' || (base.kind === 'Operator' && base.large === true);
+		if (!big) return false;
+		if (this.option.limit === 'Above') return true;
+		if (this.option.limit === 'Side') return false;
+		const integral = base.kind === 'Operator' && base.integral === true;
+		const place = this.option.place;
+		if (!place) return node.limit === 'Display' && !integral && this.option.display;
+		return (integral ? place.integral : place.sum) === 'Above';
 	}
 
 	private table(node: Extract<MathNode, { kind: 'Table' }>): string {

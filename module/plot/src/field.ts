@@ -14,7 +14,8 @@ export interface Arrow {
 	strength: number;
 }
 
-const numberOf = (value: PropertyValue | undefined): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+/** A style that is a number written there; undefined otherwise. */
+export const numberOf = (value: PropertyValue | undefined): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
 /** How many arrows per row: `Density` (1 by default) times the usual. */
 export function densityOf(item: PlotItem): number {

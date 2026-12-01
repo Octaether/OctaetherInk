@@ -770,6 +770,52 @@ body:not(.in-vault) .vault-only {
 	white-space: nowrap;
 }
 
+/* what was open, as on the start screen: an × at the right takes one off the list */
+.sidebar-empty-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.sidebar-empty-item {
+	position: relative;
+	display: flex;
+}
+
+.sidebar-empty-item .sidebar-empty-link {
+	flex: 1;
+	min-width: 0;
+	padding-inline-end: 30px;
+}
+
+.sidebar-empty-remove {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 3px;
+	width: 22px;
+	height: 22px;
+	margin-block: auto;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: none;
+	border-radius: var(--oi-radius-control, 6px);
+	background: none;
+	color: var(--oi-color-text-muted);
+	opacity: 0;
+	cursor: pointer;
+}
+
+.sidebar-empty-item:hover .sidebar-empty-remove,
+.sidebar-empty-remove:focus-visible {
+	opacity: 1;
+}
+
+.sidebar-empty-remove:hover {
+	background: var(--oi-color-surface3, var(--oi-color-surface2));
+	color: var(--oi-color-text);
+}
+
 .sidebar.no-vault .vault-name {
 	color: var(--oi-color-text-muted);
 	font-weight: 500;
@@ -1337,6 +1383,11 @@ body.no-block-outline #note .oi-frame[data-oi-editing]::after {
 	content: none;
 }
 
+/* a block moving a part of itself (a plot's line): only that part is lit, from the moment it moves */
+body.oi-inner-dragging .hover-box {
+	display: none;
+}
+
 /* the block under the pointer (gutter.ts): one box where the outline of a block being edited goes (the
    same size and shape, in a softer accent); strong (with the block's type) for the block Alt + drag takes */
 .hover-box {
@@ -1389,6 +1440,15 @@ body.no-block-outline #note .oi-frame[data-oi-editing]::after {
 
 .file-view-data-note {
 	font-size: var(--app-note-size, 16px);
+}
+
+/* a long note: blocks far off screen are not laid out or painted until they come near (the browser
+   keeps the size each was last drawn at); what they draw past their edge, a little, still shows. Not a
+   Board: its arrows measure the blocks on it, which a skipped block can't give */
+.oi-note[data-oi-lazy] > .oi-frame:not([data-oi-type="Board"]) {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 4em;
+	overflow-clip-margin: 2em;
 }
 
 /* a block set to Full width (Wide: True): wider than the text around it, centered on it */
@@ -2332,6 +2392,19 @@ mark.s-find-current span {
 	color: var(--oi-color-text-muted);
 }
 
+/* a symbol drawn as math (the \ list: a fraction, an accent on a letter): as wide as it needs, up to a point */
+.menu-glyph-math {
+	width: auto;
+	min-width: 22px;
+	max-width: 72px;
+	overflow: hidden;
+	font-family: var(--oi-font-math);
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--oi-color-text);
+	white-space: nowrap;
+}
+
 .menu-item > svg {
 	width: 16px;
 	height: 16px;
@@ -2358,6 +2431,39 @@ mark.s-find-current span {
 	color: var(--oi-color-text-muted);
 	font-size: 11.5px;
 	white-space: nowrap;
+}
+
+/* an × that takes a row off a list (a recent vault), shown on the row's hover */
+.menu-remove {
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: var(--oi-radius-control, 6px);
+	background: none;
+	color: var(--oi-color-text-muted);
+	opacity: 0;
+	cursor: pointer;
+	flex: none;
+}
+
+.menu-item:hover .menu-remove,
+.menu-item.active .menu-remove,
+.menu-remove:focus-visible {
+	opacity: 1;
+}
+
+.menu-remove:hover {
+	background: var(--oi-color-surface3, var(--oi-color-surface2));
+	color: var(--oi-color-text);
+}
+
+@media (hover: none) {
+	.menu-remove {
+		opacity: 1;
+	}
 }
 
 .menu-chevron svg {
@@ -3004,6 +3110,48 @@ mark.s-find-current span {
 	color: var(--oi-color-danger);
 }
 
+.setting-button.primary {
+	border-color: var(--oi-color-accent);
+	background: var(--oi-color-accent);
+	color: var(--oi-color-background);
+}
+
+/* importing a setup: its parts, each to keep or leave out */
+.setup-import {
+	width: min(460px, calc(100vw - 32px));
+	padding: 20px;
+}
+
+.setup-import h2 {
+	margin: 0 0 6px;
+	font-size: 17px;
+}
+
+.setup-part-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 12px 0 16px;
+}
+
+.setup-part {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13.5px;
+}
+
+.setup-part small {
+	margin-inline-start: auto;
+	color: var(--oi-color-text-muted);
+}
+
+.setup-action {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
 .setting-subhead {
 	display: flex;
 	align-items: center;
@@ -3347,6 +3495,7 @@ mark.s-find-current span {
 		--page-start: 36px;
 	}
 	.start-remove,
+	.sidebar-empty-remove,
 	.tab-close {
 		opacity: 1;
 	}

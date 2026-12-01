@@ -22,7 +22,7 @@
 
 ![A note about the SN2 reaction in a vault: file sidebar, properties at the top, a callout, and an electron-pushing mechanism](doc/Edit.png)
 
-> **Current version: 1.2.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
+> **Current version: 1.3.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
 
 ## Contents
 
@@ -202,7 +202,7 @@ This is the reference. For a tour with steps to try, open the **welcome guide** 
 
 **Vaults and quick notes**
 
-- **Recent** lists what you opened (**×** takes an entry off; nothing is deleted). The last vault reopens by itself, with its tabs; a folder may need one click to allow access again after a browser restart.
+- **Recent** lists what you opened (**×** takes an entry off; nothing is deleted), on the start screen, in the sidebar while no vault is open, and in the vault switcher, all kept in step: a vault that can't be found (renamed, moved) leaves every list at once. The last vault reopens by itself, with its tabs; a folder may need one click to allow access again after a browser restart.
 - **Switch vaults** from the vault's name at the bottom of the sidebar (or *Switch vault* in the palette).
 - **Other devices:** a vault is an ordinary folder, so one in iCloud Drive, OneDrive, or Dropbox follows you, with no account here.
 - **Quick notes** live **only in this browser** (a warning on their sidebar says so): clearing site data deletes them. **Move to a folder** makes them a vault; **Download .zip** saves a copy.
@@ -281,7 +281,7 @@ An imported `.zip` is checked first: paths that leave the vault or can't be file
 
 ### 3. Blocks
 
-**In this section:** [Table](#table) · [Plot](#plot) · [Calendar](#calendar) · [Board](#board) · [Chemistry](#chemistry) · [↑ Contents](#contents)
+**In this section:** [Table](#table) · [Math](#math) · [Plot](#plot) · [Calendar](#calendar) · [Board](#board) · [Chemistry](#chemistry) · [↑ Contents](#contents)
 
 The welcome guide has a note for each block. What each holds, in short:
 
@@ -290,12 +290,12 @@ The welcome guide has a note for each block. What each holds, in short:
 | Text | Markdown lines | Paragraphs, headings, lists, to‑dos, quotes, tables |
 | Layout | `Callout`, `Grid` + `Column` | A titled box (ten kinds, foldable); columns |
 | Board | `Board`, `Arrow` | Blocks placed freely with arrows; or a Masonry wall of cards |
-| Math | `Math`, `$$` | TeX to MathML: numbered, macros, matrices, colors; `^^` and `__` put a script right above or below anything, `Limit: Above` or `Side` for a whole block |
+| Math | `Math`, `$$` | TeX to MathML: numbered, macros, matrices, colors; `^^` and `__` put a script right above or below anything, `Limit: Above` or `Side` for a whole block; a `\` list of symbols, shortcuts as you type (`ppt` → ∂▢/∂t), symbols kept as characters (`\pi` → π) |
 | Chemistry | `Chem` | Structures, reactions, mechanisms; chemfig from LaTeX; in a line a structure or a formula, told apart by the text (`{Chem: -30 (<90 O) -330 -30}`, `{Chem: H_2O}`) |
 | Code | `Code`, three backticks | Highlighted code in 30 languages and any of your own (*Setting → Module → Code → Code languages of your own*, a small file in `.oi/CodeLanguage/`); typed in place, in its own colors and font, as in a code editor (`↑` on the first line, or the language in the corner, for its `Code: Python` line); line numbers (**#** in its corner, `LineNumber: True`, or `LineNumber: 10` to start at 10), wrapping, a copy button |
 | TikZ | `TikZ` | A TikZ subset: paths, nodes, arrows, `\foreach`, math labels |
 | Table | `Table` | A spreadsheet in the note or in a `.csv`/`.xlsx` file |
-| Plot | `Plot` | Functions, sliders, charts of tables, vector fields, 3D |
+| Plot | `Plot` | Functions, sliders, charts of tables, vector fields, 3D; sequences, cobwebs, orbit diagrams, solution curves, complex functions; folders |
 | Calendar | `Calendar`, `Event` | Month, week, day, agenda; repeats, breaks, time zones |
 | Property | `Property` | A note's fields |
 | Image, Video, Markdown, HTML | as above | Media and documents |
@@ -312,10 +312,23 @@ The welcome guide has a note for each block. What each holds, in short:
 - **Kinds of content:** a *Text* column draws each cell as a paragraph's line (**bold**, links, `[[notes]]`, `#tags`, `{Math: x^2}`, `{Chem: H_2O}`, `{Chem {Kind: Structure}: &1 =30 …}` for a structure in line); *Math*, *Chemistry*, and *Code* columns draw each cell as that block; *Plain text* shows it as it is (a `.csv` from elsewhere starts so). Text wraps at the column's width and a drawn cell takes the height it needs. Widths are automatic: a column is never narrower than its header's words, and columns of the same kind (dates, numbers) share one width; *Width* in a column's menu (Narrow, Normal, Wide) sets steps instead of dragging.
 - **Undo across notes:** every change a table, a calendar, or a `From` block makes in other notes or in a file (a cell of a table of notes, a `.csv`, an event that is a note, a note made for a row) is one step of `Ctrl+Z`; clearing cells in several notes says so, with Undo.
 
+#### Math
+
+- **Symbols as you type:** `\` opens a list of symbols and structures (the app's menu, in the theme), group by group, each drawn (a fraction, an accent on a letter, a matrix), narrowed as you type a name with the closest first; `↑` `↓`, `Page Up`/`Page Down`, the wheel, and a click choose, `Enter` or `Tab` puts it in, `Esc` keeps what you typed. A symbol becomes its character as you finish its name: `\pi)` is `π)`, no space needed. The note keeps the character, which reads exactly as its command (`∑` is `\sum`, with its limits; `Γ` upright as `\Gamma`); Markdown export writes the commands back. Singular names read too: `\exist`, `\imply`, `\limit`, `\nolimit`, `cases` as `case`.
+- **Shortcuts:** words that become TeX when you finish them: derivatives (`ddt`, `ppt`, `pp2x`, `ppxy`), accents after a letter (`xdot`, `xbar`, `xvec`, `xhat`, `xtilde`), `sq`, `//`, `sum`, `int`, `lim`, matrices (`pmat`, `bmat23`). `{}` and `#` in what a shortcut makes are places: the cursor goes to the first, `Tab` to the next, then out. *Setting → Module → Math → Shortcut* lists them by group (Greek, Relation, Arrow, Set and logic, Operator, Big operator, Accent, Derivative, Fraction and root, Matrix, Font and text, Your own): search, turn on or off, change, give a row more triggers after a space in its first field (`\varepsilon :e`, as in LaTeX Suite; one that starts with a sign becomes math the moment it is typed), remove a built-in one (*Removed*, at the end, puts it back), make groups (*New group*; rename, delete, drag up or down by ⋮⋮) and drag rows into them, add your own (*Add* opens the new row where you pressed it, each group has its own *+ Add*; `pi` → `π` as a whole word), export and import as CSV; `3/4` → `\frac{3}{4}` is there, off. `Ctrl+Z` right after a change gives back what you typed and leaves that word alone. Typing in a Math block, `{Math: …}` in a sentence, and a plot's lines alike.
+- **Tab in math:** the next cell of a matrix (past `\end` from the last), out of a `{…}` group, out of `{Math: …}`; `Shift+Tab` back; at a line's start it still lines things up. `Enter` in a matrix adds a row with as many cells.
+- **Where limits go:** a script's own `^^`/`__` (or `\limits`, `\nolimits`), then the block's `Limit:`, then *Setting → Module → Math* (∑ ∏ lim and ∫ ∮, in a block and in a sentence; *Theme* follows the theme), then the theme (Type part → Math: `Math.LimitBlock`, `Math.LimitInline`, `Math.IntegralBlock`, `Math.IntegralInline`).
+- **Accents** use the math font's small marks (ˆ ˜ ˉ), set a little right over a slanted letter as TeX does, and a vector's arrow is drawn small. The pointer's hover in math follows the theme's *Hover* (a caret bar, or the piece lit).
+
 #### Plot
 
 - **One line per thing, as in Desmos:** `y = a sin(x)`, `a = 1 {Slider: [0, 5]}`, `f(x) = x^2`, `x^2 + y^2 = 4`, `y < f(x)`, `r = 1 + cos(θ)`, `(cos t, sin t)`, points (`P = (2, 3)`, draggable), comments (`# …`).
-- **Edit under the plot:** the lines are typeset and edited in place: click one to change it, `Enter` for a new one, `/` in the blank last line lists what can be added. Click a slider's number to type it, its ends for range and step; ▶ plays it (several at once). Click a color dot for a line's color.
+- **Edit under the plot:** the lines are typeset and edited in place: click one to change it, `Enter` for a new one, `/` in the blank last line lists what can be added. Click a slider's number to type it, its ends for range and step; ▶ plays it (several at once). Click a line's dot to hide or show it, right‑click it (or hold it on a touch screen) for its color. Drag a row (or `Alt` + drag it) to move its line (onto a folder's name: into the folder; one `Ctrl+Z`); pulled out past the plot's edge, the line becomes a Math block where you let go. A line's formula is drawn as big as a Math block's.
+- **TeX in lines:** `\frac{a}{b}`, `\sqrt{x}`, `x^{2n}`, `a_{12}`, `\mu`, `\cdot`, and sums and products `∑_{k=1}^{n} k^2` read as in Math, so a formula copied from a Math block works. `r = …` is a polar curve, unless another line reads `r` as a number (`y = r x(1 - x)`) or it has a slider: then it is a number; `Polar: False` makes `r` and `θ` plain names.
+- **Dynamical systems:** `x_{n+1} = r x_n (1 - x_n)` is a sequence (`x_0 = 0.2`, a slider, is where it starts), drawn against n; `{Cobweb}` draws its map, `y = x`, and the cobweb; `{Orbit: r, Skip: 300, Keep: 150}` its orbit (bifurcation) diagram over `r`. `y = cos(x) {Cobweb: 0.2}` puts a cobweb on a function. `(1, 0) {Flow: F}` draws the path from that point through a field `F(x, y) = (…)`, both ways in time (backward fainter), with arrows the way time runs, ending where it settles or closes a loop; drag the point. `{Flow: 4}` on a field draws paths from a 4 × 4 grid: on a point, `Flow` names the field it moves through; on a field, how many starts per side.
+- **Complex functions:** `w = z^2 + 1` paints `f(z)` over the plane, the hue its angle and the light its size (dark at a zero, bright at a pole); `i` is the imaginary unit.
+- **Folders:** `Folder: Name`, with lines indented under it: its dot hides them all, ▸ folds them away in the list. **Points** are round, square, crosses, or rings (`Shape:`, else the theme's `Plot.PointShape`; Folio's are square), and a line of points' dot is one of them.
+- **The view:** the box button on a plot opens its view menu (shape, equal units, grid, axes, ranges, back to its own), which stays open while you set one thing after another; `Aspect: 4:3` or `1:1` shapes the box, `1:1:0.5` a 3D box. Drag the bottom edge to resize: it snaps to 1:1, 4:3, 3:2, 16:9, 2:1, and nothing stretches (a range written in the block grows with the box). On a plot you clicked, arrows move, `+` and `−` zoom, `0` goes back, `E` switches equal units (Plot.* in *Setting → Hotkey*). A field's arrows: *Fewer* to *Dense* in its menu.
 - **Charts of tables:** `Plot {Data: Gym log}` finds a table by title (one that shows a file too), or reads a file by its name (`Data: Expense.csv`); `(Date, Weight) {Kind: Line, Trend: Linear}` uses its columns. `Kind`: Scatter, Line, Bar, Area, Pie, Donut; `Group: Month` with `Combine: Sum` gives totals per period; `Trend` (Linear, Quadratic, Exponential) adds a fitted line with R². Axes are named after the columns with units. A table's ⋯ → *Plot this table* sets it up.
 - **Colors per slice or bar:** a slice's swatch in the legend, or right‑click a slice or a bar for the palette (`CategoryColor: {Rice: #c0643c}`); that one's color wins over the line's, a gradient, a tag's, and the theme's. The line's dot: one color, or the palette's *Color by value* for bars colored by height with a gradient (`Gradient: [Teal, Gold]`; the gradient picker's *One color* goes back).
 - **Corners of dots and bars:** the dots in the list and the legend's keys follow the theme's *Inline* corners, a bar's end its *Control* corners (Shape); the theme editor's Block → Plot sets them apart (`Plot.DotRadius`, `Plot.BarRadius`), and a plot or one of its lines can say its own (`DotRadius: 0`, `BarRadius: Card`, `Round`): the line's, then the plot's, then the theme's. Drawn with the app's continuous corners.
@@ -502,6 +515,8 @@ The **AI** plugin lets a model you connect write and format notes as real blocks
 
 ### 7. Make it yours
 
+**Your setup in one file:** *Setting → About → Export setup* writes everything you set (settings, the modules' and plugins' too, which are on, hotkeys and macros, the language, your themes and their order, CSS snippets, palettes, gradients; never the AI key) into one file; *Import setup* on another device shows what it brings, each part to keep or leave out, and the app starts again with it (the toast after takes it all back). A part for a module or plugin you don't have is kept, and works once you add it.
+
 **Hotkeys** (on a Mac, `Ctrl` is `⌘` and `Alt` is `⌥`):
 
 | Action | Keys | | Action | Keys |
@@ -656,9 +671,17 @@ Updates are numbered `1.Update.Fix`: the first number stays 1, and each update r
 
 ### Done
 
-**Quality now:** 635 unit tests and 56 browser tests, run on every push; strict TypeScript; the main bundle 192 KB gzipped (the settings, the graph, panes, the theme editor, and the drawing tool load when first used) + 17 KB CSS gzipped; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
+**Quality now:** 706 unit tests and 71 browser tests, run on every push; strict TypeScript; the main bundle 196 KB gzipped (the settings, the graph, panes, the theme editor, the drawing tool, and math typing with its shortcut table load when first used) + 17 KB CSS gzipped; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
 
-#### 1.2 (current)
+#### 1.3 (current)
+
+- [x] **Math typing:** a `\` list of symbols and structures in the theme's menu; symbols become their characters as you finish their names, and read exactly as their commands; shortcuts by group, yours to change, add, remove, regroup (groups of your own, dragged), give other triggers (`\varepsilon :e`), export, and import (derivatives, accents, matrices, sums), each drawn in the list; `Tab` through a shortcut's places, a matrix's cells, out of a group; `Enter` adds a matrix row; `Ctrl+Z` gives back what you typed; singular names (`\exist`)
+- [x] **Math look:** where limits go for sums and for integrals, in a block and in a sentence, from the theme or your setting; accents from the math font, set over a slanted letter's top; the hover follows the theme's caret
+- [x] **Plot:** TeX in lines (`\frac`, `\mu`, sums and products); `r` a number where another line reads it as one (or `Polar: False`); sequences, cobwebs, orbit diagrams; solution curves through a field with arrows; complex functions by domain coloring; folders; lines dragged to reorder, into and out of folders; hide with a click on the dot, color with a right‑click; point shapes from the theme; the box's shape (`Aspect: 4:3`, `1:1:0.5`) from a view menu or the bottom edge, nothing stretched; keys on a plot; finer arrow density; formulas as big as a Math block's
+- [x] **Setup file:** settings, hotkeys, themes, snippets, palettes in one file, imported with a look at each part first and Undo after
+- [x] **Fixes and speed:** a new folder in a folder vault stayed only a moment (the folder watcher redrew the tree and dropped the name field); a vault that can't be found leaves every Recent list at once, with **×** in the sidebar and the vault switcher too; switching tabs keeps the last notes drawn, and blocks far off screen wait to be laid out and drawn (a long note with 30 plots: opening about 1 s → 0.2 s, back to its tab about 660 → 40 ms, closing the vault about 660 → 170 ms); the `/` menu's two‑line entries (a field and its point, a sequence and its start) kept only the first line; a plot moved where blocks flow lost its own range (`X: [-6, 6]` was taken for a place on a Board, which is one number)
+
+#### 1.2
 
 - [x] **Themes:**
   - Themes that reshape the app (Classic, Folio, Desk, Dock, Notebook, Paper, HighContrast), each with its own colors, fonts, and start screen, in Light and Dark with a Mode setting
@@ -1445,6 +1468,7 @@ interface RenderContext {
   feature(id: string): boolean;                   // a feature of this module is active
   extension<T>(name: string): T | undefined;      // the AssetResolver, the Board.Editor, the ColorPicker…
   replaceWith(source: string): void;              // this block → the blocks in OI text, one undo step
+  dragOut?(drag: DragOut): boolean;               // a drag leaving the block (OI text + take) goes on as a block moved; false: no note takes it
 }
 interface RenderHandle {
   update(next: ResolvedBlock<unknown>): 'Done' | 'Remount';
@@ -1894,12 +1918,23 @@ The decisions behind the design, by topic (from eight reviews; the history of ea
 | Widths by kind, not by hand | Dragging columns to the same width is fiddly. Columns of the same kind share one width, a column is never narrower than its header's words, and a width is a step (Narrow, Normal, Wide) when you want one |
 | Leaving a line is like Enter | A header typed in the Edit view became its block only on Enter, so leaving it saved escaped text (`\Table`), unlike the Source view. Now leaving a line that is just a header makes the block too, Backspace beside a block selects it rather than skipping it, and a property list that doesn't read is kept as typed rather than erased |
 | One step for many notes | A table of notes or a calendar wrote into other notes with no way back. Every write through the note index joins the step of its moment (each file's content before and after), so one `Ctrl+Z` puts them all back |
+| Math typing | Typing aids live in the editor, never the renderer: the note keeps standard TeX, or a symbol's character, which reads exactly as its command (a test draws every one both ways), so notes stay readable elsewhere and Markdown export writes the commands back. `\` (not `/`, which is division) opens the list. A word fires when finished (a space, Tab, or any other character), so `ppx` never cuts off `ppxy`; triggers that end in a sign (`//`), or start with one (`:e`, as LaTeX Suite's), fire at once; a row can take other triggers rather than copies of itself, written in its one trigger field after a space (a separate *Also* column read as a second, unexplained box). Shortcuts are a table by group with places written `{}` and `#`, not code (LaTeX Suite's JavaScript is hard to set up); built‑ins stay apart from yours, so an update adds new ones without touching yours. The groups are yours too: a built-in row taken away is kept as `Removed` under its trigger (so an update doesn't bring it back, and *Removed* puts it back), and your order of the groups is kept in the same setting as one-item entries (`[Physics]`), so a change to the groups and the rows it moves is one `Ctrl+Z`; the `\` list goes in that order |
+| Limits | Where a big operator's limits go is typesetting, so the theme says it (four tokens: sums and integrals, in a block and in a sentence) and a setting can choose over it; then a block's `Limit:`, then a symbol's own `^^`/`__` |
+| Theme and setup | A theme is the look, a setup is everything else; they stay apart so trying a theme never resets hotkeys or shortcuts, and sharing a theme never hands over a personal setup. One setup file carries both for moving to another device |
+| Plot and TeX | One syntax for Math and Plot by teaching Plot to read TeX (Math stays standard for portability); `r` is polar only until a line reads it as a number |
+| Plot's box | Dragging the edge never stretches what is drawn: the units stay, the range written in the block grows with the box. A ratio (`4:3`) and `Equal` share one property; `1:1:0.5` is a 3D box |
+| Plot's dot | A click hides or shows the line, as in Desmos; color moved to a right‑click (or a long press), since a double‑click would make every click wait |
+| Points and dots | The dot in the list is a control (the theme shapes it); a point is data, Round unless the theme or the line says Square, Cross, or Open, and a line of points' dot previews its shape |
+| Tabs that stay drawn | Switching tabs threw every block away and drew it again. The last six notes now stay drawn while another is in front (their frames off the page, their blocks as they were), and only blocks that changed meanwhile draw again; a plot off the page doesn't redraw at a guessed width |
+| Drawn as you scroll | A long note laid out and drew every block at once, again on each return and on each theme change. The app's own notes mark their root (`data-oi-lazy`, kept by the host through resets): top‑level blocks get `content-visibility: auto` (the browser skips laying out and painting those far off screen and remembers their size), except a Board, whose arrows measure the blocks on it; a plot draws when within 800 px of the box that scrolls the note, and a theme or width change while away waits for its return. A picture of a note (export, the AI's view) and printing draw everything first (`oi-draw-all`, `beforeprint`), and a note drawn off screen for a picture is not lazy |
+| Reordering a plot's lines | A row drags by itself (5 px of movement, or a held finger on a touch screen, whose hold no longer starts the block mover there: `data-oi-own-drag`); `Alt` + drag on a row moves the line too, as everywhere Alt + drag moves the thing under it (the list keeps Alt: `data-oi-own-alt`; Alt + drag on the graph moves the whole plot: the note takes Alt + drag and Alt + the wheel before any block sees them, so no block has to give way to Alt itself and the view in a plot never moves with them). While a line moves, a copy of it follows the pointer and the row is lit; the note's outline of the whole block steps aside (`oi-inner-dragging` on the page's body, as `dragging` is for a block). Dropped between rows a line takes the indent of the row under it, so it goes into that row's folder or out of one; dropped on a folder's name it goes in at its end; a folder moves with its lines. The text is rewritten as one step. A line pulled past the plot's edge is handed to the note's block mover (`RenderContext.dragOut`: OI text, `Math: <its TeX>`, and what takes it out of the list), which drops it where any block drops and runs both in one undo step; the Plot module writes Math's text but uses none of its code, so neither needs the other (with Math off it shows as its text) |
+| Typing math loads apart | The shortcut table, the catalog, and the typing helpers are `@octaether/module-math/typing`, imported only by what loads on first use (the editor's typing help, the shortcut page, Markdown export), so they stay out of the main bundle. Each row of the `\` list and of the shortcut page is drawn from its TeX (letters in its places, □ where you type), not described in TeX |
 | Other | Fully international, WCAG 2.2 AA, a customizable keymap with presets, no encryption, the smallest possible core, PDF as the main export |
 
 **Still open (defaults are in use until you say otherwise):**
 1. License: MIT (default) or AGPL‑3.0.
 2. The hidden folder is `.oi/` (instead of `.octaetherink/`).
-3. Default math font: the system's (`Math.Font: Default`), or bundle STIX Two Math or Latin Modern Math.
+3. Default math font: the system's (`Math.Font: Default`), or bundle STIX Two Math or Latin Modern Math (accents now sit right in the system's fonts; a bundled one would make equations look the same on every device).
 4. 10–20 real notes (LaTeX, chemfig, TikZJax, handwriting PDFs) would pin down the supported subsets.
 
 ---

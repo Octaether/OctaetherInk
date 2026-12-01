@@ -250,7 +250,7 @@ export const imageModule: ModuleDefinition = {
 	name: 'Image',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Image',
 	explain:
 		'Pictures: "Image: photo.png" (from the vault) or a web address, with a caption on the lines below and settings in braces, as for every block: Image {Width: 320, Align: Left}: photo.png. Paste or drop a picture on a note to add it. Text can show pictures too, written ![](photo.png) or ![[photo.png]].',
@@ -266,7 +266,7 @@ export const videoModule: ModuleDefinition = {
 	name: 'Video',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Video',
 	explain:
 		'Videos: a YouTube or Vimeo address, or a video file in the vault or on the web, with a caption on the lines below. {Start: 90} starts it 90 seconds in; {Loop: True} and {Muted: True} do what they say. YouTube plays without cookies until you press play.',

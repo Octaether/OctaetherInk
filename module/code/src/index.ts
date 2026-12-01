@@ -334,7 +334,7 @@ export const codeModule: ModuleDefinition = {
 	name: 'Code',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Code',
 	explain:
 		'Code blocks: "Code: Python" with the code on the indented lines below, or a Markdown fence (```Python … ```) as in Obsidian. Highlighting for JavaScript, TypeScript, Python, Rust, C/C++, C#, Java, Kotlin, Swift, Go, Dart, Scala, PHP, Ruby, Lua, Haskell, MATLAB, SQL, Shell, PowerShell, R, Julia, LaTeX, HTML, CSS, JSON, YAML, and Markdown, and any language of your own; inline code is `code` or {Code: …}. Running code comes later.',

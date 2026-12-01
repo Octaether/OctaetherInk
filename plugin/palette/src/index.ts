@@ -357,7 +357,7 @@ export const palettePlugin: PluginDefinition = {
 	name: 'Palette',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '0.2.0',
+	version: '1.2.0',
 	title: 'Palette',
 	explain:
 		'Colors for everything that colors (atoms, bonds, arrows, and text in the drawing tool; text colors; a vector field’s gradient), in one menu: the theme’s colors, a palette (Element and Basic to start; import Adobe .ase, GIMP .gpl, or any list of hex codes), the colors you used lately, and any color or hex code. Without it, nothing offers colors.',

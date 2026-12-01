@@ -63,6 +63,32 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 		box.hidden = true;
 	};
 
+	/** The bar in math: inside a piece written as it shows (12, x), between its characters; else at the piece's nearer edge. */
+	const showMathCaret = (target: Element): boolean => {
+		const piece = target.closest<HTMLElement>(':is(mi, mn, mo, mtext)[data-oi-s]');
+		if (!piece || !option.host.root.contains(piece) || piece.closest('[data-oi-editing], [data-oi-interactive], .oi-read-only')) {
+			hide();
+			return true;
+		}
+		const whole = piece.getBoundingClientRect();
+		const text = piece.textContent ?? '';
+		const start = Number(piece.dataset.oiS);
+		const end = piece.dataset.oiE !== undefined ? Number(piece.dataset.oiE) : start + text.length;
+		let at = point!.x < whole.left + whole.width / 2 ? whole.left : whole.right;
+		const caret = end - start === text.length && text.length > 1 ? caretAt(point!.x, point!.y) : undefined;
+		if (caret && caret.node.nodeType === Node.TEXT_NODE && piece.contains(caret.node)) {
+			const rect = characterRect(caret.node as Text, caret.offset, point!.x, point!.y);
+			if (rect) at = caretEdge(caret.node as Text, caret.offset, rect);
+		}
+		box.classList.add('caret');
+		box.style.left = `${at - 1}px`;
+		box.style.top = `${whole.top}px`;
+		box.style.width = '2px';
+		box.style.height = `${whole.height}px`;
+		box.hidden = false;
+		return true;
+	};
+
 	const update = (): void => {
 		frame = 0;
 		const style = option.style();
@@ -71,6 +97,8 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 			return;
 		}
 		const target = document.elementFromPoint(point.x, point.y);
+		// math lights its own pieces as Character; as Caret, the bar goes where a click puts the cursor, as in text
+		if (style === 'Caret' && target?.closest('math') && showMathCaret(target)) return;
 		// text and code pieces that copy their source one to one; math and drawings have their own highlight.
 		// Inside a block that handles its own clicks, text it marks `data-oi-text` (a table's picked cell) lights too.
 		const own = target?.closest<HTMLElement>('[data-oi-text]');

@@ -14,7 +14,7 @@ export const boardModule: ModuleDefinition = {
 	name: 'Board',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.1',
 	title: 'Board',
 	explain:
 		'Blocks placed freely by X and Y, or next to a named point, with arrows between them (straight, curved, fishhook, equilibrium, retrosynthesis, crossed out) and text along the arrows. Boards hold Boards and shrink to fit narrow screens. The Chem module adds the drawing tool and its named points (atoms, lone pairs, bonds).',

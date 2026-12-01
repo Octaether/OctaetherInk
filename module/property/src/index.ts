@@ -783,7 +783,7 @@ export const propertyModule: ModuleDefinition = {
 	name: 'Property',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Property',
 	explain:
 		'A Property block holds the fields of a note (tags, dates, numbers, checkboxes, lists) as rows you edit in place, like Obsidian’s properties. It is written as plain Key: value lines, the basic types of YAML, so other tools can read it. Add one with + Add property under the title, /property, or Ctrl+;.',

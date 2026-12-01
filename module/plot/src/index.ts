@@ -144,16 +144,43 @@ const plotType: BlockTypeDefinition = {
 	plainText: (block) => block.body,
 };
 
+/** What keys do on a plot you clicked (Plot.* in Setting → Hotkey). */
+const plotCommandList = [
+	{ id: 'Plot.PanLeft', title: 'Plot: move the view left', key: ['ArrowLeft'] },
+	{ id: 'Plot.PanRight', title: 'Plot: move the view right', key: ['ArrowRight'] },
+	{ id: 'Plot.PanUp', title: 'Plot: move the view up', key: ['ArrowUp'] },
+	{ id: 'Plot.PanDown', title: 'Plot: move the view down', key: ['ArrowDown'] },
+	{ id: 'Plot.ZoomIn', title: 'Plot: zoom in', key: ['=', 'Shift+='] },
+	{ id: 'Plot.ZoomOut', title: 'Plot: zoom out', key: ['-'] },
+	{ id: 'Plot.ResetView', title: 'Plot: back to its own view', key: ['0'] },
+	{ id: 'Plot.EqualScale', title: 'Plot: equal units on both axes, or each its own', key: ['E'] },
+];
+
 export const plotModule: ModuleDefinition = {
 	kind: 'Module',
 	name: 'Plot',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.3.0',
 	title: 'Plot',
 	explain:
 		'Graphs like Desmos, one line each: y = f(x), x² + y² = 4, y < x, r = 1 + cos(θ), (cos t, sin t), points, sliders for numbers, and data from tables (lines, points, bars, areas, totals by month, trend lines). In 3D: z = f(x, y), implicit surfaces, curves, and points. Drag, zoom, and turn them, or fix the view.',
 	use: ['TableData'],
+	activate(host) {
+		// keys for the plot you clicked, yours to change in Setting → Hotkey (they act only on a plot)
+		const cleanupList = plotCommandList.map((command) =>
+			host.registerCommand({
+				id: command.id,
+				title: command.title,
+				key: command.key,
+				when: 'Plot',
+				run: () => void import('./view').then((module) => module.focusedPlot?.runCommand(command.id)),
+			}),
+		);
+		return () => {
+			for (const cleanup of cleanupList) cleanup();
+		};
+	},
 	settingList: [
 		{ id: 'Plot.Interactive', title: 'Interactive plots', type: 'Toggle', default: true, explain: 'Plots can be dragged, zoomed, and turned unless they say Interactive: False. Off: every plot shows exactly its X and Y.' },
 		{ id: 'Plot.Height', title: 'Height', type: 'Choice', choiceList: ['14em', '20em', '26em', '32em'], default: '20em', explain: 'How tall a plot is, unless it says Height.' },

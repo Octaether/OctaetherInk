@@ -2,25 +2,29 @@
 // Popups are marked data-oi-keep-editor so using them doesn't close the block editor.
 
 import { escapeHtml, lookup, t } from '@octaether/core-sdk';
-import { icon } from './icon';
+import { icon, markIcon } from './icon';
 
 export interface MenuItem {
 	title: string;
 	/** A short line under the title saying what it does. */
 	explain?: string;
-	/** A short glyph, or one of our SVG icons (trusted markup from this app). */
+	/** A short glyph, or trusted markup from this app: one of our SVG icons, or MathML the Math module drew. */
 	icon?: string;
 	/** Right-aligned hint, usually the hotkey. */
 	hint?: string;
 	keywordList?: readonly string[];
 	danger?: boolean;
 	separatorBefore?: boolean;
+	/** The menu stays open after it runs (a switch, a choice), redrawn from the option's `refresh`. */
+	stay?: boolean;
 	run?(): void;
 	itemList?: MenuItem[];
 	/** A heading the item sits under (the module that gives a block); with a search, shown at the right instead. */
 	group?: string;
 	/** The title is a name of yours (a vault, a note, a column), or already in your language: shown as it is. */
 	literal?: boolean;
+	/** An × at the row's end (on hover) that takes the item off a list; the menu stays open without it. */
+	remove?: { title: string; run(): void };
 }
 
 export interface MenuOption {
@@ -34,6 +38,8 @@ export interface MenuOption {
 	free?: boolean;
 	emptyText?: string;
 	onClose?(): void;
+	/** The items anew after one that stays runs (a check moved). */
+	refresh?(): MenuItem[];
 }
 
 function layer(): HTMLElement {
@@ -109,11 +115,21 @@ export class Menu {
 	place(x: number, y: number, above = y): void {
 		this.element.style.left = `${x}px`;
 		this.element.style.top = `${y}px`;
+		this.element.style.maxHeight = '';
 		const rect = this.element.getBoundingClientRect();
 		const width = document.documentElement.clientWidth;
 		const height = document.documentElement.clientHeight;
 		if (rect.right > width - 8) this.element.style.left = `${Math.max(8, width - rect.width - 8)}px`;
-		if (rect.bottom > height - 8) this.element.style.top = `${Math.max(8, above - rect.height - 4)}px`;
+		if (rect.bottom <= height - 8) return;
+		// no room below: above, if it fits there; else on the roomier side, shorter (it scrolls), never over
+		// what is between (the line being typed)
+		const roomBelow = height - 8 - y;
+		const roomAbove = above - 4 - 8;
+		if (rect.height <= roomAbove || roomAbove > roomBelow) {
+			const shown = Math.min(rect.height, roomAbove);
+			if (shown < rect.height) this.element.style.maxHeight = `${Math.max(80, shown)}px`;
+			this.element.style.top = `${Math.max(8, above - 4 - shown)}px`;
+		} else this.element.style.maxHeight = `${Math.max(80, roomBelow)}px`;
 	}
 
 	setQuery(query: string): void {
@@ -150,6 +166,19 @@ export class Menu {
 			case 'ArrowUp':
 				this.move(-1);
 				return true;
+			// a long list (the math symbols): a page at a time, or to either end
+			case 'PageDown':
+			case 'PageUp':
+			case 'Home':
+			case 'End': {
+				if (this.visibleList.length === 0) return false;
+				const last = this.visibleList.length - 1;
+				const at = Math.max(0, this.active);
+				this.active = event.key === 'Home' ? 0 : event.key === 'End' ? last : Math.min(last, Math.max(0, at + (event.key === 'PageDown' ? 8 : -8)));
+				this.render();
+				this.rowOf(this.active)?.scrollIntoView({ block: 'nearest' });
+				return true;
+			}
 			case 'Enter':
 			case 'Tab':
 				if (this.active < 0) return false;
@@ -201,14 +230,41 @@ export class Menu {
 			this.openChild(this.active);
 			return;
 		}
+		let root: Menu = this;
+		while (root.parent) root = root.parent;
+		if (item.stay && root.option.refresh) {
+			// a switch: the menu stays for the next one, its checks redrawn once the change has landed
+			item.run?.();
+			requestAnimationFrame(() => {
+				if (!root.closed) root.replace(root.option.refresh!());
+			});
+			return;
+		}
 		closeAllMenu();
 		item.run?.();
 	}
+
+	/** New items in place, where the pointer was; an open submenu takes its own new items. */
+	replace(itemList: MenuItem[]): void {
+		const active = this.active;
+		this.itemList.splice(0, this.itemList.length, ...itemList);
+		this.setQuery(this.query);
+		this.active = Math.min(active, this.visibleList.length - 1);
+		this.render();
+		if (!this.child) return;
+		const next = this.visibleList[this.childIndex]?.itemList;
+		if (next) this.child.replace(next);
+		else this.child.close();
+	}
+
+	private childIndex = -1;
 
 	private openChild(index: number): void {
 		const item = this.visibleList[index];
 		const row = this.rowOf(index);
 		if (!item?.itemList || !row) return;
+		if (this.child && this.childIndex === index) return;
+		this.childIndex = index;
 		this.child?.close();
 		const rect = row.getBoundingClientRect();
 		this.child = new Menu(item.itemList, { x: rect.right - 4, y: rect.top - 4 }, this);
@@ -241,9 +297,10 @@ export class Menu {
 				const heading = grouped && item.group !== lastGroup ? `<div class="menu-group" role="presentation">${escapeHtml(item.group!)}</div>` : '';
 				lastGroup = item.group;
 				const hint = item.hint ?? (!grouped && item.group ? item.group : undefined);
-				const glyph = item.icon ? (item.icon.startsWith('<svg') ? item.icon : `<span class="menu-glyph">${escapeHtml(item.icon)}</span>`) : '<span class="menu-glyph"></span>';
+				// an icon of ours (SVG), a symbol drawn as math (MathML from the Math module), or a glyph
+				const glyph = item.icon ? (item.icon.startsWith('<svg') ? item.icon : item.icon.startsWith('<math') ? `<span class="menu-glyph menu-glyph-math">${item.icon}</span>` : `<span class="menu-glyph">${escapeHtml(item.icon)}</span>`) : '<span class="menu-glyph"></span>';
 				const title = item.explain ? `<span class="menu-title">${escapeHtml(item.title)}<span class="menu-explain">${escapeHtml(item.explain)}</span></span>` : `<span class="menu-title">${escapeHtml(item.title)}</span>`;
-				return `${heading}${item.separatorBefore && index > 0 && !heading ? '<div class="menu-separator"></div>' : ''}<div class="menu-item${grouped ? ' menu-item-grouped' : ''}${index === this.active ? ' active' : ''}${item.danger ? ' danger' : ''}" role="menuitem" data-index="${index}">${glyph}${title}${hint ? `<span class="menu-hint">${escapeHtml(hint)}</span>` : ''}${item.itemList ? `<span class="menu-chevron">${icon.Chevron}</span>` : ''}</div>`;
+				return `${heading}${item.separatorBefore && index > 0 && !heading ? '<div class="menu-separator"></div>' : ''}<div class="menu-item${grouped ? ' menu-item-grouped' : ''}${index === this.active ? ' active' : ''}${item.danger ? ' danger' : ''}" role="menuitem" data-index="${index}">${glyph}${title}${hint ? `<span class="menu-hint">${escapeHtml(hint)}</span>` : ''}${item.itemList ? `<span class="menu-chevron">${icon.Chevron}</span>` : ''}${item.remove ? `<button type="button" class="menu-remove" data-remove="${index}" title="${escapeHtml(t(item.remove.title))}" aria-label="${escapeHtml(t(item.remove.title))}">${markIcon.Cross}</button>` : ''}</div>`;
 			})
 			.join('');
 		for (const row of this.listElement.querySelectorAll<HTMLElement>('.menu-item')) {
@@ -257,7 +314,17 @@ export class Menu {
 			});
 			// pointerdown keeps the text selection and the editor focus
 			row.addEventListener('pointerdown', (event) => event.preventDefault());
-			row.addEventListener('click', () => {
+			row.addEventListener('click', (event) => {
+				const remove = (event.target as Element).closest<HTMLElement>('[data-remove]');
+				if (remove) {
+					// off the list: the row goes, the menu stays open
+					const item = this.visibleList[index]!;
+					item.remove?.run();
+					const at = this.itemList.indexOf(item);
+					if (at >= 0) this.itemList.splice(at, 1);
+					this.setQuery(this.query);
+					return;
+				}
 				this.active = index;
 				this.runActive();
 			});

@@ -165,7 +165,7 @@ export const calendarModule: ModuleDefinition = {
 	name: 'Calendar',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.0.0',
+	version: '1.2.0',
 	title: 'Calendar',
 	explain:
 		'Calendars with Month, Week, Day, and Agenda views. Click or drag to make an event, drag to move, its edge to resize, Alt + drag to copy. Events repeat (on some weekdays, until a day) and skip days for breaks; one can move by itself or with the ones after it. Events live in the calendar, or as notes of their own (Start in their properties), and tables with dates show too.',

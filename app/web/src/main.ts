@@ -40,7 +40,7 @@ import { Sidebar } from './sidebar';
 import { SourceEditor } from './source-editor';
 import { StartScreen } from './start-screen';
 import { StatusBar } from './status-bar';
-import { createId, forgetRecent, lastEntry, readJson, recentList, rememberRecent, storageKey, writeJson } from './storage';
+import { createId, forgetRecent, lastEntry, onRecentChange, readJson, recentList, rememberRecent, storageKey, writeJson } from './storage';
 import { TabBar } from './tab-bar';
 import { markEnabled, markPage, pageMarkChanged } from './page-mark';
 import { installCustomCss } from './custom-css';
@@ -140,6 +140,7 @@ const service: HostService = {
 	},
 	registerTheme: (theme) => themeRegistry.register(theme),
 	setting: (id) => setting.get(id),
+	setSetting: (id, value) => setting.set(id, value),
 	theme: () => themeContext(themeRegistry.current()),
 	// a plugin choosing a theme chooses it as you would: saved, and shown in Appearance
 	applyTheme: (name, option) => app.chooseTheme(name, option),
@@ -275,7 +276,11 @@ app.applySavedTheme();
 const noteElement = element<HTMLDivElement>('note');
 const pageElement = element('page');
 const host = new RenderHost(noteElement, registry, themeRegistry);
+// blocks far off screen wait to be laid out and drawn (a long note with many plots opens at once)
+host.setLazy(true);
 host.onTheme(() => app.paintPage());
+// the notes of the last few tabs stay drawn, so switching back to one shows it at once
+host.setKeep(6);
 
 
 // ---------------------------------------------------------------- workspace
@@ -388,6 +393,23 @@ Object.assign(
 installMediaDrop(app);
 installNoteTarget(app);
 installAppUpdate(app);
+// a setup just imported (the app started again with it): said so, with Undo
+try {
+	if (sessionStorage.getItem('OctaetherInk.SetupImported') !== null) void import('./setup-file').then((module) => module.announceImport());
+} catch {
+	// no session storage: nothing was imported in this tab
+}
+// typing math: the \ list, symbols and shortcuts as you type, Tab through places and cells (after the keyboard's
+// menu keys). Its code loads when a field math is typed in takes the focus, so the first start stays small
+let mathAssist: Promise<void> | undefined;
+document.addEventListener(
+	'focusin',
+	(event) => {
+		if (mathAssist || !(event.target as Element | null)?.matches?.('textarea.oi-source, input.oi-plot-line')) return;
+		mathAssist = import('./math-assist').then((module) => module.installMathAssist({ setting: (id) => setting.get(id), enabled: () => registry.isEnabled('Math') }));
+	},
+	true,
+);
 
 // ---------------------------------------------------------------- views
 
@@ -588,6 +610,7 @@ const startScreen = new StartScreen(element('startScreen'), {
 	openRecent: (entry) => void app.openRecent(entry, true),
 	removeRecent: (entry) => forgetRecent(entry.id),
 	recentList,
+	onRecentChange,
 	hotkeyText,
 });
 
@@ -907,6 +930,9 @@ workspace.subscribe((event) => {
 		void customCss.reload();
 	} else if (event === 'Note') {
 		showTab();
+		// a note whose tabs all closed isn't kept drawn
+		const openSet = new Set(workspace.openNoteList().map((note) => note.model));
+		host.release((model) => openSet.has(model));
 		// the file tree opens the folders above the note (or file), as VS Code's explorer does
 		const note = workspace.note;
 		const shown = workspace.file ?? (note && !note.external ? note.path : undefined);
@@ -1174,7 +1200,8 @@ const gutterControl = setupGutter({
 const hoverControl = setupHoverHighlight({
 	host,
 	style: () => (registry.extension(themeLibraryExtension) ? app.hoverStyleOf(themeRegistry.current().token['Hover.Style']) : setting.get('Appearance.HoverHighlight') === false ? 'None' : 'Character'),
-	enabled: () => viewMode === 'Edit' && !document.body.classList.contains('dragging'),
+	// (nor while a block moves a part of itself, a plot's line)
+	enabled: () => viewMode === 'Edit' && !document.body.classList.contains('dragging') && !gutterControl.innerDrag(),
 });
 setupFormatBar({
 	session,

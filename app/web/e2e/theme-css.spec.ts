@@ -2,6 +2,8 @@
 // load in; nothing in it loads from the web; safe mode turns it off and its notice can't be hidden;
 // the public names (Hook 1) are on the page, and a block whose module is off isn't one a rule reaches.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { click, noError, openEditor, openNote, openSetting, start, undo } from './helper';
 
@@ -67,6 +69,35 @@ test('a snippet: over the theme and the blocks’ styles, in any order; nothing 
 	await row.locator('input[data-snippet-on]').uncheck({ force: true });
 	await page.waitForTimeout(400);
 	expect(await page.evaluate(() => getComputedStyle(document.querySelector('#page')!).getPropertyValue('--oi-color-accent').trim())).not.toBe('rgb(1, 2, 3)');
+	noError(errorList);
+});
+
+test('the Theme guide’s CSS samples: each passes the filter whole and does what the guide says', async ({ page }) => {
+	// the samples as written in the guide note (each a `Code: CSS` block), in English and Chinese alike
+	const sampleOf = (path: string) =>
+		[...readFileSync(join(import.meta.dirname, '../../../sample/Guide', path), 'utf8').matchAll(/^Code: CSS\n((?:\t.*\n)+)/gm)].map((match) => (match[1] ?? '').replace(/^\t/gm, ''));
+	const sampleList = sampleOf('Basic/Theme.oi');
+	expect(sampleList).toHaveLength(6);
+	expect(sampleOf('zh-Hans/Basic/Theme.oi')).toEqual(sampleList);
+	const map = Object.fromEntries(sampleList.map((css, index) => [`Sample${index + 1}`, css]));
+	await page.addInitScript((map) => localStorage.setItem('OctaetherInk.Snippet', JSON.stringify(map)), map);
+	const errorList = await start(page, { setting: { 'Appearance.Snippet': Object.keys(map), 'Theme.Mode': 'Dark' } });
+	await openNote(page, 'Basic/Theme.oi');
+	await page.locator('.oi-text h2').first().waitFor();
+	await page.waitForTimeout(400);
+	const style = (selector: string, property: string) => page.evaluate(({ selector, property }) => getComputedStyle(document.querySelector(selector)!).getPropertyValue(property), { selector, property });
+	expect(await style('.oi-text h2', 'border-bottom-width')).toBe('1px');
+	expect(await style('[data-oi-part="Page"][data-oi-tag~="Guide"]', 'border-top-width')).toBe('6px');
+	expect(await style('[data-oi-part="TreeRow"][data-kind="Folder"]', 'font-weight')).toBe('600');
+	expect(await style('.oi-code', 'border-left-width')).toBe('3px');
+	expect(await page.locator('[data-oi-part="StatusBar"]').isVisible()).toBe(false);
+	await openNote(page, 'Block/Plot.oi');
+	await page.locator('[data-oi-block="Plot"]').first().waitFor();
+	expect(await style('[data-oi-block="Plot"]', 'box-shadow')).not.toBe('none');
+	// nothing taken out of any of them
+	await openSetting(page, 'Appearance');
+	await page.locator('.snippet-row[data-snippet="Sample1"]').waitFor();
+	await expect(page.locator('.snippet-report')).toHaveCount(0);
 	noError(errorList);
 });
 

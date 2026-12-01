@@ -12,7 +12,7 @@ export type MathNode =
 	| { kind: 'Row'; childList: MathNode[]; span: Span }
 	| { kind: 'Identifier'; text: string; normal: boolean; function?: boolean; limit?: Limit; span: Span }
 	| { kind: 'Number'; text: string; span: Span }
-	| { kind: 'Operator'; text: string; stretchy?: boolean; large?: boolean; limit?: Limit; size?: string; fence?: 'Open' | 'Close' | 'Middle'; span: Span }
+	| { kind: 'Operator'; text: string; stretchy?: boolean; large?: boolean; integral?: boolean; limit?: Limit; size?: string; fence?: 'Open' | 'Close' | 'Middle'; span: Span }
 	| { kind: 'Text'; text: string; bold?: boolean; italic?: boolean; span: Span }
 	| { kind: 'Space'; width: string; span: Span }
 	/** `chosen`: placed by the writer (`^^`, `__`, \limits, \nolimits), so a block's Limit leaves it be. */

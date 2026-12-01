@@ -293,12 +293,24 @@ export class Sidebar {
 			}
 		};
 		walk('', 0);
+		// a redraw while naming (the folder watcher hears the folder just made) keeps the field as typed:
+		// the old field is dropped quietly, so its blur doesn't count as clicking away
+		const before = this.tree.querySelector<HTMLInputElement>('.tree-rename');
+		const kept = before && this.renamePath !== undefined ? { value: before.value, defaultValue: before.defaultValue, start: before.selectionStart, end: before.selectionEnd, focused: document.activeElement === before } : undefined;
+		if (before) before.dataset.dropped = '';
 		this.tree.innerHTML = rowList.length > 0 ? rowList.join('') : `<div class="tree-empty">${escapeHtml(t('No note yet. Make one with the button above or Alt+N.'))}</div>`;
 		const input = this.tree.querySelector<HTMLInputElement>('.tree-rename');
 		if (input) {
-			input.focus();
-			input.select();
+			if (kept && kept.defaultValue === input.defaultValue) {
+				input.value = kept.value;
+				if (kept.focused) input.focus();
+				input.setSelectionRange(kept.start, kept.end);
+			} else {
+				input.focus();
+				input.select();
+			}
 			const finish = (how: 'Enter' | 'Escape' | 'Blur'): void => {
+				if (input.dataset.dropped !== undefined) return;
 				const path = this.renamePath;
 				if (path === undefined) return;
 				this.renamePath = undefined;

@@ -128,7 +128,8 @@ async function arrowNear(root: Locator, selector: string, near: { x: number; y: 
 test('on the page, an arrow follows a block Alt-dragged on its Board before it is let go', async ({ page }) => {
 	const errorList = await start(page);
 	await openNote(page, 'Block/Chemistry.oi');
-	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').first();
+	// the mechanism's Board (the one with the hydroxide)
+	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').filter({ has: page.locator('text.oi-chem-atom', { hasText: /^OH/ }) }).first();
 	await board.locator('.oi-arrow-svg path').first().waitFor({ state: 'attached' });
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	await page.waitForTimeout(300);
@@ -196,7 +197,8 @@ async function leavingGroup(root: Locator, pathSelector: string): Promise<{ box:
 test('the leaving group arrow arcs up from the bond and comes down onto Br, and its bend handle drags its Curve', async ({ page }) => {
 	const errorList = await start(page);
 	await openNote(page, 'Block/Chemistry.oi');
-	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').first();
+	// the mechanism's Board (the one with the hydroxide)
+	const board = page.locator('#note .oi-frame[data-oi-type="Board"]').filter({ has: page.locator('text.oi-chem-atom', { hasText: /^OH/ }) }).first();
 	// (a straight arrow's path has no height, so it counts as hidden: wait for it to be there)
 	await board.locator('.oi-arrow-svg path').first().waitFor({ state: 'attached' });
 	// fonts in, and the Board laid out again for them

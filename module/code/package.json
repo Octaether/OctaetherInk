@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/module-code",
-	"version": "0.1.0",
+	"version": "1.2.0",
 	"private": true,
 	"description": "OI Code module: Jupyter-like code cells with own highlighter and theme tokens",
 	"license": "MIT",
