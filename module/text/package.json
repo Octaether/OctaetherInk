@@ -1,13 +1,14 @@
 {
 	"name": "@octaether/module-text",
-	"version": "1.2.0",
+	"version": "1.4.0",
 	"private": true,
 	"description": "OI Text module (core): Markdown paragraphs, headings, lists, tags, links, spans, inline math",
 	"license": "MIT",
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./outline": "./src/outline.ts"
 	},
 	"dependencies": {
 		"@octaether/core-format": "*",

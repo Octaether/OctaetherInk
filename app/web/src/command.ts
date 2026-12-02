@@ -1,6 +1,7 @@
 // The app's commands, their default keys, and your macros.
 
 import { platform } from './platform';
+import { version as appVersion } from '../../../package.json';
 import { type PropertyValue } from '@octaether/core-format';
 import { type HotkeyBinding, duplicateBlock, isApplePlatform, moveBlock } from '@octaether/core-edit';
 import { type CommandDefinition, t, tr } from '@octaether/core-sdk';
@@ -19,7 +20,9 @@ export const apple = isApplePlatform();
 
 /** `Mod+Shift+M` → `Ctrl+Shift+M` (or `⌘⇧M` style on Apple devices). */
 export function keyText(key: string): string {
-	return apple ? key.replace(/Mod/g, '⌘').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '') : key.replace(/Mod/g, 'Ctrl');
+	// (a click is written as one: Left-click, Middle-click, Right-click)
+	const word = key.replace(/(Left|Middle|Right)Click/g, '$1-click');
+	return apple ? word.replace(/Mod/g, '⌘').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '') : word.replace(/Mod/g, 'Ctrl');
 }
 
 /** The app's own default keys (modules and plugins add their commands' own). */
@@ -55,6 +58,13 @@ return [
 	{ key: 'Mod+Shift+M', command: 'Format.Math' },
 	{ key: 'Mod+K', command: 'Format.Link' },
 	{ key: 'Mod+D', command: 'Block.Duplicate' },
+	{ key: 'Mod+/', command: 'Block.EditAsText' },
+	// the link the cursor is in, or the one clicked (a click is a key too)
+	{ key: 'Alt+Enter', command: 'Link.OpenHere' },
+	{ key: 'Mod+LeftClick', command: 'Link.OpenHere' },
+	{ key: 'Alt+Shift+Enter', command: 'Link.OpenBehind' },
+	{ key: 'Mod+Shift+LeftClick', command: 'Link.OpenBehind' },
+	{ key: 'MiddleClick', command: 'Link.OpenBehind' },
 	{ key: 'Alt+ArrowUp', command: 'Block.MoveUp' },
 	{ key: 'Alt+ArrowDown', command: 'Block.MoveDown' },
 	{ key: 'Mod+Shift+L', command: 'Theme.Cycle' },
@@ -147,7 +157,7 @@ export function installCommand(app: AppContext): CommandApi {
 		{ id: 'Vault.Close', title: 'Close the vault', run: () => void app.closeVault() },
 		{ id: 'Trash.Open', title: 'Open the trash', run: () => app.openTrash() },
 		// your whole setup as one file (settings, hotkeys, themes, snippets), and back in on another device
-		{ id: 'Setup.Export', title: 'Export your setup as a file', run: () => void Promise.all([import('./setup-file'), import('../../../package.json')]).then(([module, info]) => module.exportSetup(info.version)) },
+		{ id: 'Setup.Export', title: 'Export your setup as a file', run: () => void import('./setup-file').then((module) => module.exportSetup(appVersion)) },
 		{ id: 'Setup.Import', title: 'Import a setup file', run: () => void import('./setup-file').then((module) => module.importSetup()) },
 		{ id: 'Command.Palette', title: 'Open the command palette', run: () => openCommandPalette(commandRegistry, app.hotkeyText) },
 		{ id: 'Setting.Open', title: 'Open Setting', explain: 'Argument: a page (Editor, Appearance, or Module:AI for a module’s or plugin’s own)', run: (argument) => app.openSetting(typeof argument === 'string' && argument ? argument : undefined) },
@@ -218,6 +228,20 @@ export function installCommand(app: AppContext): CommandApi {
 			},
 		},
 		{ id: 'Block.Delete', title: 'Delete the block', run: () => activeKey() && app.deleteBlock(activeKey()!) },
+		{
+			id: 'Block.EditAsText',
+			title: 'Edit the block as text',
+			explain: 'Its own text in place (a table’s lines, a column with its blocks); again to go back',
+			run: () => {
+				// the block typed in or selected, else the one the focus is in (a table's cells)
+				const key = activeKey() ?? (document.activeElement ? app.host.keyAt(document.activeElement) : undefined);
+				if (app.viewMode === 'Edit' && key) app.session.editAsText(key);
+			},
+		},
+		// the link the cursor is in (the link card's Open, from the keyboard)
+		{ id: 'Link.OpenHere', title: 'Open the link here', explain: 'The link clicked, or the one the cursor is in', run: () => void app.openLinkAtCursor('ThisTab') },
+		{ id: 'Link.OpenNewTab', title: 'Open the link in a new tab', explain: 'The link clicked, or the one the cursor is in', run: () => void app.openLinkAtCursor('NewTab') },
+		{ id: 'Link.OpenBehind', title: 'Open the link in a tab behind', explain: 'The link clicked, or the one the cursor is in; the note you are in stays in front', run: () => void app.openLinkAtCursor('TabBehind') },
 		{ id: 'Block.Duplicate', title: 'Duplicate the block', run: () => app.model() && activeKey() && duplicateBlock(app.model()!, activeKey()!) },
 		{ id: 'Block.MoveUp', title: 'Move the block up', run: () => app.model() && activeKey() && moveBlock(app.model()!, activeKey()!, -1) },
 		{ id: 'Block.MoveDown', title: 'Move the block down', run: () => app.model() && activeKey() && moveBlock(app.model()!, activeKey()!, 1) },

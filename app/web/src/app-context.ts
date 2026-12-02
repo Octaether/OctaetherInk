@@ -18,10 +18,11 @@ import type { KeyboardApi } from './keyboard';
 import type { NoteHead } from './note-head';
 import type { NoteMenuApi } from './note-menu';
 import type { NoteOpenApi } from './note-open';
+import type { LinkCardApi } from './link-card';
 import type { PanelApi } from './panel';
 import type { SettingStore } from './setting-store';
 import type { Sidebar } from './sidebar';
-import type { SourceEditor } from './source-editor';
+import type { SourceView } from './source-editor';
 import type { StartScreen } from './start-screen';
 import type { StatusBar } from './status-bar';
 import type { TabBar } from './tab-bar';
@@ -59,7 +60,7 @@ export interface AppCore {
 	/** Source, Edit, or Read, in the pane with the focus. */
 	readonly viewMode: ViewMode;
 	/** The Source view's editor, while it is shown. */
-	readonly sourceEditor: SourceEditor | undefined;
+	readonly sourceEditor: SourceView | undefined;
 	/** The note shown last, for a plugin's page in front of it (what the AI's chat is about). */
 	readonly lastNote: OpenNote | undefined;
 	/** The workspace and the note's renderer exist (the page can be painted). */
@@ -89,4 +90,4 @@ export interface AppCore {
 }
 
 /** The app's parts and every feature's functions. */
-export type AppContext = AppCore & PanelApi & ChromeThemeApi & VaultOpenApi & NoteOpenApi & FileViewApi & AppExtensionApi & ColorMenuApi & BlockActionApi & CommandApi & KeyboardApi & NoteMenuApi & TrashApi;
+export type AppContext = AppCore & PanelApi & ChromeThemeApi & VaultOpenApi & NoteOpenApi & LinkCardApi & FileViewApi & AppExtensionApi & ColorMenuApi & BlockActionApi & CommandApi & KeyboardApi & NoteMenuApi & TrashApi;

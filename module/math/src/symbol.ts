@@ -87,8 +87,9 @@ export const unicodeCommandMap: Readonly<Record<string, string>> = (() => {
 
 /** name → [accent character, stretchy]. */
 export const overAccentMap: Readonly<Record<string, readonly [string, boolean]>> = {
-	// the font's small accents (ˆ ˜ ˉ, not ^ ~ ¯, which sit high and large); the wide ones stretch from ^ and ~
-	hat: ['ˆ', false], widehat: ['^', true], check: ['ˇ', false], tilde: ['˜', false], widetilde: ['~', true],
+	// the font's small accents (ˆ ˜ ˉ, not ^ ~ ¯, which sit high and large); \widehat stretches from the combining
+	// hat (the wide forms math fonts give it), \widetilde from ~; \overline and \underline are drawn as rules (mathml.ts)
+	hat: ['ˆ', false], widehat: ['̂', true], check: ['ˇ', false], tilde: ['˜', false], widetilde: ['~', true],
 	acute: ['´', false], grave: ['`', false], dot: ['˙', false], ddot: ['¨', false], breve: ['˘', false],
 	bar: ['ˉ', false], vec: ['→', false], mathring: ['˚', false], overline: ['‾', true],
 	overrightarrow: ['→', true], overleftarrow: ['←', true], overleftrightarrow: ['↔', true],

@@ -22,7 +22,7 @@
 
 ![A note about the SN2 reaction in a vault: file sidebar, properties at the top, a callout, and an electron-pushing mechanism](doc/Edit.png)
 
-> **Current version: 1.3.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
+> **Current version: 1.4.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
 
 ## Contents
 
@@ -236,28 +236,34 @@ An imported `.zip` is checked first: paths that leave the vault or can't be file
 
 | View | What you see | Use it for |
 |---|---|---|
-| **Edit** (default) | Rendered blocks. Click anywhere and that block turns into its own source **at that spot**, header included (`Math: x^2`), with an outline (the block around it dashed) | Writing |
-| **Source** | The whole `.oi` file, like VS Code: line numbers, colors, `Tab` indents lines | Big edits, repairs, pasting |
+| **Edit** (default) | Rendered blocks. Click anywhere and that block turns into its own source **at that spot**, header included (`Math: x^2`), with an outline (the block around it dashed); a paragraph stays as it looks while you type in it (live preview) | Writing |
+| **Source** | The whole `.oi` file, like VS Code: line numbers, colors, a block's lines folded under its header, `Tab` indents lines, math typing in Math blocks | Big edits, repairs, pasting |
 | **Read** | Rendered blocks that never turn into text; links, tags, and to‑dos still work | Reading, presenting |
 
 ![The Source view](doc/Source.png)
 
+**Live preview:** a paragraph you type in looks as it does on the page: bold words bold, links as links, headings at their size, bullets and to‑do boxes drawn, `{Math: x^2}` drawn. The marks (`**`, `[`, `](…)`) show only while the cursor is in them, and `{Math: …}` opens as its text in the line, with a box above the line drawing it as you type. *Setting → Editor → Live preview* off gives the plain Markdown.
+
+**Links and copying:** in the Edit view a click on a link puts the cursor in it to edit it, and the **link card** stands over it: where it goes (a note, a file, `example.org/page`, or "No note … yet"), **Open** (**Create** for a note not made yet, **Search** for a `#tag`), the other way (⧉), *Copy the link*, and *Remove the link* (its text stays). The same on a phone, where there is no Ctrl: tap the link, then Open. `Ctrl+click` opens it here, `Ctrl+Shift+click` and a middle-click in a tab behind, and `Alt+Enter` / `Alt+Shift+Enter` open the link the cursor is in: these are the keys of three commands, *Open the link here*, *in a new tab*, and *in a tab behind*, and a click is a key of theirs like any other (recorded in *Setting → Hotkey* with the button and keys held, and written by its button: `Mod+LeftClick`, `MiddleClick`, `RightClick`, or a plain `LeftClick`, which then opens links instead of editing them; a right-click not bound gives the block's menu). The card's Open does what `Ctrl+click` does, its second button what `Ctrl+Shift+click` does, and a click in the Read view opens as `Ctrl+click` does. Text selected on the page copies as the note's own text: Markdown, an equation's TeX, whole blocks with their headers; `Ctrl+X` takes it out as one step.
+
+**Edit as text** (`Ctrl+/`, or *Edit as text* in the block menu): any block's own text in place, its drawing kept beside it: a table's lines, a calendar's events, a column with the blocks in it. `Ctrl+/` again goes back; in a paragraph it switches between the live look and the plain Markdown.
+
 **Blocks**
 
 - `Enter` at the end of a line makes a new block, `Backspace` at the start joins it with the one above, `Tab`/`Shift+Tab` nest and un‑nest.
-- **A block starts with its type and a colon** (`Math: x^2`, or `Code: Python` with the code indented below); settings go in braces before the colon (`Callout {Kind: Tip}: Title`). A header or an alias (three backticks, `$$`) typed alone in a paragraph, then `Enter`, turns it into that block.
+- **A block starts with its type and a colon** (`Math: x^2`, or `Code: Python` with the code indented below); settings go in braces before the colon (`Callout {Kind: Tip}: Title`). A header or an alias (three backticks, `$$`) typed alone in a paragraph, then `Enter`, turns it into that block; `Math: ` with its space does it at once, for a type whose header line holds what it says (Math, Chem; not `Code: Python`, which names a language), and `Ctrl+Z` gives the text back. Text that reads as blocks, pasted on an empty line, becomes those blocks.
 - **`/` on an empty line** opens the block menu, each entry under the module that gives it; typing searches them.
 - **Settings every block takes:** `Color`, `Background`, `Font` (a family, or a theme's role: `Body`, `Heading`, `UI`, `Code`, `Math`), `Size`, `Weight`, `Width`, `Align`, `Padding`, `Margin`, `Border`, `Radius` (a length, or a kind of corner from the theme: `Radius: Card`), `Theme`, `Wide` ([§5.5](#55-reserved-block-properties-the-envelope-owned-by-the-host)).
 - **Undo and redo work everywhere** (`Ctrl+Z`, `Ctrl+Shift+Z`): while typing, on the page, for renames, and for settings.
 
 **Moving blocks**
 
-- **Hold `Alt` (`Option` on a Mac) and drag** any block from anywhere on it. While `Alt` is held the block under the pointer is outlined with its type, and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back. On a free Board the block moves under the pointer (or the finger, after a hold), out past the Board's edge too (to grow it; more room at the sides than above and below), and the arrows to it and blocks placed next to it follow as it goes, the Board keeping its size meanwhile.
+- **Hold `Alt` (`Option` on a Mac) and drag** any block from anywhere on it. While `Alt` is held the block under the pointer is outlined with its type (over a part that `Alt` + drag takes on its own, that part, named: a table's cell or the cells picked, a plot's entry, a calendar's event), and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back. On a free Board the block moves under the pointer (or the finger, after a hold), out past the Board's edge too (to grow it; more room at the sides than above and below), and the arrows to it and blocks placed next to it follow as it goes, the Board keeping its size meanwhile.
 - **`Esc`** while writing selects the whole block, `Esc` again the block around it; a selected block drags from anywhere. **On touch**, hold a block, then drag it (let go without moving for its menu).
 - **Where it lands:** a line shows the spot. Over a block's middle it goes inside; **on its left or right edge the two go side by side** in columns (an emptied column goes away). On a board a block lands where you drop it; on a Masonry wall a card goes before or after the nearest.
 - The `⋮⋮` handle and `+` come back with *Setting → Editor → Show the block handle*.
 
-**A block's menu** (right‑click, or long‑press on touch): *Turn into*, *Add block below*, *Full width* (a top‑level block wider than the text, `Wide: True`), **Theme** (this block in a theme of its own, see [5. Theme](#5-theme)), *Save as picture*, *Add column left/right*, *Duplicate*, *Move up/down*, *Nest*, *Move out*, *Copy as OI text*, *Ask AI*, *Delete*.
+**A block's menu** (right‑click, or long‑press on touch): *Turn into*, *Ask AI*, *Edit as text*, *Add block below*, *Full width* (a top‑level block wider than the text, `Wide: True`), **Theme** (this block in a theme of its own, see [5. Theme](#5-theme)), *Save as picture*, *Add column left/right*, *Duplicate*, *Move up/down*, *Nest*, *Move out*, *Copy as OI text*, *Delete*.
 
 **Text** is Markdown. Select text for the format bar (bold, italic, strikethrough, highlight, code, math, link, color); with text selected, `Delete` removes it and typing replaces it. Obsidian's `> [!tip] Title` is a callout. The character under the pointer is lit, so you see where a click lands (*Setting → Appearance*).
 
@@ -303,8 +309,9 @@ The welcome guide has a note for each block. What each holds, in short:
 #### Table
 
 - **Rows kept as CSV in the note**, with an optional **title** (first in the bar) that plots, calendars, and other notes find it by.
-- **Picking, as in a spreadsheet:** a click picks a cell, and a click on the cell already picked types in it with the caret where you clicked (its text lights character by character as you point, as text does); typing on a picked cell replaces it, `Enter` or `F2` types at its end (`Tab`, arrows move). Drag across cells, or `Shift`+click, for a range with its count, sum, and average. A row's handle picks the whole row and a column's name the whole column (`Shift`+click for several, `Shift`+`Space` and `Ctrl`+`Space` from the keyboard); a click on what is picked opens its menu, as a right‑click does anywhere: clear, insert rows above or below, duplicate, delete rows or columns. `Delete` empties picked cells and takes picked rows or columns out (a CSV's; a table of notes keeps its notes), one undo step. Paste rows from a spreadsheet; drag a row by its handle or a column by its name. *New* adds a row; **+** adds a column with its type.
-- **A column's menu:** type (Text, Number, Date, Date and time, Checkbox, Tag, Link), sort, filter, group (by day, week, month, year), summary (Sum, Average, Count, Median, Min, Max), unit, decimals, formula (`Calorie - Burned`), *Analyze* (mean, median, spread, histogram), hide, move, delete.
+- **Picking, as in a spreadsheet:** a first click picks a cell (so it can be copied); a click on the cell picked types there with the caret where you clicked (its text lights character by character as you point, as text does; a number or date too, at the place you clicked in what is written; a month's name lights whole), and a drag in it selects text until it leaves the cell, then cells. The cell typed in keeps its size: its editor lies over it, and text that grows covers the rows below. A click outside the table lets go; typing on a picked cell replaces it, `Enter` or `F2` types at its end (`Tab`, arrows move). Drag across cells, or `Shift`+click, for a range with its count, sum, and average. A row's handle picks the whole row and a column's name the whole column (`Shift`+click for several, `Shift`+`Space` and `Ctrl`+`Space` from the keyboard); a click on what is picked opens its menu, as a right‑click does anywhere: clear, insert rows above or below, duplicate, delete rows or columns. `Delete` empties picked cells and takes picked rows or columns out (a CSV's; a table of notes keeps its notes), one undo step. Paste rows from a spreadsheet (at the top left of the cells picked); one cell of a Math, Chemistry, or Code column copied pastes in a sentence as `{Chem: …}` and on an empty line as its block (and `Alt` + drag moves a cell, or the cells picked, the same way: out as a block of its kind, a table of several, or into a sentence where it is let go, or onto another cell, the cells left emptied; `Ctrl` as you let go copies; a block dragged onto a cell goes in it), and a `Chem:` block or `{Chem: …}` pasted into a Chemistry cell gives its body; drag a row by its handle or a column by its name (one line shows where it goes). *New* adds a row; **+** adds a column with its type.
+- **A column's menu:** type, each with its icon (Text, Plain text, Number, Date, Date and time, Checkbox, Tag, Link, Math, Chemistry, Code, and *New formula column*: `Calorie - Burned`), sort, filter, group (by day, week, month, year), summary (Sum, Average, Count, Median, Min, Max), unit, decimals, *Analyze* (mean, median, spread, and a labeled histogram, in a window you can move), hide, move, delete. The bar's *Filter* chip is typed in where it is and says at once when it doesn't read; a click on the *Group* chip picks another column or period.
+- **Dates** are written `2026-11-04` and shown as *Setting → Editor → Dates* says, else as the theme's `Date.Format` (Theme editor → Type → Dates; one choice for every date shown, not a table's own): `Nov 4, 2026` (Short), `November 4, 2026`, `4 Nov 2026`, `2026-11-04`, `11/04/2026`, `04/11/2026`, `2026年11月4日`; a column's own `Format: ISO` comes first. A date cell typed in has a calendar beside it, in the theme's colors.
 - **Tags in cells:** a Tag cell holds one or more tags, separated by commas (spaces stay inside a tag; a tag with a comma is quoted). *Edit tags* reorders, colors, and renames them in one panel; **a tag's color is the vault's**, the same in text, properties, and every table.
 - **Layouts:** *Board* (lanes by a Tag column; drag a card to change its tag), *Gallery* (cards), *List* (lines).
 - **In a file:** `Table: Expense.csv` shows a `.csv`, a `.tsv`, or a sheet of an `.xlsx` (`Sheet: Budget`) and writes what you type back; in a workbook only the changed cells are written, keeping its styles, formulas, and other sheets. The note keeps how it looks, the file the rows. ⋯ moves rows *to a CSV file* or *brings* a file's rows into the note.
@@ -533,8 +540,9 @@ The **AI** plugin lets a model you connect write and format notes as real blocks
 | Graph view | `Ctrl+G` | | Next theme | `Ctrl+Shift+L` |
 | Back · forward | `Ctrl+Alt+←` · `Ctrl+Alt+→` | | Rename note | `F2` |
 | Ask AI | `Ctrl+J` | | Split right | `Ctrl+\` |
+| Edit the block as text | `Ctrl+/` | | | |
 
-- **Rebind anything** in *Setting → Hotkey*, like a game's controls screen: **+** records keys (two chords in a row work), a key used twice turns red, **↺** restores the default. A browser tab can't use a few keys the browser keeps (`Ctrl+N`, `Ctrl+T`, `Ctrl+W`).
+- **Rebind anything** in *Setting → Hotkey*, like a game's controls screen: **+** records keys (two chords in a row work), a key used twice turns red, **↺** restores the default (and goes when the keys are the default again). The filter finds a command by its name or its keys, written any way (`ctrl+shift+c`, `cmd + /`, `⌘K`), and the keyboard button beside it takes the keys you press and shows exactly what uses them. For the commands that open a link, **+** takes a click too (the button and the keys held). While **+** waits (`Esc` stops it, the window stays), a key can also be typed as text (`ctrl+shift+k`, `Cmd+K`, `Ctrl+K Ctrl+C`, `middle-click`): what it reads as shows as you type, or why it can't be read, and `Enter` adds it. A browser tab can't use a few keys the browser keeps (`Ctrl+N`, `Ctrl+T`, `Ctrl+W`).
 - **Macros** are commands of your own: a name and steps (*Toggle a setting*, *Switch theme*, *Set the view*, `AI.Ask` with a request), shown in the palette and given keys. Keys and macros are kept in the browser and in `.oi/Hotkey.oi`:
 
 ```text
@@ -551,7 +559,9 @@ Macro:
 | Setting | Choices (default first) | What it does |
 |---|---|---|
 | `Editor.ClickToEdit` | SingleClick, DoubleClick, HotkeyOnly | How a block turns into its source |
+| `Editor.LivePreview` | On, Off | A paragraph being typed in looks as it does on the page (Markdown marks shown only at the cursor, inline blocks drawn); the Source view folds and colors on the same editor. Off: plain text fields |
 | `Editor.DefaultView` | Edit, Read, Source | The view notes open in |
+| `Editor.DateFormat` | Theme, Short, Long, DayMonth, ISO, US, DayFirst, Chinese | How dates show (`Nov 4, 2026`, `04/11/2026`, `2026年11月4日`); Theme: the theme's `Date.Format` |
 | `Editor.ReadableWidth` · `SyncScroll` · `BlockOutline` · `BlockHandle` | On/Off | Line width about 750 px · panes of one note scroll together · outline the block being edited · `⋮⋮` and `+` beside blocks |
 | `Appearance.FontSize` | 16px, a slider from 13 to 22px | With the Theme plugin off: the note's text size. On, it is the theme's (`Size.Body`, the Type part's *Text size*), and a size set here goes into a copy of the theme |
 | `Appearance.AccentColor` · `BackgroundColor` | The theme's own, or any color | With the Theme plugin off: links, buttons, outlines · a tint for every layer. On, a theme has its own (*Start from one color*), and these go into a copy of it |
@@ -671,9 +681,26 @@ Updates are numbered `1.Update.Fix`: the first number stays 1, and each update r
 
 ### Done
 
-**Quality now:** 706 unit tests and 71 browser tests, run on every push; strict TypeScript; the main bundle 196 KB gzipped (the settings, the graph, panes, the theme editor, the drawing tool, and math typing with its shortcut table load when first used) + 17 KB CSS gzipped; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
+**Quality now:** 718 unit tests and 109 browser tests, run on every push; strict TypeScript; the main bundle 190 KB gzipped (the live editor, the textarea Source view, the settings, the graph, panes, the theme editor, the drawing tool, math typing with its shortcut table, and an Event's card load when first used) + 17 KB CSS gzipped; every review checked in Chromium, WebKit, and Firefox at desktop and phone sizes
 
-#### 1.3 (current)
+#### 1.4 (current)
+
+- [x] **One editor for typing:** paragraphs and the Source view are typed in CodeMirror 6, loaded a moment after the start (about 70 KB gzipped, never in the first download) and kept behind the app's own text field, so no module knows it; the note's history stays the only undo, and the plain fields stay as the fallback (*Setting → Editor → Live preview*)
+- [x] **Live preview:** Markdown marks hidden until the cursor is in them; headings, bullets, to‑do boxes (a tick is one step of `Ctrl+Z`), code, highlights, tags, and links drawn as on the page; `{Math: …}` and pictures drawn, opened as text in the line when the cursor reaches them, with a preview box above the line that never covers the `\` list; `↑`/`↓` leave a wrapped paragraph only from its first or last row; Chinese and Japanese input methods
+- [x] **Math in a sentence as `$x^2$`** too, as in Obsidian (money stays money: `$5 and $10`; `\$` is a dollar sign), drawn on the page and in the live editor, with the `\` list inside it; brackets in TeX colored by depth (a Math block, an equation in a sentence, the Source view), one left open marked
+- [x] **Links and copying:** a click on a link in the Edit view edits it and a card over it opens it (the same tap then Open on a phone), `Ctrl+click` follows it, `Ctrl+Shift+click` and a middle-click in a tab behind, `Alt+Enter` from the keyboard (clicks are keys of the three link commands, recorded with **+**); Setting → Hotkey finds commands by their keys (typed any way, or pressed), and a key can be typed as text where it is recorded, read as it is typed; text selected on the page copies (and cuts) as the note's own text, whole blocks with their headers
+- [x] **Edit as text:** `Ctrl+/` and the block menu open any block's own text in place, the drawing kept beside it (tables, calendars, properties, columns and boards with the blocks in them)
+- [x] **Math in LaTeX's own font:** Latin Modern Math comes with the app (fetched only when math is drawn), so roots join their bars and accents sit as in LaTeX; `\overline` and `\underline` drawn as rules as wide as their group, `\widehat` stretches
+- [x] **Table cells and plot lines in the live editor:** a click on a cell's text types there at that character (beside it, the cell is picked), every cell's text lit under the pointer; a click on a plot's formula opens its line with the caret at the piece clicked, each piece lit under the pointer; a Text cell looks as it is drawn while typed (bold, links, `$x^2$`), a Math cell and a plot's line get the math typing and colored brackets; a number among words in a cell is text (`$x^2$` made a column a Number column)
+- [x] **Tables typed as a spreadsheet:** a first click picks a cell, a click on the picked cell types there; numbers and dates are typed where clicked too (`1,200.5 kcal` opens as `1200.5`, the caret at the digit clicked; a date with a calendar beside it); a drag in a cell's text selects in it, and out of the cell it picks cells; `Enter` on the last row adds a row (left empty, it goes again, as an empty list item does); `Shift+Tab` goes to the cell before; dates shown as Setting or the theme says (`Date.Format`: `Nov 4, 2026`, `04/11/2026`, `2026年11月4日`, …), a calendar in the theme's colors; a click outside a table lets its cells go; the cell typed in keeps its column's width; a paste goes to the top left of the cells picked (picked upward, it went one column off); one cell of a typed column pastes as `{Chem: …}` in a sentence or a block on an empty line; the Type menu with icons and *New formula column*; the Filter chip typed in place with what doesn't read said; the Group chip changes column or period; Analyze in a window that moves, its histogram labeled; a dragged column shows one line where it goes; Math's limits and Plot's points in the theme editor's Block part
+- [x] **Blocks as you type and paste:** `Math: ` with its space is a Math block at once; a block's text pasted on an empty line is that block; a table's cells dragged with `Alt` move out as a block, a table of them, into a sentence, or onto other cells (`Ctrl` copies), and a block dragged onto a cell goes in it; `Alt` outlines a cell, the cells picked, a plot's entry, or a calendar's event as it does a block; math in a line as tall as the text beside it; every cell lights its letters under the pointer (a first click picks, a second types); `Ctrl+/` works on a table being used, and a click on an empty part of a table (its bar, around the grid) picks the table as a block; a table cell shows the arrow, not the spreadsheet cross over its letters; a row dropped where it was is no longer left faded; the open tag cell on plain paper; ticking a box in a table of notes no longer moves its columns
+- [x] **Fixes:** text being typed kept the size it is drawn at (a table on the page made every text field smaller); `Ctrl+Z` while typing takes back a theme or setting changed since the last edit, as it does outside the text
+- [x] **Keys and folding:** `Ctrl+Home`/`Ctrl+End` go to the start or end of the block being typed in, then of the note (the Edit view and the Source view); the Source view folds a heading's section and any line with deeper lines (a list item's items), its arrows centered and bigger, `…` to open
+- [x] **Every block's text in the live editor** (Math, Chem, Plot, TikZ, …, and *Edit as text*); Code typed in place keeps its colored copy
+- [x] **Typing help for every module:** a field says what it is for (`data-oi-typing`) and modules add help to every such field; Math typing (the `\` list, symbols, shortcuts, `Tab` through places) is now the Math module's, and works in a table's Math and Text cells and in the Source view's Math blocks too
+- [x] **Source view:** on the same editor, with a block's lines folded under its header, Find marks, `Ctrl+Home`/`Ctrl+End`, and `Ctrl+Z` going to the note's history; only the lines in view are drawn, so a long note stays quick
+
+#### 1.3
 
 - [x] **Math typing:** a `\` list of symbols and structures in the theme's menu; symbols become their characters as you finish their names, and read exactly as their commands; shortcuts by group, yours to change, add, remove, regroup (groups of your own, dragged), give other triggers (`\varepsilon :e`), export, and import (derivatives, accents, matrices, sums), each drawn in the list; `Tab` through a shortcut's places, a matrix's cells, out of a group; `Enter` adds a matrix row; `Ctrl+Z` gives back what you typed; singular names (`\exist`)
 - [x] **Math look:** where limits go for sums and for integrals, in a block and in a sentence, from the theme or your setting; accents from the math font, set over a slanted letter's top; the hover follows the theme's caret
@@ -726,7 +753,7 @@ Updates are numbered `1.Update.Fix`: the first number stays 1, and each update r
 
 - [ ] Files: empty the trash after a set number of days; another app's changes seen in Safari and Firefox (they have no folder watching)
 - [ ] Links and panes: block links (`[[Note#^id]]`, `![[Note#^id]]`, *Copy link to block*), backlinks and outline panes; a pane without the focus that edits on the first click
-- [ ] Editing: selection across blocks, an inspector panel, a keyboard toolbar on phones
+- [ ] Editing: selection across blocks, an inspector panel, a keyboard toolbar on phones; calendar and property fields typed in the live editor too (today plain fields)
 - [ ] Media: paste into a single file, crop and resize, renaming a picture rewrites its blocks; PDFs opened on their own; recording video and audio
 - [ ] **Files a module opens:** a module says which files it opens in a tab of their own (`fileTypeList` on its definition: Image → pictures, Video → videos, Code → source files), so the app's file view asks the registry instead of knowing each kind; a module that is off leaves its files to open as plain text or download
 - [ ] **Code opens source files:** a `.py`, `.js`, `.ts`, `.css`, `.json`, … file of the vault opens in a tab as one big code block, typed in place in its colors (the in-place editor of a code block), line numbers, find, and saved back as it is (no OI around it); new file from the sidebar with a language
@@ -956,7 +983,8 @@ doc/        screenshots for this README
 | Native shell | **Tauri 2** (desktop, iOS, Android) | Small binaries; Rust for LAN, crypto, zip, BLE, print. Capacitor is plan B for mobile |
 | Block surface | **Own keyed reconciler, no framework** | Per‑block updates; modules depend on no UI framework |
 | App chrome | Plain DOM now → SolidJS if the UI outgrows it | Fine‑grained, ~7 KB |
-| Source editing | Own Source view (a textarea over colored lines) → CodeMirror 6 if we need folding | Native typing, IME, and undo |
+| Math font | **Latin Modern Math** (GUST Font License), bundled as WOFF2 and fetched only when math is drawn; a copy on the device first | LaTeX's own look; its roots and accents are placed cleanly by every browser, unlike the system fonts |
+| Text editing | **CodeMirror 6** (`@codemirror/state`, `@codemirror/view`, MIT), loaded after the start, behind the SDK's `TextField`; a plain textarea as the fallback | Caret, selection, IME, and widgets inside text (live preview); the note keeps the only history |
 | Build & test | npm workspaces, Vite, Vitest, happy‑dom, Playwright | Standard, no global installs |
 | Math | **Own TeX parser + macro engine → MathML Core** with a source map | Control of macros, fonts, themes, partial selection (§6.5) |
 | Chemistry, plot (SVG, WebGL 2 for 3D), TikZ, table, calendar, ink | **Own**, with our own zip and `.xlsx` reader | Consistent styling, per‑part editing, themes; module code loads on first use |
@@ -965,9 +993,9 @@ doc/        screenshots for this README
 | HTML sanitizing | **Own whitelist cleaner** in the `HTML` module | Only listed tags and attributes are rebuilt into fresh nodes; the CSP is a second wall |
 | Hosting | **Vercel**, static | Free for a static site, previews, HTTPS |
 
-**License: MIT,** the simplest for an open ecosystem and App Store distribution (AGPL‑3.0 is the alternative while there is one author, §16).
+**License: MIT,** the simplest for an open ecosystem and App Store distribution.
 
-**Dependency policy:** the core and the web app have **zero runtime dependencies**. Third‑party libraries must be permissive (MIT/BSD/Apache/MPL), lazy‑loaded inside a module or plugin, and behind our own interface. No GPL in shipped packages. No external installs except optional code kernels (§10). Fonts are bundled, and their licences checked before embedding in exports.
+**Dependency policy:** the core has **zero runtime dependencies**; the web app's one is the text editor (CodeMirror 6), loaded after the start and never in the first download. Third‑party libraries must be permissive (MIT/BSD/Apache/MPL), lazy‑loaded inside a module, a plugin, or the editor, and behind our own interface (modules type through `TextField`, never CodeMirror). No GPL in shipped packages. No external installs except optional code kernels (§10). Fonts are bundled, and their licenses checked before embedding in exports.
 
 ---
 
@@ -1359,11 +1387,11 @@ Lines between named nodes stop at node edges; unknown commands are reported with
 
 ### 7.1 Interaction model
 
-- **Three views** (built): **Source** is a transparent `<textarea>` over colored lines that wrap identically (native typing, IME, undo), sending `Note.Text.Set` operations; **Edit** opens the clicked block at the clicked character (§7.8); **Read** edits nothing.
-- **A block's own source** (built): a paragraph turns into its Markdown in place, same font, nothing jumps; any other block opens as its source, header included, on a soft panel in the code font, so typing `Chem:` over `Math:` changes its type at once (`Block.Source.Set`, one undo step, same key). Math, Chem, TikZ, and Plot keep a live preview. Text that no longer reads as one block becomes what it reads as when the editor closes.
+- **Three views** (built): **Source** is the whole note in the live editor (colored by the same tokenizer as before, folding, Find, typing help; only the lines in view drawn), sending `Note.Text.Set` operations a moment after typing stops, with `Ctrl+Z` stepping the note's history (the textarea version is the fallback); **Edit** opens the clicked block at the clicked character (§7.8); **Read** edits nothing.
+- **A block's own source** (built): a paragraph turns into its Markdown in place in the live editor, drawn as it looks (§7.2), nothing jumps; `Ctrl+/` (*Edit as text*) opens any block's text, a container's with its blocks (written when it closes); any other block opens as its source, header included, on a soft panel in the code font, so typing `Chem:` over `Math:` changes its type at once (`Block.Source.Set`, one undo step, same key). Math, Chem, TikZ, and Plot keep a live preview. Text that no longer reads as one block becomes what it reads as when the editor closes.
 - **Outlines** (`Editor.BlockOutline`): the block being edited gets an accent outline 5px out, with its type as a badge; the block around it a dashed one (skipping a parent just as big, such as a column holding only it, for the next one out). The hovered block gets a box in the same place and shape, softer (`.hover-box`), never on the block being edited, kept within the block around it.
 - **Entering and leaving:** `Editor.ClickToEdit` is `SingleClick`, `DoubleClick`, or `HotkeyOnly`. `Esc` leaves the block and selects it, `Esc` again selects the block around it (at the top, nothing), and `Enter` re‑enters. Containers are selected rather than edited; a `Callout` edits its title.
-- **Creating blocks:** `Enter` at a line's end, `/` on an empty line, a header or alias typed alone then `Enter`, a click below the last block, or *Add block below*. With `Editor.BlockHandle` on, `+` and `⋮⋮` show in the left gutter.
+- **Creating blocks:** `Enter` at a line's end, `/` on an empty line, a header or alias typed alone then `Enter` (`Math: ` with its space at once), a block's text pasted on an empty line, a table's cells dragged out with `Alt`, a click below the last block, or *Add block below*. With `Editor.BlockHandle` on, `+` and `⋮⋮` show in the left gutter.
 - **Picking a block up** (built, `gutter.ts`): `Alt` + drag (`Option`) from anywhere on a block with a mouse or pen; while `Alt` is held the box is strong and names the type, `Alt` + the wheel goes out a level (up) or in (down), and letting go of `Alt` starts again at the innermost block; `Alt` + click selects. A selected block drags from anywhere (a click that doesn't move still edits). On touch, a finger held still 0.45 s lifts the block (a short buzz where the device has one): moving drags, letting go opens the menu, moving first scrolls. `⋮⋮` drags too.
 - **Dropping:** the place is found from the pointer's height alone; moving right over a block drops inside it. The outer 18% of a block's width (at most 48px, 20px on touch) puts the two side by side (a new `Grid`, or a new column beside a column) where blocks flow, never on a Board or in an arrow. An emptied column goes, a grid of one column becomes its blocks, and a column dropped outside a grid gives up its blocks, all one undo step. On a free Board (or a page that is one) a block moves by the distance dragged, following the pointer; text dragged off an arrow onto its Board becomes free text at the spot. On a Masonry wall a card goes before or after the nearest card. A block moved where blocks flow loses its placement properties (`X`, `Y`, `Near`, `Side`, `Gap`, `At`, `Rotate`, `Layer`). The page scrolls near its edges.
 - **Keyboard:** `↑`/`↓` at a block edge moves to the neighbour, `Alt+↑`/`↓` moves the block, `Mod+D` duplicates, `Tab`/`Shift+Tab` nest; Markdown shortcuts work. Inside a block editor `Mod+Z` steps through the whole note's history. **Next:** cross‑block text selection.
@@ -1372,7 +1400,7 @@ Lines between named nodes stop at node edges; unknown commands are reported with
 
 | Kind | Used by | Behaviour |
 |---|---|---|
-| `InlineText` | Text, Callout title | Live preview: Markdown marks show near the caret |
+| `InlineText` | Text, Callout title | Live preview (built): Markdown marks shown only while the caret is in them, inline blocks drawn and opened in the line, a preview box above the line for `{Math: …}` and `{Chem: …}` |
 | `SourcePreview` | Math, Chem, Plot, TikZ, Code, Image, Video, Markdown, HTML | The block's own source with a live preview |
 | `Structured` | Property, Table, Calendar (built), the drawing tool | A GUI editor, always with the source a view away |
 | `Surface` | Ink, Page, Board, Slide | Tools, lasso, handles, snapping |
@@ -1469,6 +1497,21 @@ interface RenderContext {
   extension<T>(name: string): T | undefined;      // the AssetResolver, the Board.Editor, the ColorPicker…
   replaceWith(source: string): void;              // this block → the blocks in OI text, one undo step
   dragOut?(drag: DragOut): boolean;               // a drag leaving the block (OI text + take) goes on as a block moved; false: no note takes it
+}
+interface ModuleDefinition {
+  // …
+  typing?: { kindList: TypingKind[]; load(context): Promise<TypingAddOn> };   // help while typing (Math's \ list) in every field of these kinds
+}
+type TypingKind = 'Math' | 'Plot' | 'Text' | 'Note';   // a field says it with data-oi-typing; Note: the Source view
+interface TypingAddOn {
+  input?(field: TypingField, input: { inputType: string; data: string | null }): void;
+  key?(field: TypingField, event: KeyboardEvent): boolean;   // true: taken
+  leave?(field: TypingField): void;
+}
+interface TextField {                             // what the app hands out for typing: a textarea, or the live editor (CodeMirror)
+  element; focusElement; value; selectionStart; selectionEnd;
+  setSelectionRange(start, end); setRangeText(text, start, end, select?); setValue(text); changed();
+  caretRect(at); selectionRect(); atEdge(direction: -1 | 1); focus(); hasFocus(); refresh(); destroy();
 }
 interface RenderHandle {
   update(next: ResolvedBlock<unknown>): 'Done' | 'Remount';
@@ -1929,13 +1972,13 @@ The decisions behind the design, by topic (from eight reviews; the history of ea
 | Drawn as you scroll | A long note laid out and drew every block at once, again on each return and on each theme change. The app's own notes mark their root (`data-oi-lazy`, kept by the host through resets): top‑level blocks get `content-visibility: auto` (the browser skips laying out and painting those far off screen and remembers their size), except a Board, whose arrows measure the blocks on it; a plot draws when within 800 px of the box that scrolls the note, and a theme or width change while away waits for its return. A picture of a note (export, the AI's view) and printing draw everything first (`oi-draw-all`, `beforeprint`), and a note drawn off screen for a picture is not lazy |
 | Reordering a plot's lines | A row drags by itself (5 px of movement, or a held finger on a touch screen, whose hold no longer starts the block mover there: `data-oi-own-drag`); `Alt` + drag on a row moves the line too, as everywhere Alt + drag moves the thing under it (the list keeps Alt: `data-oi-own-alt`; Alt + drag on the graph moves the whole plot: the note takes Alt + drag and Alt + the wheel before any block sees them, so no block has to give way to Alt itself and the view in a plot never moves with them). While a line moves, a copy of it follows the pointer and the row is lit; the note's outline of the whole block steps aside (`oi-inner-dragging` on the page's body, as `dragging` is for a block). Dropped between rows a line takes the indent of the row under it, so it goes into that row's folder or out of one; dropped on a folder's name it goes in at its end; a folder moves with its lines. The text is rewritten as one step. A line pulled past the plot's edge is handed to the note's block mover (`RenderContext.dragOut`: OI text, `Math: <its TeX>`, and what takes it out of the list), which drops it where any block drops and runs both in one undo step; the Plot module writes Math's text but uses none of its code, so neither needs the other (with Math off it shows as its text) |
 | Typing math loads apart | The shortcut table, the catalog, and the typing helpers are `@octaether/module-math/typing`, imported only by what loads on first use (the editor's typing help, the shortcut page, Markdown export), so they stay out of the main bundle. Each row of the `\` list and of the shortcut page is drawn from its TeX (letters in its places, □ where you type), not described in TeX |
+| One text editor (1.4) | Each kind of field had its own text input, so typing help was written per field (math typing special-cased plot lines) and a paragraph could not show its own Markdown while typed. Paragraphs and the Source view are now typed in CodeMirror 6 (state and view only: no language package, no history), loaded a moment after the start and kept behind the SDK's `TextField`, so modules and the edit session never import it and a native editor could replace it. The note stays the only history (CodeMirror's is off; `Ctrl+Z` goes to the note's, coalesced as typing was); a plain textarea is the fallback while it loads, where it can't, and with *Live preview* off (the unit tests run on it, the browser tests on the live one) |
+| Live preview (1.4) | Obsidian's way: Markdown marks (`**`, `[`, `](url)`) are hidden until the caret touches the piece; inline blocks (`{Math: …}`) and pictures are drawn by the same code as the page and open as text in the line when the caret reaches them (the line may wrap), with a box above the line drawing the equation as it is typed; the `\` list opens below the caret, and with no room above the box hides while the list is open. Where the pieces are is read by `module-text/outline`, which follows the renderer's own rules, so what is drawn while typing is what the page draws. Bullets and to-do boxes stay drawn while you write after them; a heading's `#` shows while the caret is on its line |
+| Edit as text (1.4) | `Ctrl+/` and *Edit as text* in the block menu open any block's own text in place with its drawing kept beside it, so the GUIs (a table's grid, a calendar) are conveniences over text that is always a key away. A block holding blocks (a column, a Board) opens with them, as its lines in the note, and what that text reads as takes its place when the editor closes (written then, not as you type, since its blocks' keys change) |
+| Typing help as add-ons (1.4) | A field says what it is for (`data-oi-typing`: Math, Plot, Text, Note) and a module's `typing` add-on gets its keys and what is typed, through one `TypingField` whatever the field is (an input, a textarea, the live editor). Math typing moved from the app into the Math module that way, and reaches a table's Math and Text cells and the Source view's Math blocks with no special case in the app. Plot lines and a table's Text and Math cells type in the live editor too (`RenderContext.textField`); a calendar event's fields and property values are still plain inputs |
 | Other | Fully international, WCAG 2.2 AA, a customizable keymap with presets, no encryption, the smallest possible core, PDF as the main export |
 
-**Still open (defaults are in use until you say otherwise):**
-1. License: MIT (default) or AGPL‑3.0.
-2. The hidden folder is `.oi/` (instead of `.octaetherink/`).
-3. Default math font: the system's (`Math.Font: Default`), or bundle STIX Two Math or Latin Modern Math (accents now sit right in the system's fonts; a bundled one would make equations look the same on every device).
-4. 10–20 real notes (LaTeX, chemfig, TikZJax, handwriting PDFs) would pin down the supported subsets.
+**Still open:** 10–20 real notes (LaTeX, chemfig, TikZJax, handwriting PDFs) would pin down the supported subsets.
 
 ---
 

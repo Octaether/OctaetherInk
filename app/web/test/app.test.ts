@@ -78,6 +78,8 @@ function tabTitleList(): string[] {
 
 beforeAll(async () => {
 	localStorage.clear();
+	// the plain editor (a textarea): the live one (CodeMirror) is tried in the browser tests
+	localStorage.setItem('OctaetherInk.Setting', JSON.stringify({ 'Editor.LivePreview': false }));
 	const html = readFileSync(resolve(here, '../index.html'), 'utf8');
 	document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/, '');
 	const main = await import('../src/main');
@@ -216,8 +218,10 @@ describe('web app', () => {
 		press('Escape', editor()!);
 	});
 
-	it('switches between the Source, Edit, and Read views', () => {
+	it('switches between the Source, Edit, and Read views', async () => {
 		document.getElementById('modeSource')!.click();
+		// its code loads when it is first opened
+		await settle();
 		const source = document.querySelector<HTMLTextAreaElement>('#sourceHost .source-input')!;
 		expect(document.getElementById('note')!.hidden).toBe(true);
 		expect(source.value).toContain('Callout {Kind: Tip}: Click anywhere to edit, exactly there');
@@ -248,8 +252,14 @@ describe('web app', () => {
 		expect(bar.hidden).toBe(true);
 	});
 
-	it('follows a link in the same tab, goes back, and opens one in a new tab with Ctrl', async () => {
+	it('in the Edit view a click on a link edits it, Ctrl+click follows it, Ctrl+Shift+click opens a tab behind', async () => {
+		// a plain click: the note stays, the link's paragraph is being written in
 		click(document.querySelector('#note [data-oi-link="Image"]')!);
+		await settle();
+		expect(app.workspace.note!.path).toBe('Welcome.oi');
+		expect(editor()).not.toBeNull();
+		app.session.close();
+		click(document.querySelector('#note [data-oi-link="Image"]')!, mod);
 		await settle();
 		expect(app.workspace.note!.path).toBe('Block/Image.oi');
 		expect(tabTitleList()).toEqual(['Image']);
@@ -259,8 +269,8 @@ describe('web app', () => {
 		document.getElementById('viewBack')!.click();
 		await settle();
 		expect(app.workspace.note!.path).toBe('Welcome.oi');
-		// Ctrl+click: a tab of its own, behind; Welcome stays in front, as in a browser
-		click(document.querySelector('#note [data-oi-link="Markdown"]')!, mod);
+		// Ctrl+Shift+click: a tab of its own, behind; Welcome stays in front
+		click(document.querySelector('#note [data-oi-link="Markdown"]')!, { ...mod, shiftKey: true });
 		await settle();
 		expect(tabTitleList()).toEqual(['Welcome', 'Markdown']);
 		expect(app.workspace.note!.path).toBe('Welcome.oi');
@@ -445,6 +455,87 @@ describe('web app', () => {
 		expect(app.setting.isCustomized('Graph.Open')).toBe(false);
 	});
 
+	it('finds hotkeys by their keys, written any way or pressed; a click on a link is a key of the commands that open it', () => {
+		settingSection('Hotkey');
+		const search = (): HTMLInputElement => document.querySelector<HTMLInputElement>('.setting-body .hotkey-search')!;
+		const commandList = (): string[] => [...document.querySelectorAll('.setting-body .hotkey-table [data-record]')].map((button) => (button as HTMLElement).dataset.record!);
+		// written as one would: ctrl (or cmd) for Mod, spaces or not
+		type(search(), apple ? 'cmd + /' : 'ctrl + /');
+		expect(commandList()).toContain('Block.EditAsText');
+		expect(commandList()).not.toContain('Graph.Open');
+		// pressed: exactly that chord (Ctrl+K, not Ctrl+Shift+K)
+		document.querySelector<HTMLButtonElement>('.setting-body [data-action="PressKey"]')!.click();
+		press('k', document, { ...mod, code: 'KeyK' });
+		expect(commandList()).toContain('Format.Link');
+		expect(commandList().every((id) => app.setting.keyListOf(id).some((key) => key.split(' ').includes('Mod+K')))).toBe(true);
+		expect(search().value).toBe(apple ? '⌘K' : 'Ctrl+K');
+		// a click on a link is a key of the commands that open it: Ctrl+click here, Ctrl+Shift+click and the wheel behind
+		type(search(), apple ? 'cmd+click' : 'ctrl+click');
+		expect(commandList()).toEqual(['Link.OpenHere']);
+		type(search(), 'middle');
+		expect(commandList()).toEqual(['Link.OpenBehind']);
+		// recorded with +: the button and the keys held (a right-click with Ctrl, here)
+		type(search(), '');
+		document.querySelector<HTMLButtonElement>('.setting-body [data-record="Link.OpenNewTab"]')!.click();
+		document.body.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true, ...mod }));
+		expect(app.setting.keyListOf('Link.OpenNewTab')).toEqual(['Mod+RightClick']);
+		expect(app.linkOpenFor('Mod+RightClick')).toBe('NewTab');
+		app.setting.setKeyList('Link.OpenNewTab', undefined);
+		// a left click, by its name
+		document.querySelector<HTMLButtonElement>('.setting-body [data-record="Link.OpenNewTab"]')!.click();
+		document.querySelector('.setting-body .hotkey-table')!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true, shiftKey: true }));
+		// (the click that follows the press, as a mouse's does: not run)
+		document.querySelector('.setting-body .hotkey-table')!.dispatchEvent(new MouseEvent('click', { button: 0, bubbles: true, cancelable: true, shiftKey: true }));
+		expect(app.setting.keyListOf('Link.OpenNewTab')).toEqual(['Shift+LeftClick']);
+		expect(document.querySelector('.setting-body [data-record="Link.OpenNewTab"]')!.closest('.hotkey-row')!.textContent).toContain('Shift+Left-click');
+		app.setting.setKeyList('Link.OpenNewTab', undefined);
+		// Esc while recording ends the recording; the settings window stays
+		document.querySelector<HTMLButtonElement>('.setting-body [data-record="Graph.Open"]')!.click();
+		press('Escape', document.querySelector('.setting-body .key-type')!);
+		expect(document.querySelector('.setting-body .key-type')).toBeNull();
+		expect(document.querySelector('.setting-nav')).not.toBeNull();
+		// a key taken off, then added back: the default again, no ↺
+		const before = app.setting.keyListOf('Block.EditAsText');
+		app.setting.setKeyList('Block.EditAsText', []);
+		expect(app.setting.isCustomized('Block.EditAsText')).toBe(true);
+		app.setting.setKeyList('Block.EditAsText', before);
+		expect(app.setting.isCustomized('Block.EditAsText')).toBe(false);
+		// a command that opens no link takes no click
+		document.querySelector<HTMLButtonElement>('.setting-body [data-record="Graph.Open"]')!.click();
+		document.querySelector('.setting-body .hotkey-table')!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+		expect(app.setting.isCustomized('Graph.Open')).toBe(false);
+		// (the list drawn again ends the recording)
+		type(search(), '');
+		settingSection('Editor');
+		expect(document.querySelector('.setting-body [data-setting^="Editor.Link"]')).toBeNull();
+		settingSection('Hotkey');
+	});
+
+	it('reads a key typed as text, or says why it can’t, and adds it with Enter', async () => {
+		const { readTypedKey } = await import('../src/hotkey-editor');
+		const pc = { apple: false, click: false };
+		expect(readTypedKey('ctrl+shift+k', pc)).toEqual({ key: 'Mod+Shift+K' });
+		expect(readTypedKey(' Ctrl+K   Ctrl+C ', pc)).toEqual({ key: 'Mod+K Mod+C' });
+		expect(readTypedKey('alt+arrowup', pc)).toEqual({ key: 'Alt+ArrowUp' });
+		expect(readTypedKey('Ctrl++', pc)).toEqual({ key: 'Mod++' });
+		expect(readTypedKey('f5', pc)).toEqual({ key: 'F5' });
+		expect(readTypedKey('Cmd+K', { apple: true, click: false })).toEqual({ key: 'Mod+K' });
+		expect(readTypedKey('ctrl+middle-click', { apple: false, click: true })).toEqual({ key: 'Mod+MiddleClick' });
+		expect(readTypedKey('shift+click', { apple: false, click: true })).toEqual({ key: 'Shift+LeftClick' });
+		for (const wrong of ['ctrl+click', 'Ctrl+Foo', 'Hyper+K', 'Ctrl+', 'A B C']) expect('problem' in readTypedKey(wrong, pc), wrong).toBe(true);
+		// in Setting → Hotkey: + then typed, what it reads as shown, Enter adds it
+		settingSection('Hotkey');
+		document.querySelector<HTMLButtonElement>('.setting-body [data-record="Graph.Open"]')!.click();
+		const typed = document.querySelector<HTMLInputElement>('.setting-body .key-type')!;
+		type(typed, 'alt+foo');
+		expect(document.querySelector('.setting-body .key-type-note')!.classList.contains('problem')).toBe(true);
+		type(typed, 'alt+shift+9');
+		expect(document.querySelector('.setting-body .key-type-note')!.textContent).toBe('→ Alt+Shift+9');
+		press('Enter', typed);
+		expect(app.setting.keyListOf('Graph.Open')).toContain('Alt+Shift+9');
+		app.setting.setKeyList('Graph.Open', undefined);
+	});
+
 	it('makes a macro that toggles a setting, run from the palette', () => {
 		document.querySelector<HTMLButtonElement>('.setting-body [data-action="NewMacro"]')!.click();
 		const modal = document.querySelector<HTMLElement>('.macro-modal')!;
@@ -478,7 +569,7 @@ describe('web app', () => {
 		document.querySelector<HTMLElement>('.file-tree [data-path="Index.oi"]')!.click();
 		await settle();
 		expect(document.querySelector<HTMLTextAreaElement>('.inline-title')!.value).toBe('Index');
-		click(document.querySelector<HTMLElement>('#note [data-oi-link]')!);
+		click(document.querySelector<HTMLElement>('#note [data-oi-link]')!, mod);
 		await settle();
 		expect(app.workspace.note!.path).toBe('Lab/Titration.oi');
 		// a note that keeps its fields in the header is offered to show them as properties

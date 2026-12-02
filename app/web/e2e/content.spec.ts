@@ -27,8 +27,9 @@ test('a code block: its language’s own colors and font from the theme, the res
 	await openNote(page, 'Block/Code.oi');
 	const python = page.locator('.oi-code[data-oi-language="Python"]').first();
 	await python.waitFor();
-	expect(await python.locator('.oi-code-keyword').first().evaluate((element) => getComputedStyle(element).color)).toBe('rgb(18, 52, 86)');
-	expect(await python.locator('pre').evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(/^"?Courier New"?/);
+	// asked again until the block holds still (it may be drawn once more as the theme's fonts load)
+	await expect.poll(() => python.locator('.oi-code-keyword').first().evaluate((element) => getComputedStyle(element).color)).toBe('rgb(18, 52, 86)');
+	await expect.poll(() => python.locator('pre').evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(/^"?Courier New"?/);
 	const other = page.locator('.oi-code[data-oi-language]:not([data-oi-language="Python"])').first();
 	if ((await other.count()) > 0 && (await other.locator('.oi-code-keyword').count()) > 0) expect(await other.locator('.oi-code-keyword').first().evaluate((element) => getComputedStyle(element).color)).not.toBe('rgb(18, 52, 86)');
 	noError(errorList);
@@ -102,17 +103,20 @@ test('a right-click on text in a tagged note is the text’s menu; on a tag, the
 	noError(errorList);
 });
 
-test('a table: a click picks a cell, a click in its text types there at that character; handles pick rows to take out', async ({ page }) => {
+test('a table: a click beside a cell’s text picks it, a click in its text types there at that character; handles pick rows to take out', async ({ page }) => {
 	const errorList = await start(page);
 	await openNote(page, 'Welcome.oi');
 	await addSource(page, ['Table:', '\tName,Number', '\tapple pie,1', '\tbanana,2', '\tcherry,3'].join('\n'));
 	const table = page.locator('#note .oi-frame[data-oi-type="Table"]').last();
 	await table.locator('.oi-table-grid').waitFor();
 	const cell = table.locator('tbody tr[data-row="0"] td[data-column="0"]');
-	await cell.click();
-	await expect(table.locator('input[data-field="cell"]')).toHaveCount(0);
-	await expect(cell).toHaveAttribute('data-oi-text', '');
-	// the character under the pointer lights, as in text; a click there puts the caret before it
+	// beside its text: the cell is picked, nothing typed in
+	await cell.scrollIntoViewIfNeeded();
+	const box = (await cell.boundingBox())!;
+	await page.mouse.click(box.x + box.width - 24, box.y + box.height / 2);
+	await expect(table.locator('[data-field="cell"]')).toHaveCount(0);
+	await expect(cell).toHaveClass(/oi-table-selected/);
+	// the character under the pointer lights, as in text, in any cell; a click there puts the caret before it
 	const spot = await cell.locator('.oi-table-text').evaluate((element) => {
 		const range = document.createRange();
 		range.setStart(element.firstChild!, 3);
@@ -123,8 +127,8 @@ test('a table: a click picks a cell, a click in its text types there at that cha
 	await page.mouse.move(spot.x, spot.y);
 	await expect(page.locator('.hover-character')).toBeVisible();
 	await page.mouse.click(spot.x, spot.y);
-	const input = table.locator('input[data-field="cell"]');
-	await expect(input).toHaveValue('apple pie');
+	const input = table.locator('[data-field="cell"]');
+	await expect.poll(() => input.evaluate((element) => (element as HTMLInputElement).value)).toBe('apple pie');
 	expect(await input.evaluate((element) => (element as HTMLInputElement).selectionStart)).toBe(3);
 	await page.keyboard.press('Escape');
 	// two rows by their handles, then Delete: both go, and one Ctrl+Z brings them back

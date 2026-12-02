@@ -23,7 +23,7 @@ Everything in a note is a **block**: this paragraph, each list item below, an eq
 |:--|:--|:--|
 | **Edit** | Blocks drawn as they look; a click turns one block into its source | `Ctrl+E` switches with Read |
 | **Read** | Blocks drawn, and nothing changes by accident; links, to-dos, and tags still work | `Ctrl+E` |
-| **Source** | The whole file as text, like a code editor | `Ctrl+Shift+E` |
+| **Source** | The whole file as text, like a code editor: the arrow beside a block's first line folds its lines | `Ctrl+Shift+E` |
 
 The buttons at the top right of a note switch them too. Two panes can show the same note in two views at once (see [[Organize]]).
 
@@ -33,13 +33,18 @@ The buttons at the top right of a note switch them too. Two panes can show the s
 - `Tab` puts a block inside the one above it, and `Shift+Tab` brings it back out:
 	- A block inside a block can be anything, such as an equation:
 		Math: e^{i\pi} + 1 = 0
+- **A paragraph looks as it is drawn while you type in it:** **bold** stays bold and a [link](https://octaether.com) stays a link; their marks (`**`, `[`, `](…)`) show only while the cursor is in them. An equation such as {Math: a^2 + b^2} opens as its text when the cursor reaches it, with a box above the line drawing it as you type.
+- **A link** in the Edit view: a click puts the cursor in it to edit it, and a small card over it says where it goes: **Open** goes there (on a phone, tap the link, then Open). `Ctrl+click` opens it at once, `Ctrl+Shift+click` in a tab behind, and `Alt+Enter` opens the link the cursor is in. A middle-click opens it in a tab behind too. These clicks are keys of the commands *Open the link here*, *in a new tab*, and *in a tab behind*: in *Setting → Hotkey*, click **+** beside one and click with the button and keys you want (a right-click too, or a plain click, which then opens links instead of editing them). A tag gets the card too, with **Search** ([[Organize]] has more).
+- **Copy** text on the page and you copy the note's own text: the Markdown, an equation's TeX, whole blocks.
+- **`Ctrl+/` shows a block as text** where it is, its drawing kept beside it: try it on a table or a calendar (click an empty part of a table, such as its bar beside the search, to pick the table itself; `Delete` then removes it). `Ctrl+/` again goes back. In a paragraph it switches to the plain Markdown and back.
 - **Select text** for the format bar: bold, italic, strikethrough, highlight, code, math, link, and color.
 - **Any block fits in a sentence** as `{Type: …}`: water is {Chem: H_2O}, and {Math: \frac{d}{dx}x^2 = 2x}.
-- A header typed alone in a paragraph, such as `Code: Python`, then `Enter`, turns the paragraph into that block. So does a Markdown symbol: three backticks for code, `$$` for math.
+- A header typed alone in a paragraph, such as `Code: Python`, then `Enter`, turns the paragraph into that block. So does a Markdown symbol: three backticks for code, `$$` for math. `Math: ` with its space is a Math block at once (as for Chem and others whose header line holds what they say; `Ctrl+Z` gives the text back), and a block's text pasted on an empty line is that block.
 
 ## Moving and selecting
 
-- **Hold `Alt` and drag** any block from anywhere on it. While `Alt` is held, the block under the pointer is outlined with its type, and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back in.
+- **Hold `Alt` and drag** a table's cell (or the cells picked) out of it: dropped between blocks it is a block (a Chem cell a Chem block, several cells a table of them); dropped in a sentence, it goes in there (`{Chem: H_2O}`); dropped on a cell, it fills the cells from there. They move: the cells they leave are emptied (hold `Ctrl` as you let go for a copy). A block, such as a Chem block or a paragraph, dragged onto a cell goes in it the same way.
+- **Hold `Alt` and drag** any block from anywhere on it. While `Alt` is held, the block under the pointer is outlined with its type (over a part that moves by itself, that part: a table's cell, or the cells picked, a plot's entry, a calendar's event), and **`Alt` + the scroll wheel** steps out to the block around it (a column, a callout, a board) and back in.
 - **Where it lands:** a line shows the spot. Over the middle of a block it goes inside; on the left or right edge of a block the two go **side by side** in columns. An emptied column goes away.
 - **`Esc`** while writing selects the whole block, and `Esc` again the block around it. A selected block drags from anywhere, and `Delete` removes it.
 - **On a touch screen**, hold a block, then drag it; let go without moving for its menu.
@@ -52,6 +57,7 @@ Right-click a block (long-press on touch) for its menu:
 | Item | What it does |
 |:--|:--|
 | *Turn into* | Makes it another kind of block, keeping its text |
+| *Edit as text* | Its own text in place, the drawing beside it (`Ctrl+/`) |
 | *Add block below* | The same list as `/` |
 | *Full width* | A block at the top of the note wider than the text (good for a calendar or a big table) |
 | *Theme* | This block in a theme of its own (see [[Theme]]) |

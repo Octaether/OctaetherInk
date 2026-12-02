@@ -34,7 +34,7 @@ test('a line dragged into a folder and out again, one Ctrl+Z each', async ({ pag
 	await drag(page, row(3), (box) => box.y + box.height / 2, row(1));
 	expect(await rowList(plot)).toEqual(['y=x', 'Lines', '>y=2x', '>y=3x']);
 	// a drag edits nothing: no line is open for typing
-	await expect(plot.locator('input[data-field="line"]')).toHaveCount(0);
+	await expect(plot.locator('[data-field="line"]')).toHaveCount(0);
 	// y = x below the last row: out of nothing, to the end
 	await drag(page, row(0), (box) => box.y + box.height + 6, row(3));
 	expect(await rowList(plot)).toEqual(['Lines', '>y=2x', '>y=3x', 'y=x']);

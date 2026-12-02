@@ -191,10 +191,6 @@ const builtinFunctionSet = new Set(builtinFunctionList);
 /** Functions that take one value and may be written without parentheses: `sin x`, `ln 2x`. */
 const bareFunctionSet = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'asin', 'acos', 'atan', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh', 'exp', 'ln', 'log', 'log2', 'sqrt', 'cbrt', 'abs']);
 
-export function isConstant(name: string): boolean {
-	return name in constantMap;
-}
-
 // ---------------------------------------------------------------- tokens
 
 type TokenKind = 'Number' | 'Text' | 'Name' | 'Operator' | 'End';

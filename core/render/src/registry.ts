@@ -25,6 +25,7 @@ import type {
 	StatusItemDefinition,
 	ThemeContext,
 	ThemeDefinition,
+	TypingDefinition,
 } from '@octaether/core-sdk';
 import { codeLoaded } from '@octaether/core-sdk';
 
@@ -285,6 +286,11 @@ export class Registry {
 			.filter((definition) => this.enabledSet.has(definition.name))
 			.flatMap((definition) => definition.statusItemList ?? [])
 			.sort((left, right) => (left.order ?? 50) - (right.order ?? 50));
+	}
+
+	/** The typing help of the enabled modules (Math's \ list), each with its module's name. */
+	typingList(): { name: string; typing: TypingDefinition }[] {
+		return this.definitionList().flatMap((definition) => (definition.kind === 'Module' && definition.typing && this.enabledSet.has(definition.name) ? [{ name: definition.name, typing: definition.typing }] : []));
 	}
 
 	/** Something every renderer may read changed (a module setting): everything re-renders. */

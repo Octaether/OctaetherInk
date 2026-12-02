@@ -637,7 +637,7 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 			} else if (name === 'About') {
 				html =
 					'<h2>About</h2>' +
-					`<p><b>Octaether Ink</b> (OI) ${escapeHtml(option.version)} · <a href="https://octaether.com" target="_blank" rel="noopener noreferrer">octaether.com</a> · MIT licence</p>` +
+					`<p><b>Octaether Ink</b> (OI) ${escapeHtml(option.version)} · <a href="https://octaether.com" target="_blank" rel="noopener noreferrer">octaether.com</a> · MIT license</p>` +
 					`<p class="setting-explain">Notes are plain <code>.oi</code> text files (format “${escapeHtml(option.formatName)}”). Everything is a block; every block type comes from a module, every system function from a plugin. Settings and hotkeys are saved in ${escapeHtml(option.storageText())}.</p>` +
 					`<p><a href="https://github.com/Octaether/OctaetherInk" target="_blank" rel="noopener noreferrer">GitHub repository</a> — browse the source code or report an issue.</p>` +
 					`<h3>${escapeHtml(t('Your setup'))}</h3><p class="setting-explain">${escapeHtml(t('Everything you set, in one file: settings (the modules’ and plugins’ too), hotkeys and macros, the language, your themes, CSS snippets, palettes. Import it on another device and it is set up the same. The AI key stays here.'))}</p>` +

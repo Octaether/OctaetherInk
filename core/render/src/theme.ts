@@ -4,7 +4,7 @@
 import { type ModuleToken, type ThemeContext, type ThemeDefinition, type ThemeMode, type ThemeOption, themeLayoutChoice } from '@octaether/core-sdk';
 
 const fontBody = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif";
-const fontMath = "'STIX Two Math', 'Latin Modern Math', 'Cambria Math', 'Libertinus Math', 'Noto Sans Math', math";
+const fontMath = "'Latin Modern Math', 'STIX Two Math', 'Cambria Math', 'Libertinus Math', 'Noto Sans Math', math";
 const fontCode = "ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
 
 /** Colors of the Classic theme by day: warm greys, so the page sits with the gold instead of against it. */
@@ -123,10 +123,6 @@ export const classicTheme: ThemeDefinition = {
 	origin: 'BuiltIn',
 };
 
-/** Classic by day and by night, flat (what earlier versions called the Light and Dark themes). */
-export const lightTheme: ThemeDefinition = { name: 'Classic', mode: 'Light', token: { ...classicShared, ...classicLight }, layout: classicLayout };
-export const darkTheme: ThemeDefinition = { name: 'Classic', mode: 'Dark', token: { ...classicShared, ...classicDark }, layout: classicLayout };
-
 /** Names that mean Classic in a mode (theme settings of earlier versions). */
 const aliasMode: Readonly<Record<string, ThemeMode | undefined>> = Object.assign(Object.create(null) as Record<string, ThemeMode | undefined>, { Light: 'Light', Dark: 'Dark' });
 
@@ -182,6 +178,8 @@ export const choiceTokenMap: Readonly<Record<string, readonly string[]>> = {
 	'Math.IntegralInline': ['Side', 'Above'],
 	// the shape of a plot's points, and of the dot that stands for a line of points in its list
 	'Plot.PointShape': ['Round', 'Square'],
+	// how a date shows (a table's; Setting → Table → Dates and a column's Format come over it)
+	'Date.Format': ['Short', 'Long', 'DayMonth', 'ISO', 'US', 'DayFirst', 'Chinese'],
 };
 
 /** Rejects anything that could load resources or break out of a declaration (untrusted theme files). */

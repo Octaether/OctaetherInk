@@ -9,7 +9,7 @@
 
 import { type BlockNode, type PropertyMap, type PropertyValue, parseFlowMapText, repairPropertyText, serializeNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
-import { type BlockTypeDefinition, type ChildFrame, type DragOut, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type ThemeDefinition, escapeHtml, t } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ChildFrame, type DragOut, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type TextField, type TextFieldOption, type ThemeDefinition, escapeHtml, loadAssetImage, t } from '@octaether/core-sdk';
 import type { Registry } from './registry';
 import { envelopeStyle, kebab, resolveLength } from './style';
 import { type ThemeRegistry, applyThemeVariable, resolveColor, themeContext } from './theme';
@@ -140,6 +140,13 @@ export class RenderHost {
 	}
 
 	private dragOutHandler: ((drag: DragOut) => boolean) | undefined;
+
+	/** Where blocks get text fields (`RenderContext.textField`): the app's engines (the live one once loaded). */
+	setTextField(factory: ((option: TextFieldOption) => TextField) | undefined): void {
+		this.textFieldFactory = factory;
+	}
+
+	private textFieldFactory: ((option: TextFieldOption) => TextField) | undefined;
 
 	/**
 	 * Keeps up to `count` notes drawn when another is shown (or none is), so coming back to one only
@@ -336,6 +343,19 @@ export class RenderHost {
 				if (!this.dragOutHandler || this.readOnly || !model.get(key)) return false;
 				return this.dragOutHandler(drag);
 			},
+			...(this.textFieldFactory
+				? {
+						textField: (option: TextFieldOption): TextField => {
+							// a Markdown preview draws inline blocks and pictures as this block's text draws them
+							const inline = this.inlineContext();
+							const draw = (piece: string, into: HTMLElement): void => {
+								into.innerHTML = inline.renderInlineText?.(piece) ?? '';
+								loadAssetImage(into, this.context(key));
+							};
+							return this.textFieldFactory!({ ...(option.preview ? { drawInline: draw, resolveColor: inline.resolveColor } : {}), ...option });
+						},
+					}
+				: {}),
 		};
 	}
 

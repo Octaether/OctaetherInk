@@ -64,7 +64,7 @@ export function setupFormatBar(option: FormatBarOption): () => void {
 			const selection = document.getSelection();
 			rect = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : undefined;
 		} else {
-			rect = option.session.activeTextarea()?.getBoundingClientRect();
+			rect = option.session.activeField()?.selectionRect();
 		}
 		if (!rect) {
 			bar.hidden = true;

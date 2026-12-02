@@ -23,11 +23,11 @@
 //                    drop into get outlines, and a line shows the exact spot; the page scrolls
 //                    near the top and bottom edges
 
-import type { EditSession } from '@octaether/core-edit';
-import type { BlockNode } from '@octaether/core-format';
+import { type EditSession, sourceOffsetAtPoint } from '@octaether/core-edit';
+import { type BlockNode, formatInline } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import { type RenderHost, readLayout } from '@octaether/core-render';
-import type { DragOut } from '@octaether/core-sdk';
+import { type DragOut, type DropText, dropTextEvent, selectBlockEvent } from '@octaether/core-sdk';
 import { boardLayoutEvent } from '@octaether/module-board';
 
 export interface GutterOption {
@@ -43,9 +43,37 @@ export interface GutterOption {
 	onMenu(key: string, x: number, y: number): void;
 }
 
-type DropMode = 'Before' | 'After' | 'Into' | 'First' | 'Left' | 'Right' | 'Move';
-/** `across`: before or after a card on a Masonry Board (the line stands beside it). */
-type Drop = { mode: DropMode; key: string; across?: boolean };
+type DropMode = 'Before' | 'After' | 'Into' | 'First' | 'Left' | 'Right' | 'Move' | 'Inline' | 'Cell';
+/**
+ * `across`: before or after a card on a Masonry Board (the line stands beside it). `Inline`: into a paragraph's
+ * text at `offset` (its source), the bar drawn at `bar`. `Cell`: onto `cell` (a table's), filled with `grid`.
+ */
+type Drop = { mode: DropMode; key: string; across?: boolean; offset?: number; bar?: { left: number; top: number; height: number }; cell?: HTMLElement; grid?: string[][] };
+
+/**
+ * What one block is as a cell's text: a paragraph its text, a one-line block `Image: a.png`, Math or Chem
+ * `Chem: H_2O` (its lines joined); a block with blocks inside it, a block of lines, or several, has no one cell.
+ */
+function cellTextOf(nodeList: readonly BlockNode[]): string | undefined {
+	const node = nodeList.length === 1 ? nodeList[0]! : undefined;
+	if (!node || node.childList.length > 0) return undefined;
+	if (node.type === 'Text') return node.body.trim() === '' ? undefined : node.body;
+	// a block of lines (a table, code) is no one cell; math and chemistry read the same on one line
+	if (node.content !== 'Raw' || (node.body.trim().includes('\n') && node.type !== 'Math' && node.type !== 'Chem')) return undefined;
+	const body = node.body
+		.split('\n')
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join(' ');
+	if (body === '') return undefined;
+	return `${node.type}${node.property.size > 0 ? ` ${formatInline(node.property, true)}` : ''}: ${body}`;
+}
+
+/** The cells blocks fill when let go on a table's cell: one, with what they are as a cell's text; none when they aren't one. */
+function cellGridOf(nodeList: readonly BlockNode[]): string[][] | undefined {
+	const text = cellTextOf(nodeList);
+	return text === undefined ? undefined : [[text]];
+}
 
 /** Properties that place a block in a fixed container; a block moved where blocks flow loses them. */
 const placeKeyList = ['X', 'Y', 'Near', 'Side', 'Gap', 'At', 'Rotate', 'Layer'];
@@ -132,6 +160,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		const cut = { top: Math.max(0, clip.top - top), right: Math.max(0, right - clip.right), bottom: Math.max(0, bottom - clip.bottom), left: Math.max(0, clip.left - left) };
 		box.hidden = false;
+		box.classList.remove('hover-box-part');
 		box.classList.toggle('hover-box-strong', strong);
 		box.style.left = `${left}px`;
 		box.style.top = `${top}px`;
@@ -143,6 +172,55 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		tag.style.top = cut.top > 0 ? `${cut.top + 4}px` : '';
 		tag.textContent = strong ? (option.model()?.get(key)?.type ?? '') : '';
 		tag.hidden = !strong;
+	};
+
+	/**
+	 * Alt over a part of a block that moves by itself with Alt + drag (a table's cell, a plot's entry, a calendar's
+	 * event: `data-oi-alt-part` names it): the same strong box around that part, as around a block. Parts in one
+	 * `data-oi-alt-group` (cells picked together, which move together) get one box around them all.
+	 */
+	const showPart = (part: HTMLElement): void => {
+		const frame = part.closest<HTMLElement>('.oi-frame');
+		if (!frame || option.readOnly() || document.body.classList.contains('dragging')) {
+			box.hidden = true;
+			return;
+		}
+		const group = part.dataset.oiAltGroup;
+		const partList = group ? [...frame.querySelectorAll<HTMLElement>('[data-oi-alt-group]')].filter((element) => element.dataset.oiAltGroup === group && element.closest('.oi-frame') === frame) : [part];
+		const rectList = partList.map((element) => element.getBoundingClientRect());
+		const pad = 1;
+		const left = Math.min(...rectList.map((rect) => rect.left)) - pad;
+		const top = Math.min(...rectList.map((rect) => rect.top)) - pad;
+		const right = Math.max(...rectList.map((rect) => rect.right)) + pad;
+		const bottom = Math.max(...rectList.map((rect) => rect.bottom)) + pad;
+		// cut where the part scrolls out of its block (a calendar's hours, a long plot list) or under the tab bar
+		const page = visibleRect(frame);
+		const own = frame.getBoundingClientRect();
+		const clip = { top: Math.max(page.top, own.top), right: Math.min(page.right, own.right), bottom: Math.min(page.bottom, own.bottom), left: Math.max(page.left, own.left) };
+		if (bottom <= clip.top || top >= clip.bottom || right <= clip.left || left >= clip.right) {
+			box.hidden = true;
+			return;
+		}
+		const cut = { top: Math.max(0, clip.top - top), right: Math.max(0, right - clip.right), bottom: Math.max(0, bottom - clip.bottom), left: Math.max(0, clip.left - left) };
+		box.hidden = false;
+		box.classList.remove('hover-box-tight');
+		box.classList.add('hover-box-strong', 'hover-box-part');
+		box.style.left = `${left}px`;
+		box.style.top = `${top}px`;
+		box.style.width = `${right - left}px`;
+		box.style.height = `${bottom - top}px`;
+		box.style.clipPath = cut.top || cut.right || cut.bottom || cut.left ? `inset(${cut.top}px ${cut.right}px ${cut.bottom}px ${cut.left}px)` : '';
+		box.classList.toggle('hover-box-cut', cut.top > 0);
+		tag.style.top = cut.top > 0 ? `${cut.top + 4}px` : '';
+		tag.textContent = (partList.length > 1 ? group : part.dataset.oiAltPart) ?? '';
+		tag.hidden = false;
+	};
+	/** Alt over a part that takes Alt + drag itself: its box when it names itself, else none (it moves, not the block). */
+	const showOwnAlt = (target: Element): void => {
+		altKey = undefined;
+		const part = target.closest<HTMLElement>('[data-oi-alt-part]');
+		if (part && host.root.contains(part)) showPart(part);
+		else box.hidden = true;
 	};
 
 	const show = (key: string): void => {
@@ -214,6 +292,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	};
 
 	let pointer: { x: number; y: number } | undefined;
+	/** Alt is down (from the last key or pointer event): what the box shows stays Alt's when the page changes under it. */
+	let altHeld = false;
 	let scrollTimer: number | undefined;
 	const keyAtPoint = (x: number, y: number): string | undefined => {
 		const target = document.elementFromPoint(x, y);
@@ -223,6 +303,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	document.addEventListener('pointermove', (event) => {
 		if (event.pointerType !== 'mouse') return;
 		pointer = { x: event.clientX, y: event.clientY };
+		altHeld = event.altKey;
 		if (dragKey || press || option.readOnly()) return;
 		const target = event.target as Element | null;
 		if (!target) return;
@@ -235,7 +316,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		const key = host.root.contains(target) ? host.keyAt(target) : undefined;
 		// Alt over a part that takes Alt + drag itself (a plot's lines): that part moves, so no block is outlined
 		if (event.altKey && target.closest('[data-oi-own-alt]')) {
-			box.hidden = true;
+			window.clearTimeout(hideTimer);
+			showOwnAlt(target);
 			return;
 		}
 		if (event.altKey) {
@@ -255,15 +337,18 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}, 300);
 	});
 	document.addEventListener('keydown', (event) => {
+		if (event.key === 'Alt') altHeld = true;
 		if (event.key !== 'Alt' || event.repeat || !pointer || dragKey || option.readOnly()) return;
-		if (document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-oi-own-alt]')) {
-			box.hidden = true;
+		const under = document.elementFromPoint(pointer.x, pointer.y);
+		if (under?.closest('[data-oi-own-alt]')) {
+			showOwnAlt(under);
 			return;
 		}
 		showAlt(keyAtPoint(pointer.x, pointer.y));
 	});
 	document.addEventListener('keyup', (event) => {
 		if (event.key !== 'Alt') return;
+		altHeld = false;
 		// Alt used for picking a block: not the browser's menu bar
 		if (altUsed) event.preventDefault();
 		altUsed = false;
@@ -279,6 +364,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	});
 	window.addEventListener('blur', () => {
 		altKey = undefined;
+		altHeld = false;
 		if (!dragKey) box.hidden = true;
 	});
 	let altUsed = false;
@@ -310,6 +396,11 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			window.clearTimeout(scrollTimer);
 			scrollTimer = window.setTimeout(() => {
 				if (!pointer || dragKey || option.readOnly()) return;
+				// Alt still held: Alt's box (a part's, or the block's) where the pointer now is
+				if (altHeld) {
+					reHit();
+					return;
+				}
 				const key = keyAtPoint(pointer.x, pointer.y);
 				if (key) show(key);
 			}, 140);
@@ -337,7 +428,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	let press: { key: string; pointerId: number; touch: boolean; onClick: ((event: PointerEvent) => void) | undefined } | undefined;
 	let swallowClick = false;
 	/** A drag handed over from inside a block (a plot's line): new blocks to drop, and what takes them out of it. */
-	let carry: { nodeList: BlockNode[]; take(): void; ghost: HTMLElement | undefined } | undefined;
+	let carry: { nodeList: BlockNode[]; take(): void; ghost: HTMLElement | undefined; inline: string | undefined; grid: string[][] | undefined } | undefined;
 
 	const frameList = (): HTMLElement[] => {
 		const dragFrame = dragKey ? host.frameOf(dragKey) : undefined;
@@ -413,9 +504,45 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		return { mode: x < (rect.left + rect.right) / 2 ? 'Before' : 'After', key, across: true };
 	};
 
+	/** A place in a paragraph's text under the point (not near its edges, where a drop goes beside it), and its bar. */
+	const inlineAt = (x: number, y: number): Drop | undefined => {
+		const model = option.model();
+		const element = document.elementFromPoint(x, y);
+		const frame = element?.closest<HTMLElement>('.oi-frame');
+		const key = frame?.dataset.oiKey;
+		const node = key ? model?.get(key) : undefined;
+		const content = key ? host.contentOf(key) : undefined;
+		if (!node || node.type !== 'Text' || !content || !content.contains(element)) return undefined;
+		const rect = content.getBoundingClientRect();
+		if (x < rect.left + 12 || x > rect.right - 12) return undefined;
+		const offset = sourceOffsetAtPoint(content, x, y, element);
+		if (offset === undefined) return undefined;
+		// the bar: where the caret would go there
+		const range = (document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null }).caretRangeFromPoint?.(x, y);
+		const box = range?.getClientRects()[0] ?? range?.getBoundingClientRect();
+		const line = box && box.height > 0 ? box : element!.getBoundingClientRect();
+		return { mode: 'Inline', key: key!, offset, bar: { left: box && box.height > 0 ? box.left : x, top: line.top, height: line.height } };
+	};
+
+	/** A cell under the point that takes text (`data-oi-drop-text`), and what fills it; not one inside the block dragged. */
+	const cellAt = (x: number, y: number): Drop | undefined => {
+		const cell = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-oi-drop-text]');
+		if (!cell || !host.root.contains(cell)) return undefined;
+		const dragFrame = dragKey ? host.frameOf(dragKey) : undefined;
+		if (dragFrame?.contains(cell)) return undefined;
+		const model = option.model();
+		const dragged = dragKey ? model?.get(dragKey) : undefined;
+		const grid = carry ? carry.grid : dragged ? cellGridOf([dragged]) : undefined;
+		const key = cell.closest<HTMLElement>('.oi-frame')?.dataset.oiKey;
+		return grid && key ? { mode: 'Cell', key, cell, grid } : undefined;
+	};
+
 	const target = (x: number, y: number): Drop | undefined => {
 		const model = option.model();
 		if (!model || (!dragKey && !carry)) return undefined;
+		// onto a table's cell: what is dragged fills it (and the cells from there, for several)
+		const onCell = cellAt(x, y);
+		if (onCell) return onCell;
 		// a block on a free Board moves on it (first: the block itself is under the pointer)
 		const board = dragKey ? freeBoardOf(dragKey) : undefined;
 		// a Board's box is tight around what's on it, so moving a block out past its edge (to grow it) stays a move:
@@ -430,6 +557,9 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		const masonry = masonryAt(x, y);
 		if (masonry) return masonry;
+		// something handed over that can sit in a sentence ({Chem: …}): into a paragraph's text, where it is let go
+		const inText = carry?.inline !== undefined ? inlineAt(x, y) : undefined;
+		if (inText) return inText;
 		const frame = frameAt(x, y);
 		if (!frame) return undefined;
 		const key = frame.dataset.oiKey!;
@@ -464,10 +594,27 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 
 	const showDrop = (value: Drop | undefined): void => {
 		drop = value;
-		for (const element of host.root.querySelectorAll('.oi-drop-into')) element.classList.remove('oi-drop-into');
+		for (const element of host.root.querySelectorAll('.oi-drop-into, .oi-drop-cell')) element.classList.remove('oi-drop-into', 'oi-drop-cell');
 		// on its Board, the block itself follows the pointer
 		if (!value || value.mode === 'Move') {
 			dropLine.hidden = true;
+			return;
+		}
+		// onto a cell: the cell outlined
+		if (value.mode === 'Cell' && value.cell) {
+			dropLine.hidden = true;
+			value.cell.classList.add('oi-drop-cell');
+			return;
+		}
+		// into text: a caret's bar where it goes
+		if (value.mode === 'Inline' && value.bar) {
+			dropLine.hidden = false;
+			dropLine.classList.add('drop-line-side');
+			dropLine.style.clipPath = '';
+			dropLine.style.left = `${value.bar.left - 1}px`;
+			dropLine.style.top = `${value.bar.top}px`;
+			dropLine.style.width = '2px';
+			dropLine.style.height = `${value.bar.height}px`;
 			return;
 		}
 		const frame = host.frameOf(value.key);
@@ -670,6 +817,13 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 				moveOnBoard(model, key, (event.clientX - start.x) / zoom, (event.clientY - start.y) / zoom);
 				return;
 			}
+			if (place.mode === 'Cell') {
+				const copy = event.ctrlKey || event.metaKey;
+				model.transact(() => {
+					if (dropOnCell(place, copy) && !copy) model.delete(key);
+				});
+				return;
+			}
 			if (place.mode === 'Left' || place.mode === 'Right') {
 				const from = model.parentOf(key)?.key;
 				model.transact(() => {
@@ -713,7 +867,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		if (nodeList.length === 0) return false;
 		option.session.close();
-		carry = { nodeList, take: () => drag.take(), ghost: drag.ghost };
+		carry = { nodeList, take: () => drag.take(), ghost: drag.ghost, inline: drag.inline, grid: drag.grid ?? cellGridOf(nodeList) };
 		const event = drag.event;
 		press = { key: '', pointerId: event.pointerId, touch: event.pointerType === 'touch', onClick: undefined };
 		start = { x: event.clientX, y: event.clientY };
@@ -727,6 +881,18 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		return true;
 	};
 	host.setDragOut(startCarry);
+
+	/**
+	 * Hands the cell what was let go on it (`dropTextEvent`); true when the block took it and what it came from is
+	 * still to be taken out (not when the block moved the cells itself, inside one table).
+	 */
+	const dropOnCell = (place: Drop, copy: boolean): boolean => {
+		if (!place.cell || !place.grid) return false;
+		const detail: DropText = { grid: place.grid, copy };
+		const event = new CustomEvent<DropText>(dropTextEvent, { detail, bubbles: true, cancelable: true });
+		place.cell.dispatchEvent(event);
+		return event.defaultPrevented && !detail.handled;
+	};
 
 	const finishCarry = (event: PointerEvent, handed: NonNullable<typeof carry>): void => {
 		carry = undefined;
@@ -742,6 +908,34 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		window.setTimeout(() => (swallowClick = false), 0);
 		const model = option.model();
 		if (!model || !place || place.mode === 'Move' || event.type === 'pointercancel') return;
+		// Ctrl held: what it came from keeps it (a copy)
+		const copy = event.ctrlKey || event.metaKey;
+		// onto a cell: it fills it; what it came from is taken out (cells cleared), unless Ctrl copies
+		if (place.mode === 'Cell') {
+			model.transact(() => {
+				if (dropOnCell(place, copy) && !copy) handed.take();
+			});
+			return;
+		}
+		// into a paragraph's text: it goes in there ({Chem: …}), in one undo step with what the block takes out
+		if (place.mode === 'Inline' && handed.inline !== undefined && place.offset !== undefined) {
+			const inline = handed.inline;
+			const offset = place.offset;
+			try {
+				model.transact(() => {
+					const body = model.get(place.key)?.body ?? '';
+					const before = body.slice(0, offset);
+					const after = body.slice(offset);
+					// a space between it and a word it would touch
+					model.setBody(place.key, `${before}${/\S$/.test(before) ? ' ' : ''}${inline}${/^\S/.test(after) ? ' ' : ''}${after}`);
+					if (!copy) handed.take();
+				});
+			} catch {
+				return;
+			}
+			option.session.select(place.key);
+			return;
+		}
 		let firstKey: string | undefined;
 		try {
 			model.transact(() => {
@@ -757,7 +951,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 				if (!firstKey) return;
 				if (beside) placeBeside(model, firstKey, place.key, place.mode as 'Left' | 'Right');
 				tidyPlace(model, firstKey, (type) => fixedType(type), fixedType(rootLayout().type));
-				handed.take();
+				if (!copy) handed.take();
 			});
 		} catch {
 			return;
@@ -824,8 +1018,18 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 
 	// a click that starts editing the hovered block: its own outline takes over
 	host.root.addEventListener('click', () => window.setTimeout(() => {
-		if (hoverKey && !dragKey && !altKey) showBox(hoverKey, false);
+		if (hoverKey && !dragKey && !altKey && !altHeld) showBox(hoverKey, false);
 	}));
+
+	// a block picks itself (a click on a table's empty part) or lets go (a cell picked in it): see selectBlockEvent
+	host.root.addEventListener(selectBlockEvent, (event) => {
+		const key = host.keyAt(event.target as Element);
+		if (!key || option.readOnly()) return;
+		if ((event as CustomEvent<boolean>).detail) {
+			if (option.session.editingKey() !== undefined) option.session.close();
+			option.session.select(key);
+		} else if (option.session.selected() === key) option.session.select(undefined);
+	});
 
 	// ---- right-click and long-press menus
 	host.root.addEventListener('contextmenu', (event) => {
@@ -909,6 +1113,12 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			return;
 		}
 		const key = target && host.root.contains(target) ? host.keyAt(target) : undefined;
+		// Alt still held: the box Alt shows (a part's, or the block's), not the plain one
+		if (altHeld && target) {
+			if (target.closest('[data-oi-own-alt]')) showOwnAlt(target);
+			else showAlt(key);
+			return;
+		}
 		if (key) show(key);
 		else hide();
 	};

@@ -161,7 +161,7 @@ export const plotModule: ModuleDefinition = {
 	name: 'Plot',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.3.0',
+	version: '1.4.0',
 	title: 'Plot',
 	explain:
 		'Graphs like Desmos, one line each: y = f(x), x² + y² = 4, y < x, r = 1 + cos(θ), (cos t, sin t), points, sliders for numbers, and data from tables (lines, points, bars, areas, totals by month, trend lines). In 3D: z = f(x, y), implicit surfaces, curves, and points. Drag, zoom, and turn them, or fix the view.',

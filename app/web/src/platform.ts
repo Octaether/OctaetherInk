@@ -32,5 +32,11 @@ function webPlatform(): Platform {
 	};
 }
 
+/** Whether this browser bends a backdrop through an SVG filter (Chromium: Chrome, Edge, Opera, Brave); elsewhere liquid glass stays frosted. */
+export function canBend(): boolean {
+	const brandList = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands ?? [];
+	return brandList.some((item) => /Chromium/i.test(item.brand));
+}
+
 /** Where the app runs now. */
 export const platform: Platform = webPlatform();

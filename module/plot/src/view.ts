@@ -8,7 +8,7 @@
 
 import type { ExpressionNode, Value } from '@octaether/core-expression';
 import { type PropertyMap, type PropertyValue, formatInline } from '@octaether/core-format';
-import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, gradientCssText, hotkeyExtension, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
+import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, gradientCssText, hotkeyExtension, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, type TextField, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
 import { dateLabel, dateTickList, numberLabel, numberTickList } from './axis';
 import { type TrendKind, fitTrend, trendText } from './fit';
 import { aspectRatioOf, isHidden, niceStep, type PlotItem, type PlotProgram } from './parse';
@@ -1320,6 +1320,54 @@ const pauseMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="current
 
 /** Lazy 3D: its code loads when a plot is first in space. */
 let stage3dLoad: Promise<{ createStage3D(host: StageHost): Stage }> | undefined;
+/** What a drawn piece of a row may be written as in its line (a minus drawn −, a product drawn ·, π written pi). */
+const writtenAs: Readonly<Record<string, readonly string[]>> = { '−': ['-'], '·': ['*', '\\cdot'], '×': ['*', '\\times'], '÷': ['/'], 'π': ['\\pi', 'pi', 'π'], '≤': ['<=', '\\le'], '≥': ['>=', '\\ge'], '≠': ['!=', '\\ne'], '√': ['sqrt', '\\sqrt'] };
+
+/**
+ * Where in its line a click on a drawn row lands: the row's pieces (drawn from the line, not mapped to it) are
+ * found in the line in order, the clicked one gives the place (its end when clicked on its right half). In a row
+ * drawn as plain text, the character clicked. Undefined: the line's end.
+ */
+function caretInRow(row: HTMLElement, line: string, x: number, y: number): number | undefined {
+	const expression = row.querySelector<HTMLElement>('.oi-plot-expression');
+	if (!expression) return undefined;
+	const leafList = [...expression.querySelectorAll<HTMLElement>('mi, mn, mo, mtext')];
+	if (leafList.length === 0) {
+		// plain text: the character under the pointer
+		const position = (document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null }).caretRangeFromPoint?.(x, y);
+		return position && expression.contains(position.startContainer) && expression.textContent === line ? position.startOffset : undefined;
+	}
+	const hit = leafList.find((leaf) => {
+		const rect = leaf.getBoundingClientRect();
+		return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+	});
+	if (!hit) return undefined;
+	let from = 0;
+	for (const leaf of leafList) {
+		const text = (leaf.textContent ?? '').trim();
+		if (text === '') continue;
+		let at = -1;
+		let length = 0;
+		for (const form of [text, ...(writtenAs[text] ?? [])]) {
+			const found = line.indexOf(form, from);
+			if (found >= 0 && (at < 0 || found < at)) {
+				at = found;
+				length = form.length;
+			}
+		}
+		if (at < 0) {
+			if (leaf === hit) return from;
+			continue;
+		}
+		from = at + length;
+		if (leaf === hit) {
+			const rect = leaf.getBoundingClientRect();
+			return x > rect.left + rect.width / 2 ? at + length : at;
+		}
+	}
+	return undefined;
+}
+
 export class PlotView {
 	readonly root: HTMLElement;
 	private readonly stageHost: HTMLElement;
@@ -1528,6 +1576,8 @@ export class PlotView {
 	}
 
 	destroy(): void {
+		this.lineField?.destroy();
+		this.lineField = undefined;
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		document.removeEventListener('keydown', this.onKey);
 		document.removeEventListener('oi-draw-all', this.drawAll);
@@ -2170,8 +2220,8 @@ export class PlotView {
 
 	private renderList(): void {
 		const readOnly = this.context.readOnly();
-		const input = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
-		if (this.editLine !== undefined && !this.focusLine && input && document.activeElement === input && input.dataset.line === String(this.editLine)) {
+		const input = this.lineBox();
+		if (this.editLine !== undefined && !this.focusLine && input && input.contains(document.activeElement) && input.dataset.line === String(this.editLine)) {
 			// typing: the row keeps its input; only its mistake (or none) is shown again
 			const problem = [...this.program.problemList, ...this.evaluated.problemList].find((entry) => entry.line === this.editLine);
 			const live = this.listElement.querySelector<HTMLElement>('.oi-plot-live-problem');
@@ -2214,7 +2264,7 @@ export class PlotView {
 				const open = folderItem.style.get('Open') !== false;
 				const hiddenFolder = folderItem.style.get('Hidden') === true;
 				rowList.push(
-					`<div class="oi-plot-row oi-plot-row-folder${hiddenFolder ? ' oi-plot-row-hidden' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}>` +
+					`<div class="oi-plot-row oi-plot-row-folder${hiddenFolder ? ' oi-plot-row-hidden' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}" data-oi-alt-part="${t('Entry')}"`}>` +
 						`<button type="button" class="oi-plot-fold" data-fold="${index}" aria-expanded="${open}" title="${open ? t('Fold') : t('Unfold')}">${open ? '▾' : '▸'}</button>` +
 						(readOnly ? '' : `<button type="button" class="oi-plot-dot oi-plot-dot-folder" data-folder-dot="${index}"${hiddenFolder ? ' data-hidden' : ''} aria-pressed="${!hiddenFolder}" title="${hiddenFolder ? t('Show its lines') : t('Hide its lines')}"></button>`) +
 						`<span class="oi-plot-folder-name">${escapeHtml(folderItem.name ?? '')}</span>${more(index)}</div>`,
@@ -2225,7 +2275,7 @@ export class PlotView {
 			if (!editing && comment) {
 				// a comment: a note to whoever reads the plot (# or //)
 				const text = line.trim().replace(/^(?:#|\/\/)\s?/, '');
-				if (full && text) rowList.push(`<div class="oi-plot-row oi-plot-row-comment" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}><span class="oi-plot-dot" data-empty></span><span class="oi-plot-comment">${escapeHtml(text)}</span>${more(index)}</div>`);
+				if (full && text) rowList.push(`<div class="oi-plot-row oi-plot-row-comment" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}" data-oi-alt-part="${t('Entry')}"`}><span class="oi-plot-dot" data-empty></span><span class="oi-plot-comment">${escapeHtml(text)}</span>${more(index)}</div>`);
 				return;
 			}
 			const item = itemByLine.get(index);
@@ -2256,7 +2306,7 @@ export class PlotView {
 			if (editing) {
 				rowList.push(
 					`<div class="oi-plot-row oi-plot-row-editing" data-line="${index}"${inset}>${dot}` +
-						`<input class="oi-plot-line" data-field="line" data-line="${index}" value="${escapeHtml(line.trim())}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(tr`Line ${index + 1}`)}" placeholder="${t('Type, or / for what you can add')}">` +
+						`<input class="oi-plot-line" data-oi-typing="Plot" data-field="line" data-line="${index}" value="${escapeHtml(line.trim())}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(tr`Line ${index + 1}`)}" placeholder="${t('Type, or / for what you can add')}">` +
 						`<span class="oi-plot-problem oi-plot-live-problem"${problem ? ' data-oi-problem' : ''}>${escapeHtml(problem ?? '')}</span></div>`,
 				);
 				return;
@@ -2272,7 +2322,7 @@ export class PlotView {
 			const misfit = item ? this.misfitMap.get(item) : undefined;
 			const fix = misfit && !readOnly ? `<button type="button" class="oi-plot-fix" data-fix="${misfit.action}" data-line="${index}">${misfit.action === 'Space' ? t('Make it 3D') : t('Move to a new plot')}</button>` : '';
 			rowList.push(
-				`<div class="oi-plot-row${problem ? ' oi-plot-row-problem' : ''}${faint ? ' oi-plot-row-hidden' : ''}${misfit ? ' oi-plot-row-misfit' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}"`}>` +
+				`<div class="oi-plot-row${problem ? ' oi-plot-row-problem' : ''}${faint ? ' oi-plot-row-hidden' : ''}${misfit ? ' oi-plot-row-misfit' : ''}" data-line="${index}"${inset} data-oi-s="${start + (line.length - line.trimStart().length)}"${readOnly ? '' : ` title="${t('Click to edit')}" data-oi-alt-part="${t('Entry')}"`}>` +
 					dot +
 					`<span class="oi-plot-expression">${item && !problem ? this.rowHtml(item) : escapeHtml(line.trim())}</span>` +
 					(value !== undefined && item?.kind === 'Value' ? `<span class="oi-plot-value">= ${escapeHtml(valueText(value))}</span>` : '') +
@@ -2290,19 +2340,24 @@ export class PlotView {
 		if (this.body().trim() === '' && this.editLine === undefined) rowList.push(`<div class="oi-plot-row oi-plot-empty">${t('An empty plot: add a function, a slider, a point, or a chart of a table.')}</div>`);
 		if (!readOnly && full && this.editLine === undefined)
 			rowList.push(
-				`<div class="oi-plot-row oi-plot-row-new"><span class="oi-plot-dot" data-empty></span><input class="oi-plot-line" data-field="newLine" spellcheck="false" autocomplete="off" aria-label="${t('New line')}" placeholder="${t('Type a line, or / for what you can add')}"></div>`,
+				`<div class="oi-plot-row oi-plot-row-new"><span class="oi-plot-dot" data-empty></span><input class="oi-plot-line" data-oi-typing="Plot" data-field="newLine" spellcheck="false" autocomplete="off" aria-label="${t('New line')}" placeholder="${t('Type a line, or / for what you can add')}"></div>`,
 			);
 		this.listElement.hidden = rowList.length === 0;
+		this.lineField?.destroy();
+		this.lineField = undefined;
 		this.listElement.innerHTML = rowList.join('');
+		this.mountLineField();
 		this.sliderShape = this.sliderShapeOf();
 		// the editing layer takes its own clicks (the block's source is a view away)
 		if (readOnly) delete this.listElement.dataset.oiInteractive;
 		else this.listElement.dataset.oiInteractive = '';
-		const fresh = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
+		const fresh = this.lineField ?? this.lineBox();
 		if (fresh && this.focusLine) {
 			this.focusLine = false;
 			fresh.focus({ preventScroll: true });
-			fresh.setSelectionRange(fresh.value.length, fresh.value.length);
+			const at = Math.min(this.focusCaret ?? fresh.value.length, fresh.value.length);
+			this.focusCaret = undefined;
+			fresh.setSelectionRange(at, at);
 		}
 		const numberInput = this.listElement.querySelector<HTMLInputElement>(this.valueEdit ? 'input[data-field="value"]' : this.rangeEdit ? `input[data-field="${this.rangeSide}"]` : 'none');
 		if (numberInput && document.activeElement !== numberInput) {
@@ -2499,6 +2554,8 @@ export class PlotView {
 	private editLine: number | undefined;
 	private editBase = '';
 	private focusLine = false;
+	/** Where the caret goes in the line opened next (a click on its row); undefined: its end. */
+	private focusCaret: number | undefined;
 	/** The text drawn while something is edited (a line typed, a point dragged); written when done. */
 	private draftBody: string | undefined;
 
@@ -2534,7 +2591,7 @@ export class PlotView {
 	/** Writes the line typed (an empty one goes); `then` edits the next line, a new one, or the one before. */
 	private commitLine(then?: 'Next' | 'Previous' | 'New'): void {
 		const line = this.editLine;
-		const input = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
+		const input = this.lineBox();
 		if (line === undefined) return;
 		const value = input ? input.value.trim() : (this.editBase.split('\n')[line] ?? '').trim();
 		const empty = value === '';
@@ -2628,7 +2685,7 @@ export class PlotView {
 	private slashMenu: QueryMenu | undefined;
 
 	/** The menu of what can be added, under the line being typed, filtered by what is typed after the /. */
-	private openSlashMenu(input: HTMLInputElement, line: number, query: string): void {
+	private openSlashMenu(input: HTMLElement, line: number, query: string): void {
 		const rect = input.getBoundingClientRect();
 		if (!this.slashMenu) {
 			const menu = this.context.extension<PopupMenu>(menuExtension);
@@ -2655,9 +2712,10 @@ export class PlotView {
 					this.slashMenu = undefined;
 					this.menuOpen = false;
 					// closed without a pick (Esc): the / goes, and the line is as it was
-					const field = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
+					const field = this.lineBox();
 					if (field && /^\/\S*$/.test(field.value.trim())) {
-						field.value = '';
+						if (this.lineField) this.lineField.setValue('');
+						else field.value = '';
 						this.draftBody = setLine(this.editBase, line, '');
 						this.refreshDraft();
 					}
@@ -2681,8 +2739,8 @@ export class PlotView {
 			onClose: () =>
 				setTimeout(() => {
 					this.menuOpen = false;
-					const input = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
-					if (input && document.activeElement !== input && this.editLine !== undefined) input.focus({ preventScroll: true });
+					const input = this.lineBox();
+					if (input && !input.contains(document.activeElement) && this.editLine !== undefined) (this.lineField ?? input).focus({ preventScroll: true });
 				}, 0),
 		});
 		return true;
@@ -3006,7 +3064,7 @@ export class PlotView {
 				const editing = this.editLine;
 				if (editing !== undefined) {
 					// the line being typed is written first (an empty one goes, and the lines after it move up)
-					const typed = list.querySelector<HTMLInputElement>('input[data-field="line"]')?.value.trim();
+					const typed = this.lineBox()?.value.trim();
 					this.commitLine();
 					if (typed === '' && editing < index) index -= 1;
 				}
@@ -3029,6 +3087,8 @@ export class PlotView {
 			const line = Number(row.dataset.line);
 			if (this.editLine === line) return;
 			if (this.editLine !== undefined) this.commitLine();
+			// the caret where the row was clicked, as in a paragraph
+			this.focusCaret = caretInRow(row, (this.block.body.split('\n')[line] ?? '').trim(), event.clientX, event.clientY);
 			this.startEdit(line);
 		});
 		list.addEventListener('input', (event) => {
@@ -3045,27 +3105,7 @@ export class PlotView {
 			this.draftBody = setLine(this.editBase, line, input.value);
 			this.refreshDraft();
 		});
-		list.addEventListener('keydown', (event) => {
-			const input = event.target as HTMLInputElement;
-			if (input.dataset.field !== 'line') return;
-			event.stopPropagation();
-			if (event.key === 'Enter') {
-				event.preventDefault();
-				this.commitLine('New');
-			} else if (event.key === 'Escape') {
-				event.preventDefault();
-				this.cancelLine();
-			} else if (event.key === 'ArrowDown') {
-				event.preventDefault();
-				this.commitLine('Next');
-			} else if (event.key === 'ArrowUp') {
-				event.preventDefault();
-				this.commitLine('Previous');
-			} else if (event.key === 'Backspace' && input.value === '') {
-				event.preventDefault();
-				this.commitLine('Previous');
-			}
-		});
+		list.addEventListener('keydown', (event) => this.onLineKey(event));
 		// the blank line at the end: going into it starts a new line
 		list.addEventListener('focusin', (event) => {
 			const input = event.target as HTMLInputElement;
@@ -3076,14 +3116,68 @@ export class PlotView {
 			this.startEdit(count, insertLine(body, count - 1, ''));
 		});
 		list.addEventListener('focusout', (event) => {
-			const input = event.target as HTMLInputElement;
-			if (input.dataset.field !== 'line') return;
+			const input = event.target as HTMLElement;
+			if (!input.closest?.('[data-field="line"]')) return;
 			const next = event.relatedTarget as Node | null;
 			if (next && list.contains(next)) return;
 			setTimeout(() => {
 				if (this.editLine !== undefined && !this.menuOpen && !list.contains(document.activeElement)) this.commitLine();
 			}, 0);
 		});
+	}
+
+	/** The line being typed: its input, or its text field's box (it reads as an input does). */
+	private lineBox(): HTMLInputElement | null {
+		return this.listElement.querySelector<HTMLInputElement>('[data-field="line"]');
+	}
+
+	/** The line being typed, in a text field from the app (the live editor: colored brackets, the math typing). */
+	private lineField: TextField | undefined;
+
+	/** The row being typed gets a text field from the app in place of its input, where the app gives one. */
+	private mountLineField(): void {
+		const input = this.listElement.querySelector<HTMLInputElement>('input[data-field="line"]');
+		if (!input || !this.context.textField) return;
+		const field = this.context.textField({
+			text: input.value,
+			className: 'oi-source oi-plot-line oi-plot-line-field',
+			label: input.getAttribute('aria-label') ?? '',
+			spellcheck: false,
+			typing: 'Plot',
+			highlight: 'Math',
+			// what is typed is heard as an input's is: the list's input event (the field's box sends one)
+			onChange: () => undefined,
+			onKey: (event) => this.onLineKey(event),
+			onBlur: () => undefined,
+		});
+		field.element.dataset.field = 'line';
+		field.element.dataset.line = input.dataset.line ?? '';
+		input.replaceWith(field.element);
+		field.refresh();
+		this.lineField = field;
+	}
+
+	/** Enter writes the line and starts a new one, the arrows go to the line above or below, Esc gives it up. */
+	private onLineKey(event: KeyboardEvent): void {
+		const input = (event.target as HTMLElement).closest?.<HTMLInputElement>('[data-field="line"]');
+		if (!input || event.defaultPrevented || event.isComposing) return;
+		event.stopPropagation();
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			this.commitLine('New');
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			this.cancelLine();
+		} else if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			this.commitLine('Next');
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			this.commitLine('Previous');
+		} else if (event.key === 'Backspace' && input.value === '') {
+			event.preventDefault();
+			this.commitLine('Previous');
+		}
 	}
 
 	/** A point can be dragged when each part is a number written there, or a number with a slider. */

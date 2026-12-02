@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/module-math",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"private": true,
 	"description": "OI Math module: own TeX parser and macro engine → MathML with source maps",
 	"license": "MIT",

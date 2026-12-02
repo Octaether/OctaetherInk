@@ -1,7 +1,7 @@
 // Pictures and videos pasted or dropped on a note, and files dragged from the sidebar onto it.
 
 import { insertTemplate } from '@octaether/core-edit';
-import { t, tr } from '@octaether/core-sdk';
+import { t, textFieldOf, tr } from '@octaether/core-sdk';
 import { joinPath, mediaKindOf, mediaTypeOf, parentPath, stemOf } from '@octaether/core-vault';
 import { vaultPathType } from './sidebar';
 import { toast } from './ui';
@@ -80,7 +80,7 @@ export function installMediaDrop(app: AppContext) {
 
 	/** Drops onto the page itself; a block editor takes text dropped into it as text. */
 	function droppedOnPage(event: DragEvent): boolean {
-		return app.viewMode === 'Edit' && !(event.target instanceof HTMLTextAreaElement);
+		return app.viewMode === 'Edit' && !(event.target instanceof HTMLTextAreaElement) && !textFieldOf(event.target as Element | null);
 	}
 
 	app.pageElement.addEventListener('dragover', (event) => {

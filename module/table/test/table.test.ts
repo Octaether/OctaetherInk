@@ -6,7 +6,7 @@ import { textModule } from '@octaether/module-text';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseCsv, parsePasted, recordText, tableModule, writeCsv, writeTsv } from '../src';
 import { formatValue, guessType, numberOf, readTable, renameTagInTable, setCell, snapshotOf, summarize, tagListOf, tagText, viewOf } from '../src/table';
-import { withColumnSetting } from '../src/view';
+import { withColumnSetting, writtenOffset } from '../src/view';
 
 const property = (text: string): Map<string, unknown> => NoteModel.fromText(`Table ${text}:\n\ta\n`).document.itemList[0]!.property;
 
@@ -42,6 +42,12 @@ describe('columns', () => {
 		expect(numberOf('$1,200.50')).toBe(1200.5);
 		expect(numberOf('15%')).toBe(0.15);
 		expect(numberOf('72.4 kg')).toBe(72.4);
+		expect(numberOf('-3.5')).toBe(-3.5);
+		expect(numberOf('€ 5')).toBe(5);
+		// a digit among words is text, not a number (a cell with $x^2$ in it stays text)
+		expect(numberOf('plain with $x^2$ here')).toBeUndefined();
+		expect(numberOf('Room 12 upstairs')).toBeUndefined();
+		expect(guessType(['plain with $x^2$ here'])).toBe('Text');
 	});
 
 	it('shows units, currency, and dates', () => {
@@ -346,6 +352,11 @@ describe('tables in files and in other notes', () => {
 		expect(root.querySelector('td[data-row="0"][data-column="1"]')!.textContent).toBe('72 kg');
 		typeInto(root, 0, 1, '71.5');
 		await new Promise((resolve) => setTimeout(resolve, 20));
+		// Enter on the last row: a new row, typed in; left empty, it goes again
+		expect(written['Gym.csv']).toBe('Date,Weight\r\n2026-11-01,71.5\r\n,');
+		expect(root.querySelector('td[data-row="1"][data-column="1"] input[data-field="cell"]')).not.toBeNull();
+		root.querySelector('input[data-field="cell"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(written['Gym.csv']).toBe('Date,Weight\r\n2026-11-01,71.5');
 		// the note keeps only the view
 		expect(model.document.itemList[0]!.body).toBe('');
@@ -364,12 +375,48 @@ describe('tables in files and in other notes', () => {
 		expect(model.document.itemList[0]!.body).toBe('');
 	});
 
+	it('keeps the columns of a table of notes where they are when a box is ticked on a note without that property', async () => {
+		document.body.innerHTML = '<div id="note"></div>';
+		const registry = new Registry();
+		registry.add(textModule, true);
+		registry.add(tableModule, true);
+		registry.registerExtension(menuExtension, { open: () => undefined, close: () => undefined, prompt: async () => undefined });
+		// A has nothing yet; B gives the columns their order (Due, then Done)
+		const noteList: NoteSummary[] = [
+			{ path: 'Task/A.oi', name: 'A', folder: 'Task', property: new Map(), tagList: [] },
+			{ path: 'Task/B.oi', name: 'B', folder: 'Task', property: new Map<string, never>([['Due', '2026-11-05' as never], ['Done', true as never]]), tagList: [] },
+		];
+		const setList: [string, string][] = [];
+		const index: Partial<NoteIndex> = {
+			noteList: () => noteList,
+			pathOf: () => 'List.oi',
+			subscribe: () => () => undefined,
+			setProperty: async (path, property) => {
+				for (const name of property.keys()) setList.push([path, name]);
+			},
+		};
+		registry.registerExtension(noteIndexExtension, index);
+		registry.attach({ registerCommand: () => () => undefined, registerTheme: () => () => undefined, setting: () => undefined, theme: () => ({ name: 'Light', mode: 'Light', token: {} }), applyTheme: () => undefined, themeList: () => [] });
+		const model = NoteModel.fromText('Table {Source: "Task/", Column: {Done: {Type: Checkbox}}}:\n', registry.formatOption());
+		new RenderHost(document.getElementById('note')!, registry, new ThemeRegistry()).mount(model);
+		for (let tries = 0; tries < 80 && !document.querySelector('.oi-table-grid'); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+		expect([...document.querySelectorAll('th .oi-table-name')].map((element) => element.textContent)).toEqual(['Name', 'Due', 'Done']);
+		document.querySelector<HTMLInputElement>('td[data-row="0"] .oi-table-check')!.click();
+		// A gets Done (its first property, which alone would put Done before Due): the order shown is kept on the table
+		expect(setList).toEqual([['Task/A.oi', 'Done']]);
+		expect(model.document.itemList[0]!.property.get('ColumnOrder')).toEqual(['Due', 'Done']);
+	});
+
 	it('shows the Table of another note (From) and edits it there', async () => {
 		const other = NoteModel.fromText('Table:\n\tName,Number\n\ta,1\n');
 		const { root, model } = await mountWith('Table {From: "[[Gym]]"}:\n', {}, other);
 		expect(root.querySelector('td[data-row="0"][data-column="0"]')!.textContent).toBe('a');
 		typeInto(root, 0, 1, '5');
+		// Enter on the last row: a new row; Enter on it again, nothing typed, takes it out
+		expect(other.document.itemList[0]!.body).toBe('Name,Number\na,5\n,');
+		root.querySelector('input[data-field="cell"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 		expect(other.document.itemList[0]!.body).toBe('Name,Number\na,5');
+		expect(root.querySelector('input[data-field="cell"]')).toBeNull();
 		expect(model.document.itemList[0]!.body).toBe('');
 	});
 
@@ -452,8 +499,9 @@ describe('titles, choices, and plotting a table', () => {
 		key(input, 'Enter');
 		input = document.querySelector<HTMLInputElement>('.oi-table input[data-tag]')!;
 		expect([...document.querySelectorAll('.oi-table-tag-editor .oi-table-pill')].map((pill) => pill.textContent)).toEqual(['Lab', 'Ada Lovelace', 'Organic', 'Smith, J']);
-		// Enter with nothing typed writes the cell
+		// Enter with nothing typed writes the cell (and a new row below; Escape there takes it out again)
 		key(input, 'Enter');
+		key(document.querySelector<HTMLInputElement>('.oi-table [data-field="cell"]')!, 'Escape');
 		expect(model.document.itemList[0]!.body).toBe('Task,Who\nWash,"Lab, Ada Lovelace, Organic, ""Smith, J"""');
 		expect([...document.querySelectorAll('.oi-table td[data-row="0"][data-column="1"] .oi-table-pill')].map((pill) => pill.textContent)).toEqual(['Lab', 'Ada Lovelace', 'Organic', 'Smith, J']);
 		expect(tagListOf('#a, Ada Lovelace, "Smith, J", "say ""hi""", #[Marie Curie], a')).toEqual(['a', 'Ada Lovelace', 'Smith, J', 'say "hi"', 'Marie Curie']);
@@ -574,5 +622,29 @@ describe('column types for kinds of content', () => {
 		const inNote = readTable(property('{Column: {Item: {Width: Wide}, Formula: {Type: Math}}}') as never, 'Item,Formula\n*Lunch*,x^2\n');
 		expect(inNote.columnList.map((column) => column.type)).toEqual(['Text', 'Math']);
 		expect(inNote.columnList[0]!.width).toBe(280);
+	});
+});
+
+describe('a click in a value shown its own way', () => {
+	it('finds its place in what is written: a number by its digits, a date by its parts', () => {
+		// $1,2|00.50 → 12|00.5; after the unit's k: as far past the last digit
+		expect(writtenOffset('$1,200.50', '1200.5', 4)).toBe(2);
+		expect(writtenOffset('$1,200.50', '1200.5', 0)).toBe(0);
+		expect(writtenOffset('$1,200.50', '1200.5', 9)).toBe(6);
+		expect(writtenOffset('1,200 kcal', '1200 kcal', 7)).toBe(6);
+		// Nov |4, 2026 → 2026-11-0|4 (before the 4 clicked); 2026| → 2026|; in Nov: the nearer end of 11
+		expect(writtenOffset('Nov 4, 2026', '2026-11-04', 4, 'mdy')).toBe(9);
+		expect(writtenOffset('Nov 4, 2026', '2026-11-04', 11, 'mdy')).toBe(4);
+		expect(writtenOffset('Nov 4, 2026', '2026-11-04', 1, 'mdy')).toBe(5);
+		expect(writtenOffset('Nov 4, 2026', '2026-11-04', 2, 'mdy')).toBe(7);
+		expect(writtenOffset('Nov 4, 2026 09:30', '2026-11-04 9:30', 13, 'mdy')).toBe(11);
+		// other formats by their order: 04/11/2026 (day first), 2026年11月4日
+		expect(writtenOffset('04/11/2026', '2026-11-04', 1, 'dmy')).toBe(9);
+		expect(writtenOffset('04/11/2026', '2026-11-04', 5, 'dmy')).toBe(7);
+		expect(writtenOffset('2026年11月4日', '2026-11-04', 8, 'ymd')).toBe(9);
+		const column = { ...readTable(new Map() as never, 'Day\n2026-11-04').columnList[0]!, dateFormat: 'Chinese' as const };
+		expect(formatValue(column, 20_761)).toBe('2026年11月4日');
+		expect(formatValue({ ...column, dateFormat: 'DayFirst' }, 20_761)).toBe('04/11/2026');
+		expect(formatValue({ ...column, dateFormat: undefined }, 20_761)).toBe('Nov 4, 2026');
 	});
 });

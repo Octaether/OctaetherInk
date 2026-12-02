@@ -14,17 +14,19 @@ export interface SourceEditorOption {
 	isRawType?(type: string): boolean;
 	/** Types whose text after the colon is properties (`Code: Python`), not the body. */
 	takesArgument?(type: string): boolean;
-	/** The aliases in use (``` and $$ and the like), asked once per drawing. */
+	/** The aliases in use (``` and $ and the like), asked once per drawing. */
 	aliasList?(): readonly BlockAlias[];
+	/** Ctrl+Z and Ctrl+Shift+Z in the live Source view: the note’s own history (the textarea keeps the browser’s). */
+	onHistory?(kind: 'Undo' | 'Redo'): void;
 }
 
-interface Syntax {
+export interface Syntax {
 	isRawType(type: string): boolean;
 	takesArgument(type: string): boolean;
 	aliasOf(rest: string): AliasMatch | undefined;
 }
 
-interface TokenState {
+export interface TokenState {
 	front: 'Before' | 'Inside' | 'After';
 	/** Inside a block opened with an alias, until its closing line. */
 	alias: { marker: string; opening: 'Argument' | 'Body'; repeat: boolean } | undefined;
@@ -36,16 +38,17 @@ export interface TextMatch {
 	end: number;
 }
 
-interface Token {
+export interface Token {
 	from: number;
 	to: number;
 	className: string;
 }
 
-const headerPattern = /^(\t*)([A-Z][A-Za-z0-9]*)(@\d+)?((?:[ \t]+\^[a-z0-9]+)?)((?:[ \t]*\{.*\})?)(:)/;
-const inlinePattern = /(\*\*[^*\n]+\*\*|==[^=\n]+==|~~[^~\n]+~~|`[^`\n]+`|!?\[\[[^\]\n]+\]\]|\{[A-Z][A-Za-z0-9]*(?:\s*\{[^}]*\})?:[^}\n]*\}|(?<![\p{L}\p{N}_&])#(?:\[[^\]\n]+\]|[\p{L}\p{N}_\-/]*[\p{L}_\-/][\p{L}\p{N}_\-/]*)|\[[^\]\n]*\]\{[^}\n]*\})/gu;
+export const headerPattern = /^(\t*)([A-Z][A-Za-z0-9]*)(@\d+)?((?:[ \t]+\^[a-z0-9]+)?)((?:[ \t]*\{.*\})?)(:)/;
+const inlinePattern = /(\*\*[^*\n]+\*\*|==[^=\n]+==|~~[^~\n]+~~|`[^`\n]+`|!?\[\[[^\]\n]+\]\]|\{[A-Z][A-Za-z0-9]*(?:\s*\{[^}]*\})?:[^}\n]*\}|(?<![\p{L}\p{N}_&])#(?:\[[^\]\n]+\]|[\p{L}\p{N}_\-/]*[\p{L}_\-/][\p{L}\p{N}_\-/]*)|\[[^\]\n]*\]\{[^}\n]*\}|(?<![$\\])\$(?=[^\s$])[^$\n]*?[^\s\\]\$(?![\d$]))/gu;
 
 function inlineClass(text: string): string {
+	if (text.startsWith('$')) return 's-inline-block';
 	if (text.startsWith('**')) return 's-strong';
 	if (text.startsWith('==')) return 's-mark';
 	if (text.startsWith('~~')) return 's-strike';
@@ -57,7 +60,7 @@ function inlineClass(text: string): string {
 }
 
 /** Colors one line; `state` carries alias blocks and front matter across lines. */
-function tokenize(line: string, state: TokenState, syntax: Syntax): Token[] {
+export function tokenize(line: string, state: TokenState, syntax: Syntax): Token[] {
 	const whole = (className: string): Token[] => (line === '' ? [] : [{ from: 0, to: line.length, className }]);
 	const indent = /^\t*/.exec(line)![0].length;
 	if (state.front === 'Before') {
@@ -184,7 +187,30 @@ function lineHtml(line: string, tokenList: readonly Token[], matchList: readonly
 	return out;
 }
 
-export class SourceEditor {
+/** The Source view, as main.ts uses it: this textarea one, or the live one (live-source.ts) once that has loaded. */
+export interface SourceView {
+	readonly element: HTMLElement;
+	text(): string;
+	/** The selected range. */
+	selection(): { start: number; end: number };
+	setText(text: string): void;
+	flush(): void;
+	focus(): void;
+	setMatchList(matchList: TextMatch[], current: number, reveal: boolean): void;
+	destroy(): void;
+}
+
+/** The colors of the OI syntax, for a note’s text (what the Source view asks of the app). */
+export function syntaxOf(option: SourceEditorOption): Syntax {
+	const aliasList = option.aliasList?.() ?? [];
+	return {
+		isRawType: option.isRawType ?? ((type: string) => ['Math', 'Code', 'Chem', 'TikZ', 'Diagram', 'Plot', 'Table', 'HTML'].includes(type)),
+		takesArgument: option.takesArgument ?? ((type: string) => type === 'Code'),
+		aliasOf: (rest) => matchAlias(rest, aliasList),
+	};
+}
+
+export class SourceEditor implements SourceView {
 	readonly element: HTMLElement;
 	readonly textarea: HTMLTextAreaElement;
 	private readonly lineLayer: HTMLElement;
@@ -223,6 +249,10 @@ export class SourceEditor {
 
 	text(): string {
 		return this.textarea.value;
+	}
+
+	selection(): { start: number; end: number } {
+		return { start: this.textarea.selectionStart, end: this.textarea.selectionEnd };
 	}
 
 	/** Shows new text (when the note changed elsewhere); keeps the caret where it was. */
@@ -280,12 +310,7 @@ export class SourceEditor {
 		const lineList = text.split('\n');
 		const caretLine = text.slice(0, this.textarea.selectionStart).split('\n').length - 1;
 		const state: TokenState = { front: 'Before', alias: undefined, rawLevel: undefined };
-		const aliasList = this.option.aliasList?.() ?? [];
-		const syntax: Syntax = {
-			isRawType: this.option.isRawType ?? ((type: string) => ['Math', 'Code', 'Chem', 'TikZ', 'Diagram', 'Plot', 'Table', 'HTML'].includes(type)),
-			takesArgument: this.option.takesArgument ?? ((type: string) => type === 'Code'),
-			aliasOf: (rest) => matchAlias(rest, aliasList),
-		};
+		const syntax = syntaxOf(this.option);
 		let offset = 0;
 		let matchIndex = 0;
 		const html: string[] = [];

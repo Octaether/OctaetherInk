@@ -7,6 +7,7 @@ import { t, tr, normalizeHex, type ThemeLibrary, themeLibraryExtension } from '@
 import { layoutGrid } from './layout-grid';
 import { applyTabLook } from './favicon';
 import { bestFuzzyScore, openPicker } from './palette';
+import { canBend } from './platform';
 import { toast } from './ui';
 import { defaultThemeName, themeSetting } from './setting-definition';
 import { holdsMode, modeMoved, themeChoiceOf } from './migration';
@@ -41,11 +42,6 @@ export function installChromeTheme(app: AppContext): ChromeThemeApi {
 	/** The glass parts, each as see-through and as blurred as its own tokens say (`Glass.Page`, `Glass.PageBlur`). */
 	const glassPartList = ['Frame', 'Sidebar', 'Page', 'Card', 'Block'] as const;
 
-	/** Whether this browser bends a backdrop through an SVG filter (Chromium); elsewhere liquid glass stays frosted. */
-	function canBendBackdrop(): boolean {
-		const brandList = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands ?? [];
-		return brandList.some((item) => /Chromium/i.test(item.brand));
-	}
 	// The setting is the one source of truth: whatever sets Theme.Active (Appearance, Switch theme,
 	// a macro, a vault's Setting.oi, a plugin) shows that theme at once. System follows the device's
 	// light or dark appearance, as on phones and in Obsidian's "Adapt to system".
@@ -201,7 +197,7 @@ export function installChromeTheme(app: AppContext): ChromeThemeApi {
 		if (blurList.length) root.dataset.oiBlur = blurList.join(' ');
 		else delete root.dataset.oiBlur;
 		// liquid glass: each floating glass part bends what is behind it (Chromium; elsewhere it stays frosted)
-		const liquid = wallpaperOn && theme.token['Glass.Style'] === 'Liquid' && canBendBackdrop();
+		const liquid = wallpaperOn && theme.token['Glass.Style'] === 'Liquid' && canBend();
 		if (liquid) root.dataset.oiGlass = 'Liquid';
 		else delete root.dataset.oiGlass;
 		// the page's frost under a workspace (not a sheet) starts below the tab row, which glass.ts measures

@@ -82,17 +82,34 @@ export async function slide(page: Page, selector: string, value: number): Promis
 /** Text added at the end of the note in the Source view (as typed there), then back to Edit. */
 export async function addSource(page: Page, text: string): Promise<void> {
 	await page.locator('#modeSource').click();
-	const area = page.locator('#sourceHost textarea');
+	// the live Source view (CodeMirror), or the textarea one while that hasn't loaded
+	const area = page.locator('#sourceHost textarea, #sourceHost .source-live .cm-content').first();
 	await area.waitFor();
+	if (await area.evaluate((element) => !(element instanceof HTMLTextAreaElement))) {
+		// the live one draws only the lines in view: Ctrl+End goes to the end
+		await area.focus();
+		await page.keyboard.press('Control+End');
+		await page.waitForTimeout(150);
+	}
 	await area.evaluate((element, text) => {
-		const field = element as HTMLTextAreaElement;
+		const field = element as HTMLElement;
 		field.focus();
-		field.setSelectionRange(field.value.length, field.value.length);
+		if (field instanceof HTMLTextAreaElement) field.setSelectionRange(field.value.length, field.value.length);
 		document.execCommand('insertText', false, `\n${text}\n`);
 	}, text);
 	await page.waitForTimeout(500);
 	await page.locator('#modeEdit').click();
 	await page.waitForTimeout(600);
+}
+
+/** The note's whole text, as the Source view has it (opened for it, then back to Edit). */
+export async function sourceText(page: Page): Promise<string> {
+	await page.locator('#modeSource').click();
+	await page.waitForTimeout(400);
+	const text = await page.evaluate(() => (document.querySelector<HTMLTextAreaElement>('#sourceHost textarea') ?? document.querySelector<HTMLTextAreaElement>('#sourceHost .source-editor'))?.value ?? '');
+	await page.locator('#modeEdit').click();
+	await page.waitForTimeout(400);
+	return text;
 }
 
 /** A note of the Guide vault opened from the sidebar (its folder first). */

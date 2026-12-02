@@ -47,8 +47,6 @@ import { type Chat, type ChatSummary, type Mode, archiveChat, chatList, deleteCh
 import { chatStyle, composerStyle } from './style';
 import { type ChangePreview, type PreparedTool, type ToolOutput, describe, lineDiff, prepareTool, toolList } from './tool';
 
-export const chatPanelId = 'AI.Chat';
-
 const modeExplain: Readonly<Record<Mode, string>> = {
 	Manual: 'Asks before each change',
 	Plan: 'Looks and proposes; changes nothing',

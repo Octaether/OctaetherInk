@@ -31,7 +31,7 @@ export const plotStyle = `
 .oi-plot-keep { border-color: var(--oi-color-accent); color: var(--oi-color-accent); }
 .oi-plot-slider-value { min-width: 3.5em; font-variant-numeric: tabular-nums; }
 .oi-plot-slider-bound { color: var(--oi-color-text-muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
-.oi-plot-play { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--oi-color-border); border-radius: 50%; corner-shape: round; background: none; color: var(--oi-color-text-muted); cursor: pointer; padding: 0; }
+.oi-plot-play { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 22px; min-width: 22px; height: 22px; aspect-ratio: 1; border: 1px solid var(--oi-color-border); border-radius: 50%; corner-shape: round; background: none; color: var(--oi-color-text-muted); cursor: pointer; padding: 0; }
 .oi-plot-play:hover { color: var(--oi-color-text); background: var(--oi-color-surface2); }
 .oi-plot-list { position: relative; display: flex; flex-direction: column; gap: 1px; margin-top: 6px; font-size: 0.85em; }
 /* a line dragged to another place: where it goes is a bar (or a folder lit up), the rows it takes stay faint */
@@ -72,6 +72,10 @@ button.oi-plot-dot.oi-plot-dot-field:hover { box-shadow: 0 0 0 2px var(--oi-colo
 .oi-plot-row-editing { background: var(--oi-color-surface1); }
 .oi-plot-line { flex: 1; min-width: 10em; font: inherit; font-family: var(--oi-font-code); font-size: 1em; padding: 3px 6px; border: 1px solid var(--oi-color-accent); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); outline: none; }
 /* the blank line at the end, to type a new one into */
+/* the line being typed, in the app's text field (the live editor): as the input */
+.oi-plot-row .oi-plot-line-field { display: block; flex: 1; width: auto; min-width: 10em; box-sizing: border-box; padding: 3px 6px; border: 1px solid var(--oi-color-accent); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); font-family: var(--oi-font-code); font-size: 1em; white-space: normal; }
+/* a piece of a row's formula lights under the pointer, as a Math block's does: a click types there */
+.oi-frame:not(.oi-read-only *) .oi-plot-row[data-line]:not(.oi-plot-row-editing) .oi-plot-expression :is(mi, mn, mo, mtext):hover { background: var(--oi-hover, color-mix(in srgb, var(--oi-color-accent) 30%, transparent)); border-radius: var(--oi-radius-inline, 4px); }
 .oi-plot-row-new .oi-plot-line { border-color: transparent; background: none; }
 .oi-plot-row-new .oi-plot-line::placeholder { color: var(--oi-color-text-muted); opacity: 0.8; }
 .oi-plot-row-new .oi-plot-line:hover { border-color: var(--oi-color-border); }

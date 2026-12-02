@@ -67,6 +67,8 @@ function writtenTextOf(source: string): string[] {
 
 beforeAll(async () => {
 	localStorage.clear();
+	// the plain editor (a textarea): the live one (CodeMirror) is tried in the browser tests
+	localStorage.setItem('OctaetherInk.Setting', JSON.stringify({ 'Editor.LivePreview': false }));
 	localStorage.setItem('OctaetherInk.Language', 'zh-Hans');
 	const html = readFileSync(resolve(here, '../index.html'), 'utf8');
 	document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/, '');
@@ -205,6 +207,8 @@ describe('language', () => {
 			...['Welcome', 'Basic', 'Block', 'Example', 'Write', 'Organize', 'Theme', 'Board', 'Tracker', 'Budget', 'Lecture', 'Lab', 'Planner', 'Chemistry', 'Calendar', 'Expense', 'Octahedron'],
 			// a setting's values are written into .oi/Setting.oi as they are
 			'SingleClick', 'DoubleClick', 'HotkeyOnly', 'VaultRoot', 'CurrentFolder', 'Permanent',
+			// a date format is shown by an example of itself (the theme editor's Dates)
+			'Nov 4, 2026', 'November 4, 2026', '4 Nov 2026',
 		]);
 		// text with letters of another script is in the language already (a translation with a value or a key in it)
 		const untranslated = missingTextList().filter((text) => !nameSet.has(text) && /[A-Za-z]{2}/.test(text) && !/(?![A-Za-z])\p{L}/u.test(text));

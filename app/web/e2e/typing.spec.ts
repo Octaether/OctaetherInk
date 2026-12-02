@@ -5,7 +5,7 @@
 // Also: a .csv opens at its top, and a Markdown table's column is never squeezed to a letter a line.
 
 import { expect, test, type Page } from '@playwright/test';
-import { click, noError, openNote, start, undo } from './helper';
+import { noError, openNote, start, undo, sourceText } from './helper';
 
 /** A new empty line at the end of the note, in its editor. */
 async function newLine(page: Page): Promise<void> {
@@ -18,18 +18,10 @@ async function newLine(page: Page): Promise<void> {
 	const viewport = page.viewportSize()!;
 	await page.mouse.click(box!.x + 40, Math.min(box!.y + box!.height + 24, viewport.height - 40));
 	await page.waitForTimeout(250);
-	if ((await page.locator('textarea.oi-source').count()) === 0) throw new Error('no editor opened at the end');
+	if ((await page.locator('[data-oi-editing] .oi-source').count()) === 0) throw new Error('no editor opened at the end');
 }
 
-const editorValue = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea.oi-source')?.value);
-const sourceText = async (page: Page): Promise<string> => {
-	await click(page, '#modeSource');
-	await page.waitForTimeout(400);
-	const text = await page.evaluate(() => document.querySelector('#sourceHost')?.textContent ?? '');
-	await click(page, '#modeEdit');
-	await page.waitForTimeout(400);
-	return text;
-};
+const editorValue = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('[data-oi-editing] .oi-source')?.value);
 const chipList = (frame: import('@playwright/test').Locator) => frame.locator('.oi-source-chip').evaluateAll((list) => list.map((item) => (item as HTMLElement).dataset.oiSourcePart));
 const tableCount = (page: Page) => page.locator('#note .oi-frame[data-oi-type="Table"]').count();
 
@@ -96,7 +88,7 @@ test('Backspace on the line below a table selects it, a second deletes it, Ctrl+
 	await page.waitForTimeout(300);
 	// the table is selected, not skipped: no text above it took the line
 	expect(await page.locator('#note .oi-frame[data-oi-type="Table"]').last().getAttribute('data-oi-selected')).not.toBeNull();
-	expect(await page.locator('textarea.oi-source').count()).toBe(0);
+	expect(await page.locator('[data-oi-editing] .oi-source').count()).toBe(0);
 	await page.keyboard.press('Backspace');
 	await page.waitForTimeout(300);
 	expect(await tableCount(page)).toBe(count - 1);

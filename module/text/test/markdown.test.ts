@@ -55,8 +55,10 @@ describe('renderMarkdown with source spans', () => {
 			{ type: 'Math', content: 'x^2', offset: 30 },
 			{ type: 'Code', content: 'print(1)', offset: 65 },
 		]);
-		// dollar signs are just text now
-		expect(render('$x^2$')).toBe('<p><span data-oi-s="0">$x^2$</span></p>');
+		// $x^2$ is inline math too, as in Obsidian; money stays money, \$ is a dollar sign
+		expect(render('$x^2$')).toBe('<p><i data-type="Math" data-at="1">x^2</i></p>');
+		expect(render('a $ b$ and $c $ d')).toBe('<p><span data-oi-s="0">a $ b$ and $c $ d</span></p>');
+		expect(render('\\$x$')).not.toContain('data-type="Math"');
 		expect(render('{Unknown: thing}')).toContain('class="oi-inline-unknown"');
 		expect(render('{Text {Color: Accent}: warm}')).toBe('<p><span style="color: var(--oi-color-accent)"><span data-oi-s="23">warm</span></span></p>');
 		expect(render('costs $5 and $10')).toBe('<p><span data-oi-s="0">costs $5 and $10</span></p>');

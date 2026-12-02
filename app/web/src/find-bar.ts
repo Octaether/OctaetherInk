@@ -8,7 +8,7 @@ import { walkNode } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import type { RenderHost } from '@octaether/core-render';
 import { icon } from './icon';
-import type { SourceEditor, TextMatch } from './source-editor';
+import type { SourceView, TextMatch } from './source-editor';
 
 export interface FindTarget {
 	/** Finds every match; returns how many. */
@@ -174,7 +174,7 @@ export class SourceFindTarget implements FindTarget {
 	private matchList: TextMatch[] = [];
 
 	constructor(
-		private readonly editor: () => SourceEditor | undefined,
+		private readonly editor: () => SourceView | undefined,
 		private readonly onEdit: () => void,
 	) {}
 

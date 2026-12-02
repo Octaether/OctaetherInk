@@ -11,6 +11,8 @@
 // The page's frost (outside a sheet) lies under the whole workspace, but under the tab row, which has
 // its own: how tall that row is.
 
+import { canBend } from './platform';
+
 /** The parts that bend, as glass on the wallpaper. */
 const lensSelectorList = [":root:not([data-oi-ribbon='Top']) .ribbon", '.sidebar', '.status-bar', '.view-mode', ":root[data-oi-tab='Pill'] .tab.active"];
 const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -294,10 +296,4 @@ export function setGlass(next: { lens: boolean; pageTop: boolean; depth?: number
 		return;
 	}
 	if (now) schedule();
-}
-
-/** Whether this browser bends a backdrop through an SVG filter (Chromium: Chrome, Edge, Opera, Brave). */
-export function canBend(): boolean {
-	const brandList = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands ?? [];
-	return brandList.some((item) => /Chromium/i.test(item.brand));
 }

@@ -47,7 +47,7 @@ export function inlineStyle(property: PropertyMap, resolveColor: (value: string)
 }
 
 /** Finds the closing delimiter for emphasis, skipping code spans. */
-function findClose(text: string, from: number, delimiter: string): number {
+export function findClose(text: string, from: number, delimiter: string): number {
 	for (let index = from; index < text.length; index++) {
 		const character = text[index]!;
 		if (character === '\\') {
@@ -66,6 +66,27 @@ function findClose(text: string, from: number, delimiter: string): number {
 			}
 			if (index > from && !/\s/.test(text[index - 1]!)) return index;
 		}
+	}
+	return -1;
+}
+
+/**
+ * `$x^2$` starting at `start` (the `$`), as Obsidian and Pandoc read it: no space just inside either `$`, the
+ * closing one not followed by a digit (so "$5 and $10" stays money), `\$` a dollar sign. The index of the closing `$`.
+ */
+export function inlineMathClose(text: string, start: number): number {
+	const first = text[start + 1];
+	if (text[start] !== '$' || first === undefined || first === '$' || /\s/.test(first) || text[start - 1] === '$') return -1;
+	for (let index = start + 1; index < text.length; index++) {
+		const character = text[index]!;
+		if (character === '\\') {
+			index++;
+			continue;
+		}
+		if (character === '\n') return -1;
+		if (character !== '$') continue;
+		if (/\s/.test(text[index - 1]!) || /\d/.test(text[index + 1] ?? '') || text[index + 1] === '$') return -1;
+		return index;
 	}
 	return -1;
 }
@@ -125,6 +146,16 @@ export function renderInline(text: string, option: MarkdownOption, offset: numbe
 			if (close > 0) {
 				emit(`<code data-oi-s="${offset + index + run.length}">${escapeHtml(text.slice(index + run.length, close))}</code>`);
 				index = close + run.length;
+				continue;
+			}
+		}
+		if (character === '$') {
+			// `$x^2$`: inline math, as `{Math: x^2}` (Obsidian's way); kept as text when nothing draws math
+			const close = inlineMathClose(text, index);
+			const html = close > 0 ? option.renderInline?.('Math', text.slice(index + 1, close), new Map(), offset + index + 1) : undefined;
+			if (html !== undefined) {
+				emit(html);
+				index = close + 1;
 				continue;
 			}
 		}
@@ -398,6 +429,7 @@ export function markdownPlainText(body: string): string {
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/\[([^\]]*)\]\{[^}]*\}/g, '$1')
 		.replace(/\{[A-Z][A-Za-z0-9]*(?:\s*\{[^}]*\})?:\s*([^}]*)\}/g, '$1')
+		.replace(/(^|[^$\\])\$(?=\S)([^$\n]*?\S)\$(?![\d$])/g, '$1$2')
 		.replace(/[*_~=`]/g, '');
 }
 

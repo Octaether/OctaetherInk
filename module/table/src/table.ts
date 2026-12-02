@@ -12,6 +12,7 @@ import { type Compiled, type Value, compileText, dayOf, dayText, quantile } from
 import { type PropertyMap, type PropertyValue, formatInline, tagListOf, tagText, tagWord } from '@octaether/core-format';
 import type { NoteSummary, TableCell, TableSnapshot } from '@octaether/core-sdk';
 import { type CsvRecord, parseCsv, writeCsv } from './csv';
+import { type DateFormat, formatDay, isDateFormat } from './date-format';
 
 export const columnTypeList = ['Text', 'Plain', 'Number', 'Date', 'DateTime', 'Checkbox', 'Tag', 'Link', 'Math', 'Chem', 'Code', 'Formula'] as const;
 /**
@@ -66,6 +67,8 @@ export interface ColumnInfo {
 	/** Digits after the point; undefined: as written. */
 	decimal: number | undefined;
 	percent: boolean;
+	/** How its dates show: its own `Format` (the table view fills in the setting's or the theme's). */
+	dateFormat: DateFormat | undefined;
 	/** Choice and List: the values offered, in order. */
 	choiceList: string[];
 	width: number | undefined;
@@ -108,8 +111,11 @@ const currencySet = new Set(['$', '€', '£', '¥', '₹', '₩', '₽', 'CHF',
 
 /** A number as written in a cell: `1,200.50`, `$12`, `72.4 kg`, `15%`. */
 export function numberOf(text: string): number | undefined {
-	const clean = text
-		.trim()
+	// a number with a currency sign before it and a unit after it ("$12.50", "12 kg", "50%"); words around it
+	// ("with $x^2$ here") make it text
+	const shape = /^[^\p{L}\d\-+.]{0,3}\s*([-+]?[\d.,]*\d[\d.,]*(?:[eE][-+]?\d+)?%?)\s*[\p{L}°/]{0,8}\.?$/u.exec(text.trim());
+	if (!shape) return undefined;
+	const clean = shape[1]!
 		.replace(/^[^\d\-+.]+/, '')
 		.replace(/[^\d.%]+$/, '')
 		.replace(/(\d),(?=\d{3}\b)/g, '$1');
@@ -321,6 +327,7 @@ function columnOf(name: string, index: number, setting: PropertyMap, rowList: re
 		formula,
 		decimal: typeof decimalValue === 'number' ? decimalValue : undefined,
 		percent: (format instanceof Map ? format.get('Percent') : format) === 'Percent' || setting.get('Percent') === true,
+		dateFormat: isDateFormat(format) ? format : undefined,
 		choiceList,
 		// a width in steps (Narrow, Normal, Wide: columns stay equal without fiddling), or in px as earlier versions wrote it
 		width: typeof widthValue === 'number' ? widthValue : typeof widthValue === 'string' && widthValue in widthStep ? widthStep[widthValue as keyof typeof widthStep] : undefined,
@@ -557,7 +564,7 @@ export function statisticsOf(valueList: readonly TableCell[]): { count: number; 
 	const deviation = list.length > 1 ? Math.sqrt(list.reduce((total, value) => total + (value - mean) ** 2, 0) / (list.length - 1)) : 0;
 	const min = list[0]!;
 	const max = list.at(-1)!;
-	const binCount = Math.max(1, Math.min(12, Math.ceil(Math.sqrt(list.length))));
+	const binCount = list.length < 2 ? 1 : Math.min(12, Math.max(3, Math.ceil(Math.log2(list.length)) + 1));
 	const width = (max - min) / binCount || 1;
 	const bin = Array.from({ length: binCount }, (_, index) => ({ from: min + index * width, to: min + (index + 1) * width, count: 0 }));
 	for (const value of list) bin[Math.min(binCount - 1, Math.floor((value - min) / width))]!.count++;
@@ -566,9 +573,7 @@ export function statisticsOf(valueList: readonly TableCell[]): { count: number; 
 
 // ---------------------------------------------------------------- showing values
 
-const shortMonth = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** A value as a cell shows it: `1,200.5 kcal`, `$12.00`, `Nov 4, 2026`, `45%`. */
+/** A value as a cell shows it: `1,200.5 kcal`, `$12.00`, `Nov 4, 2026` (its column's date format), `45%`. */
 export function formatValue(column: ColumnInfo, value: TableCell): string {
 	if (value === undefined) return '';
 	if (typeof value === 'object') return value.join(', ');
@@ -577,7 +582,7 @@ export function formatValue(column: ColumnInfo, value: TableCell): string {
 		case 'Date':
 		case 'DateTime': {
 			const date = new Date(Math.round(value * 1440) * 60_000);
-			const text = `${shortMonth[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+			const text = formatDay(date, column.dateFormat ?? 'Short');
 			return column.valueType === 'DateTime' || value % 1 !== 0 ? `${text} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}` : text;
 		}
 		case 'Checkbox':

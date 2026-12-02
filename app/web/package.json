@@ -11,6 +11,8 @@
 		"preview": "vite preview"
 	},
 	"dependencies": {
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.43.15",
 		"@octaether/core-edit": "*",
 		"@octaether/core-format": "*",
 		"@octaether/core-model": "*",

@@ -409,6 +409,12 @@ export interface RenderContext extends InlineContext {
 	 * note takes no drops: another pane, the Read view.
 	 */
 	dragOut?(drag: DragOut): boolean;
+	/**
+	 * A text field from the app for typing in the block (a table's cell): the live editor once it has loaded (a
+	 * Markdown preview draws inline blocks as the note does), else a plain one. The block places `element`,
+	 * destroys the field when done, and hears keys through `onKey`.
+	 */
+	textField?(option: TextFieldOption): TextField;
 }
 
 /** A drag handed from inside a block to the note (`RenderContext.dragOut`). */
@@ -421,6 +427,32 @@ export interface DragOut {
 	ghost?: HTMLElement;
 	/** Takes it out of the block, in the drop's undo step. */
 	take(): void;
+	/** Dropped into a paragraph's text, this goes in where it was let go (`{Chem: H_2O}`); absent: it drops as blocks only. */
+	inline?: string;
+	/** Dropped on a cell (`data-oi-drop-text`): the rows of cells it fills from there; absent: worked out from `source`. */
+	grid?: string[][];
+}
+
+/**
+ * Something dragged and let go on an element marked `data-oi-drop-text` (a table's cell): the drag layer sends this
+ * event there, in the drop's undo step, with `DropText` as its detail; the block calls `preventDefault()` when it
+ * took it. The block it came from is then taken out (or its cells cleared), unless `copy` (Ctrl held).
+ */
+export const dropTextEvent = 'oi-drop-text';
+
+/**
+ * Sent (bubbling) from inside a block to pick the block itself, as a click on a paragraph picks it: detail `true`
+ * (a click on a table's empty part: then Ctrl+/ shows its text, Delete removes it), `false` to let go of it when it
+ * is the one picked (a cell picked inside it, so keys act on the cell).
+ */
+export const selectBlockEvent = 'oi-select-block';
+export interface DropText {
+	/** Rows of cells, from the cell let go on (one cell: `[['Chem: H_2O']]`). */
+	grid: string[][];
+	/** Ctrl held: what was dragged stays where it was. */
+	copy: boolean;
+	/** Set by the block that took it when it moved the cells itself (inside one table): nothing more is taken out. */
+	handled?: boolean;
 }
 
 /** A point on screen (CSS px from the viewport's top left, as getBoundingClientRect gives). */
@@ -507,6 +539,133 @@ export interface Editor {
 	 * (lines may be `<div>`s, a number on each). The drawn block's first element's style (its variables) goes along.
 	 */
 	colorSource?(text: string, drawn: HTMLElement, whole: boolean): string;
+}
+
+/**
+ * A text field the app hands out for typing: a plain one (a textarea) or the live editor (CodeMirror,
+ * loaded on first use). Blocks and the edit session only know this, never which it is. Changes made
+ * through it (`setRangeText`, `setValue`) aren't reported back: whoever makes them tells the note.
+ */
+export interface TextField {
+	/** The box placed in the page (class `oi-source`). */
+	readonly element: HTMLElement;
+	/** What holds the focus and gets the keys (the textarea, or the editor's content). */
+	readonly focusElement: HTMLElement;
+	readonly value: string;
+	readonly selectionStart: number;
+	readonly selectionEnd: number;
+	setSelectionRange(start: number, end: number): void;
+	/** Puts text over a range; `end` leaves the caret after it, `select` selects it, `preserve` keeps the selection. */
+	setRangeText(text: string, start: number, end: number, select?: 'end' | 'select' | 'preserve'): void;
+	/** Replaces the whole text (an undo, the note changed elsewhere). */
+	setValue(text: string): void;
+	/** Text put in by `setRangeText` is to count as typed: the field's owner hears of it (an add-on's change). */
+	changed(): void;
+	focus(option?: FocusOptions): void;
+	hasFocus(): boolean;
+	/** Where a position is drawn, in the window. */
+	caretRect(at: number): { left: number; top: number; bottom: number } | undefined;
+	/** The position drawn at a point in the window (a press dragged through a cell selects as it goes); undefined: can't be told. */
+	offsetAt?(x: number, y: number): number | undefined;
+	/** The box around the selection (or the field, when that can't be told). */
+	selectionRect(): DOMRect;
+	/** The caret can't go further up (-1) or down (1) inside the field: an arrow leaves it. */
+	atEdge(direction: -1 | 1): boolean;
+	/** The field was placed in the page or its look changed: measure again. */
+	refresh(): void;
+	destroy(): void;
+}
+
+export interface TextFieldOption {
+	text: string;
+	/** Classes for the box: `oi-source` and its kind. */
+	className: string;
+	label: string;
+	spellcheck: boolean;
+	/** A paragraph's Markdown, shown as it is drawn: marks hidden unless the caret is in them, inline blocks drawn. */
+	preview?: 'Markdown';
+	/** What it is for, for typing help (Math's `\` list): set as the box's `data-oi-typing`. */
+	typing?: TypingKind;
+	/** Colors in a block's own text: `Math`, its brackets by depth. */
+	highlight?: 'Math';
+	/** HTML for a piece of inline Markdown (`{Math: x}`, `[[Note]]`), drawn as the block draws it, pictures loaded. */
+	drawInline?(text: string, into: HTMLElement): void;
+	/** A theme color or raw color → CSS, for `[words]{Color: Red}`. */
+	resolveColor?(value: string): string | undefined;
+	/** The text was changed by typing (not by `setRangeText`); `apart`: an undo step of its own (a box ticked), not joined to the typing. */
+	onChange(change?: { apart?: boolean }): void;
+	/** A key pressed in the field, before the field acts on it: `preventDefault()` to take it. */
+	onKey(event: KeyboardEvent): void;
+	/** The field lost the focus to `next` (null: to nothing). */
+	onBlur(next: Element | null): void;
+}
+
+export interface TextFieldEngine {
+	create(option: TextFieldOption): TextField;
+}
+
+// ---------------------------------------------------------------- typing add-ons
+
+/**
+ * What a field is for, as typing help reads it: `Math` (all of it is math: a Math block, a table's Math
+ * column), `Plot` (a plot's line), `Text` (Markdown, where math is `{Math: …}`), `Note` (a whole note's text,
+ * the Source view: math in its Math blocks and in `{Math: …}`). A field says it with
+ * `data-oi-typing` (a text field from the app gets it from `TextFieldOption.typing`).
+ */
+export type TypingKind = 'Math' | 'Plot' | 'Text' | 'Note';
+
+/** A field being typed in, as typing help sees it: an input, a textarea, or a text field from the app. */
+export interface TypingField {
+	readonly kind: TypingKind;
+	/** What has the focus while the field has it. */
+	readonly focusElement: HTMLElement;
+	readonly value: string;
+	readonly selectionStart: number;
+	readonly selectionEnd: number;
+	setSelectionRange(start: number, end: number): void;
+	setRangeText(text: string, start: number, end: number, select?: 'end' | 'select' | 'preserve'): void;
+	/** Text put in by the add-on counts as typed: the note (or the block) hears it. */
+	changed(): void;
+	/** Where a position is drawn, in the window. */
+	caretRect(at: number): { left: number; top: number; bottom: number };
+	focus(): void;
+}
+
+export interface TypingAddOn {
+	/** Something was typed (after the field took it): `inputType` and `data` as an `input` event says them. */
+	input?(field: TypingField, input: { inputType: string; data: string | null }): void;
+	/** A key, before the field acts on it: true when the add-on took it. */
+	key?(field: TypingField, event: KeyboardEvent): boolean;
+	/** The field lost the focus. */
+	leave?(field: TypingField): void;
+}
+
+export interface TypingContext {
+	setting(id: string): PropertyValue | undefined;
+	/** The app's menus, for a list that follows what is typed. */
+	menu: PopupMenu | undefined;
+}
+
+export interface TypingDefinition {
+	kindList: readonly TypingKind[];
+	/** Loaded when a field of one of its kinds first takes the focus, so the first start stays small. */
+	load(context: TypingContext): Promise<TypingAddOn>;
+}
+
+const textFieldMap = new WeakMap<Element, TextField>();
+
+/** Marks an element as a text field's box, so code that gets events from it can find the field. */
+export function registerTextField(field: TextField): void {
+	textFieldMap.set(field.element, field);
+}
+
+/** The text field an element (its box, or anything inside it) belongs to. */
+export function textFieldOf(element: Element | null | undefined): TextField | undefined {
+	for (let at = element; at; at = at.parentElement) {
+		const field = textFieldMap.get(at);
+		if (field) return field;
+	}
+	return undefined;
 }
 
 // ---------------------------------------------------------------- definition
@@ -763,6 +922,8 @@ export interface ModuleDefinition extends DefinitionBase {
 	/** Core modules can't be switched off (Text, Layout). */
 	core?: boolean;
 	blockTypeList: readonly BlockTypeDefinition[];
+	/** Help while typing (Math's `\` list and shortcuts), in every field of the kinds it names, wherever it is. */
+	typing?: TypingDefinition;
 	/** Register extensions and commands; return a cleanup function if needed. */
 	activate?(context: HostContext): void | (() => void);
 }
@@ -1319,7 +1480,7 @@ export function sourceChipHtml(partList: readonly string[], option: { readOnly: 
 		);
 	};
 	return (
-		`<span class="oi-source" title="${escapeHtml(t('The notes it lists: their folders and tags'))}"><span class="oi-source-label">${escapeHtml(option.label)}</span>` +
+		`<span class="oi-source-bar" title="${escapeHtml(t('The notes it lists: their folders and tags'))}"><span class="oi-source-label">${escapeHtml(option.label)}</span>` +
 		partList.map(chip).join('') +
 		(option.readOnly ? '' : `<button type="button" class="oi-source-add" data-oi-source-add aria-label="${escapeHtml(t('Add a folder or tag'))}">+</button>`) +
 		'</span>'
@@ -1328,7 +1489,7 @@ export function sourceChipHtml(partList: readonly string[], option: { readOnly: 
 
 /** Styles of the Source chips (installed by each block that shows them). */
 export const sourceChipStyle = `
-.oi-source { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.85em; }
+.oi-source-bar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.85em; }
 .oi-source-label { color: var(--oi-color-text-muted); margin-inline-end: 2px; }
 .oi-source-chip { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px 0 9px; border-radius: var(--oi-radius-tag, 999px); background: var(--oi-color-accent-soft); color: var(--oi-color-accent); white-space: nowrap; }
 .oi-source-chip:not(:has(.oi-source-remove)) { padding-inline-end: 9px; }
@@ -1387,6 +1548,12 @@ export interface MenuEntry {
 	checked?: boolean;
 	/** Other words a search finds it by. */
 	keywordList?: readonly string[];
+	/** Before the title: a short glyph, or markup the module drew itself (MathML), never text from a note. */
+	icon?: string;
+	/** A heading the entry sits under. */
+	group?: string;
+	/** The title is shown as it is, not translated (a name, a command). */
+	literal?: boolean;
 	danger?: boolean;
 	separatorBefore?: boolean;
 	/** The menu stays open after it runs (a switch, one of a few choices), redrawn from the menu's `refresh`. */
@@ -1402,6 +1569,8 @@ export interface QueryMenu {
 	setQuery(query: string): void;
 	/** Moves it under a point (or, with no room below, above `above`). */
 	place(x: number, y: number, above?: number): void;
+	/** Other entries in it, kept open where it is. */
+	replace?(itemList: readonly MenuEntry[]): void;
 	close(): void;
 }
 
@@ -1412,7 +1581,7 @@ export interface PopupMenu {
 	 * Opens a menu that the keys of your field drive: typing stays in the field (give the menu what is
 	 * typed with `setQuery`), while ↑ ↓ Enter Tab and Esc go to the menu. `onClose` runs however it closes.
 	 */
-	openQuery?(option: { x: number; y: number; itemList: readonly MenuEntry[]; emptyText?: string; /** Nothing picked until an arrow key, so Enter keeps what is typed. */ free?: boolean; onClose?(): void }): QueryMenu;
+	openQuery?(option: { x: number; y: number; itemList: readonly MenuEntry[]; emptyText?: string; /** Nothing picked until an arrow key, so Enter keeps what is typed. */ free?: boolean; /** A class on the menu, for a theme or a test. */ className?: string; onClose?(): void }): QueryMenu;
 	close(): void;
 	/** Asks for a line of text in the app's own dialog; undefined when cancelled. */
 	prompt(message: string, value?: string, action?: string): Promise<string | undefined>;

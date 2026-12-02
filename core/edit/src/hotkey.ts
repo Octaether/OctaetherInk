@@ -58,6 +58,19 @@ export function eventChord(event: KeyboardEvent, apple = isApplePlatform()): str
 	if (/^Key[A-Z]$/.test(event.code)) key = event.code.slice(3);
 	else if (/^Digit\d$/.test(event.code)) key = event.code.slice(5);
 	else if (key.length === 1) key = key.toUpperCase();
+	return withModifier(event, key, apple);
+}
+
+/**
+ * The chord a mouse press represents, recorded and bound as a key is: `LeftClick`, `MiddleClick`, `RightClick`, with
+ * the keys held (`Mod+Shift+LeftClick`).
+ */
+export function mouseChord(event: MouseEvent, apple = isApplePlatform()): string | undefined {
+	const key = event.button === 0 ? 'LeftClick' : event.button === 1 ? 'MiddleClick' : event.button === 2 ? 'RightClick' : undefined;
+	return key ? withModifier(event, key, apple) : undefined;
+}
+
+function withModifier(event: KeyboardEvent | MouseEvent, key: string, apple: boolean): string {
 	const modifierSet = new Set<string>();
 	if (apple ? event.metaKey : event.ctrlKey) modifierSet.add('Mod');
 	if (apple && event.ctrlKey) modifierSet.add('Ctrl');

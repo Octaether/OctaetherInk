@@ -12,10 +12,6 @@ export function canOpenFolder(): boolean {
 	return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 }
 
-export function canOpenFileHandle(): boolean {
-	return typeof window !== 'undefined' && typeof window.showOpenFilePicker === 'function';
-}
-
 /** Asks for read and write access again (needs a click on the web after a reload). */
 export async function ensurePermission(handle: FileSystemHandle, ask: boolean): Promise<boolean> {
 	const option = { mode: 'readwrite' as const };

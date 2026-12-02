@@ -134,6 +134,16 @@ describe('where Tab and Enter go', () => {
 		expect(mathRegion('Math: x^2', 7, 'Math')).toEqual({ start: 6, end: 9 });
 		expect(mathRegion('The rate {Math: k[A]^2} is', 18, 'Text')).toEqual({ start: 16, end: 22 });
 		expect(mathRegion('The rate {Math: k} is', 3, 'Text')).toBeUndefined();
+		// $…$, and one still being typed (no closing $ yet); not $$, not after "$ "
+		expect(mathRegion('Rate $k[A]$ now', 8, 'Text')).toEqual({ start: 6, end: 10 });
+		expect(mathRegion('Rate $\\al', 9, 'Text')).toEqual({ start: 6, end: 9 });
+		expect(mathRegion('Rate $ 5 and', 9, 'Text')).toBeUndefined();
+		expect(tabTarget('a $x$ b', 4, mathRegion('a $x$ b', 4, 'Text')!, 'Text', false)).toBe(5);
+		// a whole note: a Math block's body, or math in a sentence
+		const note = 'Text $y$ here\n\nMath:\n\tx^2\n\t+ 1\n\nAfter';
+		expect(mathRegion(note, note.indexOf('x^2') + 1, 'Note')).toEqual({ start: note.indexOf('\tx^2'), end: note.indexOf('+ 1') + 3, as: 'Math' });
+		expect(mathRegion(note, 6, 'Note')).toEqual({ start: 6, end: 7, as: 'Text' });
+		expect(mathRegion(note, note.indexOf('After') + 2, 'Note')).toBeUndefined();
 	});
 	it('Tab: the next cell of a matrix, past \\end from the last; out of a group; out of {Math: …}', () => {
 		const text = '\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}';

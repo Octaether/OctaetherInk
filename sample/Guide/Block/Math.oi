@@ -15,13 +15,13 @@ Math: \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 
 1. Click the `\sqrt{\pi}` in the equation above: the source opens with the caret there. Change `2` to `4` and press `Esc`.
 2. On an empty line type `$$`, then `Enter`: a math block. Type `\frac{a}{b}` and `Esc`.
-3. In a sentence, type `{Math: x^2}` (or select text and press `Ctrl+Shift+M`).
+3. In a sentence, type `$x^2$` or `{Math: x^2}` (or select text and press `Ctrl+Shift+M`).
 4. Add `{Numbered: True}` before a math block's colon: it gets a number at the right.
 5. In a math block, type `\al`: a list of symbols opens. `Enter` puts in α. Then type `ppt`: it becomes ∂/∂t with a place to fill; type `f` and press `Tab` to leave it.
 
 ## In a sentence
 
-Write {Math: E = mc^2} as `{Math: E = mc^2}`, the same way as any other block in a line of text.
+Write $E = mc^2$ as `$E = mc^2$`, as in Obsidian, or as `{Math: E = mc^2}`, the same way as any other block in a line of text. A dollar sign with a space or a digit beside it stays a dollar sign ($5 and $10), and `\$` is one too.
 
 ## Dollar signs
 

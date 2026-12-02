@@ -4,14 +4,63 @@
 export interface Region {
 	start: number;
 	end: number;
+	/** In a whole note: whether it is a Math block's body (`Math`) or `{Math: …}` in a sentence (`Text`). */
+	as?: 'Math' | 'Text';
+}
+
+const mathHeaderPattern = /^(\t*)Math(?:@\d+)?(?:[ \t]*\{[^\n]*\})?:[ \t]?/;
+
+/** In a whole note's text: the body of the Math block the line at `at` is in (or whose header it is), or undefined. */
+function mathBlockAround(text: string, at: number): Region | undefined {
+	const lineStartOf = (index: number): number => text.lastIndexOf('\n', index - 1) + 1;
+	const lineEndOf = (index: number): number => (text.indexOf('\n', index) + 1 || text.length + 1) - 1;
+	const indentOf = (line: string): number => /^\t*/.exec(line)![0].length;
+	/** The end of the deeper lines under a header line (blank lines between them count). */
+	const blockEnd = (headerEnd: number, indent: number): number => {
+		let end = headerEnd;
+		for (let start = headerEnd + 1; start <= text.length; ) {
+			const lineEnd = lineEndOf(start);
+			const line = text.slice(start, lineEnd);
+			if (line.trim() !== '') {
+				if (indentOf(line) <= indent) break;
+				end = lineEnd;
+			}
+			start = lineEnd + 1;
+		}
+		return end;
+	};
+	let start = lineStartOf(at);
+	const line = text.slice(start, lineEndOf(at));
+	const own = mathHeaderPattern.exec(line);
+	if (own) return at >= start + own[0].length ? { start: start + own[0].length, end: blockEnd(lineEndOf(at), own[1]!.length) } : undefined;
+	// up to the line it is under: a Math header with less indentation
+	const indent = line.trim() === '' ? Number.POSITIVE_INFINITY : indentOf(line);
+	while (start > 0) {
+		start = lineStartOf(start - 1);
+		const above = text.slice(start, lineEndOf(start));
+		if (above.trim() === '') continue;
+		if (indentOf(above) >= indent) continue;
+		const header = mathHeaderPattern.exec(above);
+		if (!header) return undefined;
+		const headerEnd = lineEndOf(start);
+		const end = blockEnd(headerEnd, header[1]!.length);
+		return at <= end ? { start: headerEnd + 1, end } : undefined;
+	}
+	return undefined;
 }
 
 /**
  * The math around `at`: a Math block's whole body (after its `Math:` header, inside `$$`), a plot's line,
- * or in other text the inside of `{Math: …}`. Undefined where there is no math.
+ * in other text the inside of `{Math: …}`, and in a whole note (the Source view) either. Undefined where there is no math.
  */
-export function mathRegion(text: string, at: number, kind: 'Math' | 'Plot' | 'Text'): Region | undefined {
+export function mathRegion(text: string, at: number, kind: 'Math' | 'Plot' | 'Text' | 'Note'): Region | undefined {
 	if (kind === 'Plot') return { start: 0, end: text.length };
+	if (kind === 'Note') {
+		const inline = mathRegion(text, at, 'Text');
+		if (inline) return { ...inline, as: 'Text' };
+		const block = mathBlockAround(text, at);
+		return block ? { ...block, as: 'Math' } : undefined;
+	}
 	if (kind === 'Math') {
 		const head = /^(?:Math(?:@\d+)?(?:[ \t]*\{[^\n]*\})?:[ \t]?|\$\$[ \t]*)/.exec(text);
 		const start = head ? head[0].length : 0;
@@ -27,7 +76,36 @@ export function mathRegion(text: string, at: number, kind: 'Math' | 'Plot' | 'Te
 		if (at >= start && at <= end) return { start, end };
 		if (close === undefined) break;
 	}
-	return undefined;
+	return dollarRegion(text, at);
+}
+
+/**
+ * `$x^2$` around `at`, on its line: an opening `$` (no space after it, not `$$`) to the next `$`, or to the
+ * line's end while the closing one isn't typed yet. `\$` is a dollar sign.
+ */
+function dollarRegion(text: string, at: number): Region | undefined {
+	const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+	const lineEnd = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
+	let open: number | undefined;
+	for (let index = lineStart; index < lineEnd; index++) {
+		const character = text[index]!;
+		if (character === '\\') {
+			index++;
+			continue;
+		}
+		if (character !== '$') continue;
+		if (text[index + 1] === '$') {
+			index++;
+			continue;
+		}
+		if (open === undefined) {
+			if (!/\s/.test(text[index + 1] ?? ' ')) open = index;
+			continue;
+		}
+		if (at > open && at <= index) return { start: open + 1, end: index };
+		open = undefined;
+	}
+	return open !== undefined && at > open ? { start: open + 1, end: lineEnd } : undefined;
 }
 
 /** The `}` that closes a group opened just before `from` (`\{` and `\}` are characters), or undefined. */
@@ -128,7 +206,7 @@ export function tabTarget(text: string, at: number, region: Region, kind: 'Math'
 		if (close !== undefined) return close + 1;
 	}
 	// out of {Math: …} in a sentence
-	if (kind === 'Text' && !back) return region.end < text.length && text[region.end] === '}' ? region.end + 1 : region.end;
+	if (kind === 'Text' && !back) return region.end < text.length && (text[region.end] === '}' || text[region.end] === '$') ? region.end + 1 : region.end;
 	return undefined;
 }
 

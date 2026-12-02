@@ -34,7 +34,6 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Its note goes to the trash": "它的笔记会进入回收站",
 	"Linked notes need a vault.": "链接的笔记需要一个库。",
 	"Loading the calendar…": "正在加载日历…",
-	"Move into the calendar": "移入日历",
 	"Move to its own note": "移到单独的笔记",
 	"Name of the new note": "新笔记的名称",
 	"Open its note": "打开它的笔记",

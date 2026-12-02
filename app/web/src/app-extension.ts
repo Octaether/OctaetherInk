@@ -93,10 +93,11 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 		literal: true,
 		title: entry.title,
 		explain: entry.explain,
-		hint: entry.hint,
+		hint: entry.checked && entry.icon ? (entry.hint || '✓') : entry.hint,
 		danger: entry.danger,
 		separatorBefore: entry.separatorBefore,
-		icon: entry.checked ? '✓' : undefined,
+		icon: entry.checked && !entry.icon ? '✓' : entry.icon,
+		group: entry.group,
 		keywordList: entry.keywordList,
 		stay: entry.stay,
 		run: entry.run,
@@ -104,9 +105,10 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 	});
 	registry.registerExtension(menuExtension, {
 		open: ({ x, y, itemList, search, onClose, refresh }) => void new Menu(itemList.map(menuItemOf), { x, y, search, onClose, ...(refresh ? { refresh: () => refresh().map(menuItemOf) } : {}) }),
-		openQuery: ({ x, y, itemList, emptyText, free, onClose }) => {
+		openQuery: ({ x, y, itemList, emptyText, free, className, onClose }) => {
 			const menu = new Menu(itemList.map(menuItemOf), { x, y, externalQuery: true, emptyText, free, onClose });
-			return { setQuery: (query) => menu.setQuery(query), place: (left, top, above) => menu.place(left, top, above), close: () => menu.close() };
+			if (className) menu.element.classList.add(className);
+			return { setQuery: (query) => menu.setQuery(query), place: (left, top, above) => menu.place(left, top, above), replace: (next) => menu.replace(next.map(menuItemOf)), close: () => menu.close() };
 		},
 		close: () => closeAllMenu(),
 		prompt: (message, value, action) => promptDialog(message, value, action),

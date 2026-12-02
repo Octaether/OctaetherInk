@@ -9,7 +9,19 @@
 
 import { type ColorPicker, type DragGhost, type GradientPicker, type HostContext, type ThemeDefinition, type ThemeEditOption, type ThemeMode, type ThemeOption, type VaultFile, colorPickerExtension, escapeHtml, gradientCssText, gradientListOfCss, gradientPickerExtension, installStyle, lastingVault, normalizeHex, readGradient, startDragGhost, t, themeLayoutChoice, themeRadiusList, vaultFileExtension } from '@octaether/core-sdk';
 import { accentToken, backgroundToken } from '@octaether/core-sdk/color';
+import { tokenVariable } from '@octaether/core-render';
 import { type Library, wallpaperGradient } from './index';
+
+/** How a date can show (the Date.Format token), each by an example. */
+const dateExampleList = [
+	{ value: 'Short', title: 'Nov 4, 2026' },
+	{ value: 'Long', title: 'November 4, 2026' },
+	{ value: 'DayMonth', title: '4 Nov 2026' },
+	{ value: 'ISO', title: '2026-11-04' },
+	{ value: 'US', title: '11/04/2026' },
+	{ value: 'DayFirst', title: '04/11/2026' },
+	{ value: 'Chinese', title: '2026年11月4日' },
+] as const;
 
 export interface ThemeEditorOption extends ThemeEditOption {
 	library: Library;
@@ -507,13 +519,6 @@ function isCornerToken(token: string): boolean {
 	return /^[A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*Radius$/.test(token);
 }
 
-function variableOf(token: string): string {
-	return `--oi-${token
-		.split('.')
-		.map((part) => part.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase())
-		.join('-')}`;
-}
-
 /** Any CSS color as `#rrggbb` (what the page draws it as), for the swatches. */
 function hexOf(css: string): string | undefined {
 	const hex = normalizeHex(css);
@@ -781,7 +786,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 	/** What a token is now on screen (the theme in use is this one). */
 	const shown = (token: string): string => {
 		const style = getComputedStyle(document.documentElement);
-		const value = style.getPropertyValue(variableOf(token)).trim();
+		const value = style.getPropertyValue(tokenVariable(token)).trim();
 		// a token that follows another (Color.TextShadow: the page's): that one's value
 		const follow = /^var\((--oi-[a-z0-9-]+)\)$/.exec(value);
 		return follow ? style.getPropertyValue(follow[1]!).trim() : value;
@@ -1005,7 +1010,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				const title = escapeHtml(tokenTitle(token));
 				if (isGradientToken(token)) {
 					const own = ownColor(token);
-					return `<button type="button" class="theme-block-token gradient" data-gradient="${escapeHtml(token)}" data-row-token="${escapeHtml(token)}"${own ? ' data-own' : ''} title="${escapeHtml(own ? t('Yours; right-click to take it back') : t('The theme’s gradient (Color); click to give this its own'))}"><i style="background:var(${variableOf(token)})"></i><b>${title}</b><small>${escapeHtml(own ? t('Its own') : t('The theme’s'))}</small></button>`;
+					return `<button type="button" class="theme-block-token gradient" data-gradient="${escapeHtml(token)}" data-row-token="${escapeHtml(token)}"${own ? ' data-own' : ''} title="${escapeHtml(own ? t('Yours; right-click to take it back') : t('The theme’s gradient (Color); click to give this its own'))}"><i style="background:var(${tokenVariable(token)})"></i><b>${title}</b><small>${escapeHtml(own ? t('Its own') : t('The theme’s'))}</small></button>`;
 				}
 				if (!isCornerToken(token)) return '';
 				const own = chainToken(token);
@@ -1013,15 +1018,15 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				const value = blockCornerNow(token);
 				const tip = own !== undefined ? t('Yours; right-click to take it back') : kind ? t('Same as {kind} corners in Shape', { kind: t(kind) }) : t('Auto');
 				return (
-					`<div class="theme-block-token corner" data-row-token="${escapeHtml(token)}"${own !== undefined ? ' data-own' : ''} title="${escapeHtml(tip)}"><i style="border-radius:min(var(${variableOf(token)}, 0px), 50%)"></i><b>${title}</b><small>${value}px</small>` +
+					`<div class="theme-block-token corner" data-row-token="${escapeHtml(token)}"${own !== undefined ? ' data-own' : ''} title="${escapeHtml(tip)}"><i style="border-radius:min(var(${tokenVariable(token)}, 0px), 50%)"></i><b>${title}</b><small>${value}px</small>` +
 					`<input type="range" min="0" max="12" step="1" data-block-radius="${escapeHtml(token)}" value="${Math.min(value, 12)}" aria-label="${title}"></div>`
 				);
 			})
 			.join('');
 	const captionHtml = (token: string | undefined): string => {
 		if (!token) return escapeHtml(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? t('Tap a part to change its color.') : t('Point at a part to see its color; click it to change it.'));
-		if (isCornerToken(token)) return `<i style="background:var(--oi-color-accent);border-radius:min(var(${variableOf(token)}, 0px), 50%)"></i><b>${escapeHtml(tokenTitle(token))}</b><small>${blockCornerNow(token)}px</small>`;
-		if (isGradientToken(token)) return `<i style="background:var(${variableOf(token)})"></i><b>${escapeHtml(tokenTitle(token))}</b><small>${escapeHtml(ownColor(token) ? t('Its own') : t('The theme’s'))}</small>`;
+		if (isCornerToken(token)) return `<i style="background:var(--oi-color-accent);border-radius:min(var(${tokenVariable(token)}, 0px), 50%)"></i><b>${escapeHtml(tokenTitle(token))}</b><small>${blockCornerNow(token)}px</small>`;
+		if (isGradientToken(token)) return `<i style="background:var(${tokenVariable(token)})"></i><b>${escapeHtml(tokenTitle(token))}</b><small>${escapeHtml(ownColor(token) ? t('Its own') : t('The theme’s'))}</small>`;
 		const hex = hexOf(ownColor(token) ?? shown(token));
 		return `${chipOf(hex)}<b>${escapeHtml(tokenTitle(token))}</b><small>${escapeHtml(hex ?? t('None'))}</small>`;
 	};
@@ -1431,16 +1436,9 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				choiceRow('Callout', 'Callout.Style', ['Fill', 'Bar', 'Card']) +
 				choiceRow('Tag', 'Tag.Style', ['Fill', 'Outline', 'Text']) +
 				choiceRow('Divider', 'Divider.Style', ['Line', 'Dotted', 'Ornament', 'Space']) +
-				// where big operators' scripts go: typesetting, so the theme's (Setting → Math can choose over it)
-				`<h5 class="theme-editor-group">${escapeHtml(t('Math'))}</h5>` +
-				`<p class="theme-editor-explain">${escapeHtml(t('Where the limits of sums, products, and integrals go: Above stacks them over and under the symbol, Side puts them beside it.'))}</p>` +
-				choiceRow('∑ ∏ lim in a block', 'Math.LimitBlock', ['Above', 'Side']) +
-				choiceRow('∑ ∏ lim in a sentence', 'Math.LimitInline', ['Side', 'Above']) +
-				choiceRow('∫ ∮ in a block', 'Math.IntegralBlock', ['Side', 'Above']) +
-				choiceRow('∫ ∮ in a sentence', 'Math.IntegralInline', ['Side', 'Above']) +
-				// a plot's points (a line's own Shape comes first)
-				`<h5 class="theme-editor-group">${escapeHtml(t('Plot'))}</h5>` +
-				choiceRow('Point', 'Plot.PointShape', ['Round', 'Square'])
+				// how a date reads wherever one shows (tables, and more to come): text's, not one block's; Setting → Editor → Dates comes over it
+				`<h5 class="theme-editor-group">${escapeHtml(t('Dates'))}</h5>` +
+				line('How dates show', chipRow('data-token="Date.Format" data-oi-literal', dateExampleList, theme.token['Date.Format'] ?? 'Short'))
 			);
 		if (part === 'Shape') {
 			const shadow = theme.color?.[mode]?.['Shadow.Page'] ?? tokenNow('Shadow.Page');
@@ -1538,8 +1536,26 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 			(group.sample ? `<div class="theme-block-stage"><div class="theme-block-sample">${group.sample}</div><div class="theme-block-caption" aria-live="polite">${captionHtml(undefined)}</div></div>` : '') +
 			`<div class="theme-block-token-list">${rowHtml}${blockExtraHtml(group.tokenList)}</div>` +
 			'</div>' +
+			blockChoiceHtml(group.module) +
 			offHtml
 		);
+	};
+
+	/** A kind of block's choices that are words, not colors: where Math's limits go, the shape of Plot's points. */
+	const blockChoiceHtml = (module: string): string => {
+		if (module === 'Math')
+			return (
+				// where big operators' scripts go (Setting → Module → Math can choose over it)
+				`<h5 class="theme-editor-group">${escapeHtml(t('Limits'))}</h5>` +
+				`<p class="theme-editor-explain">${escapeHtml(t('Where the limits of sums, products, and integrals go: Above stacks them over and under the symbol, Side puts them beside it.'))}</p>` +
+				choiceRow('∑ ∏ lim in a block', 'Math.LimitBlock', ['Above', 'Side']) +
+				choiceRow('∑ ∏ lim in a sentence', 'Math.LimitInline', ['Side', 'Above']) +
+				choiceRow('∫ ∮ in a block', 'Math.IntegralBlock', ['Side', 'Above']) +
+				choiceRow('∫ ∮ in a sentence', 'Math.IntegralInline', ['Side', 'Above'])
+			);
+		// a plot's points (a line's own Shape comes first)
+		if (module === 'Plot') return `<h5 class="theme-editor-group">${escapeHtml(t('Points'))}</h5>${choiceRow('Point', 'Plot.PointShape', ['Round', 'Square'])}`;
+		return '';
 	};
 
 	/** A value along the theme and the themes it builds on: a rule's names may come from its base. */
@@ -1829,7 +1845,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				title,
 				onPick: (color) => {
 					if (!color) return set(undefined);
-					set(normalizeHex(color) ?? hexOf(`var(${variableOf(color.includes('.') ? color : `Color.${color}`)})`));
+					set(normalizeHex(color) ?? hexOf(`var(${tokenVariable(color.includes('.') ? color : `Color.${color}`)})`));
 				},
 			});
 			return;
@@ -1853,7 +1869,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 			const hex = hexOf(color) ?? color;
 			return place ? `${hex} ${place[2]}` : hex;
 		});
-		const cssOf = (color: string): string => normalizeHex(color) ?? `var(${variableOf(color.includes('.') ? color : `Color.${color}`)})`;
+		const cssOf = (color: string): string => normalizeHex(color) ?? `var(${tokenVariable(color.includes('.') ? color : `Color.${color}`)})`;
 		const write = (list: string[] | undefined, redraw: boolean): void => {
 			mode = at;
 			change(`gradient:${token}:${mode}`, withToken(token, list ? gradientCssText(readGradient(list), cssOf) : undefined, true), redraw);

@@ -54,7 +54,8 @@ export function installNoteTarget(app: AppContext) {
 		// the Source view: the selection is characters of the note's text
 		if (app.viewMode === 'Source' && app.sourceEditor) {
 			app.sourceEditor.flush();
-			const { selectionStart: start, selectionEnd: end, value } = app.sourceEditor.textarea;
+			const { start, end } = app.sourceEditor.selection();
+			const value = app.sourceEditor.text();
 			const make = (scope: NoteScope): NoteTarget => ({
 				name,
 				text: splitHeader(note).body,
@@ -97,7 +98,7 @@ export function installNoteTarget(app: AppContext) {
 
 		const range = app.session.textRange();
 		const editingKey = app.session.editingKey();
-		const area = app.session.activeTextarea();
+		const area = app.session.activeField();
 		const selectedKey = range?.source === 'View' ? range.key : app.session.selected();
 		let scope: NoteScope = 'Note';
 		let key = editingKey;
@@ -143,7 +144,7 @@ export function installNoteTarget(app: AppContext) {
 				if (made === 'Text') {
 					// as if typed over the selection in the block's editor, which must still hold it
 					if (app.session.editingKey() !== key) app.session.edit(key);
-					if (app.session.activeTextarea()?.value.slice(start, end) !== selection) return false;
+					if (app.session.activeField()?.value.slice(start, end) !== selection) return false;
 					app.session.replace(key, (value) => ({ text: value.slice(0, start) + text + value.slice(end), start, end: start + text.length }));
 					return true;
 				}

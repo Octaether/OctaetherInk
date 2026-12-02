@@ -3,10 +3,11 @@
 // Macros are your own commands: a list of steps (any command, e.g. "toggle a setting"), with
 // hotkeys of their own. Everything is saved in the browser and in the vault's .oi/Hotkey.oi.
 
-import { t } from '@octaether/core-sdk';
-import { type CommandRegistry, eventChord, isApplePlatform, parseHotkey } from '@octaether/core-edit';
+import { t, tr } from '@octaether/core-sdk';
+import { type CommandRegistry, eventChord, isApplePlatform, mouseChord, parseHotkey } from '@octaether/core-edit';
 import type { SettingDefinition } from '@octaether/core-sdk';
-import { markIcon } from './icon';
+import { icon, markIcon } from './icon';
+import { linkCommandOpen } from './note-open';
 import type { Macro, MacroStep, SettingStore } from './setting-store';
 import { confirmDialog, escapeHtml, openModal } from './ui';
 
@@ -33,6 +34,78 @@ function argumentChoiceList(command: string, option: HotkeyEditorOption): { valu
 	return undefined;
 }
 
+/** Commands a click can be a key of (`Mod+LeftClick`, `MiddleClick`): the ones that open the link clicked. */
+const takesClick = (command: string): boolean => command in linkCommandOpen;
+
+/**
+ * Keys as one writes them in the search: Ctrl, Cmd, ⌘, and Mod alike, Option and ⌥ as Alt, ⇧ as Shift, no spaces
+ * (`ctrl+shift+c`, `⌘⇧C`, and `Mod+Shift+C` all read `mod+shift+c`).
+ */
+function plainKey(text: string): string {
+	return text
+		.toLowerCase()
+		.replace(/\s+/g, '')
+		.replace(/⌘|command|cmd|control|ctrl|meta/g, 'mod+')
+		.replace(/⌥|option|opt/g, 'alt+')
+		.replace(/⇧/g, 'shift+')
+		// a left click is a click; Middle-click and middleclick alike
+		.replace(/-/g, '')
+		.replace(/leftclick/g, 'click')
+		.replace(/\++/g, '+')
+		.replace(/^\+|\+$/g, '');
+}
+
+/** Keys a typed key may name, as a chord writes them (case aside), with the other names people use for them. */
+const namedKeyMap: Readonly<Record<string, string>> = {
+	enter: 'Enter', return: 'Enter', escape: 'Escape', esc: 'Escape', tab: 'Tab', backspace: 'Backspace', delete: 'Delete', del: 'Delete', insert: 'Insert',
+	home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown', space: ' ', plus: '+',
+	arrowup: 'ArrowUp', up: 'ArrowUp', arrowdown: 'ArrowDown', down: 'ArrowDown', arrowleft: 'ArrowLeft', left: 'ArrowLeft', arrowright: 'ArrowRight', right: 'ArrowRight',
+};
+const clickKeyMap: Readonly<Record<string, string>> = { click: 'LeftClick', leftclick: 'LeftClick', middleclick: 'MiddleClick', rightclick: 'RightClick' };
+
+/**
+ * A key typed as text (`ctrl+shift+k`, `Cmd+K`, `Ctrl+K Ctrl+C`, `middle-click`) read as a binding writes it, or why
+ * it can't be: Ctrl (on a Mac, Cmd) is the primary key, `Mod`, so it works as the same key pressed would; a click
+ * only for a command that takes one.
+ */
+export function readTypedKey(text: string, option: { apple: boolean; click: boolean }): { key: string } | { problem: string } {
+	const chordTextList = text.trim().split(/\s+/).filter(Boolean);
+	if (chordTextList.length === 0) return { problem: t('Type a key, such as Ctrl+Shift+K') };
+	if (chordTextList.length > 2) return { problem: t('At most two chords in a row') };
+	const chordList: string[] = [];
+	for (const chordText of chordTextList) {
+		// a "+" key at the end: "Ctrl++"
+		const partList = chordText.endsWith('++') ? [...chordText.slice(0, -2).split('+'), '+'] : chordText.split('+');
+		const keyText = partList.pop() ?? '';
+		const modifierSet = new Set<string>();
+		for (const part of partList) {
+			const name = part.toLowerCase().replace(/[^a-z⌘⌥⇧]/g, '');
+			const modifier =
+				name === 'mod' ? 'Mod'
+				: ['ctrl', 'control'].includes(name) ? (option.apple ? 'Ctrl' : 'Mod')
+				: ['cmd', 'command', 'meta', 'win', '⌘'].includes(name) ? (option.apple ? 'Mod' : 'Meta')
+				: ['alt', 'option', 'opt', '⌥'].includes(name) ? 'Alt'
+				: ['shift', '⇧'].includes(name) ? 'Shift'
+				: undefined;
+			if (!modifier) return { problem: tr`“${part}” isn’t Ctrl, Alt, Shift, or Cmd` };
+			modifierSet.add(modifier);
+		}
+		const plain = keyText.toLowerCase().replace(/[-_\s]/g, '');
+		let key: string | undefined;
+		if (keyText.length === 1 && keyText !== ' ') key = keyText.toUpperCase();
+		else if (/^f([1-9]|1\d|2[0-4])$/.test(plain)) key = plain.toUpperCase();
+		else if (namedKeyMap[plain]) key = namedKeyMap[plain];
+		else if (clickKeyMap[plain]) {
+			if (!option.click) return { problem: t('A click is a key only for the commands that open a link') };
+			if (chordTextList.length > 1) return { problem: t('A click is a key on its own, not in a row') };
+			key = clickKeyMap[plain];
+		}
+		if (!key) return { problem: keyText === '' ? t('A key goes after the last +') : tr`No key is called “${keyText}”` };
+		chordList.push([...['Mod', 'Ctrl', 'Alt', 'Shift', 'Meta'].filter((modifier) => modifierSet.has(modifier)), key].join('+'));
+	}
+	return { key: chordList.join(' ') };
+}
+
 function pascalId(title: string): string {
 	const word = title
 		.replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -45,30 +118,37 @@ function pascalId(title: string): string {
 
 export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorOption): void {
 	let filter = '';
-	let recording: { command: string; stop(): void } | undefined;
+	/** Keys pressed to search (the keyboard button): only commands with exactly that chord show. */
+	let filterChord: string | undefined;
+	/** Ends what is waiting for keys (a + recording, or the keyboard button): one at a time. */
+	let stopRecording: (() => void) | undefined;
+	/** A command shown for the search: its name, or one of its keys (exactly the chord pressed). */
+	const matches = (title: string, id: string, keyList: readonly string[]): boolean => {
+		if (filterChord !== undefined) return keyList.some((key) => (parseHotkey(key) ?? [key]).includes(filterChord!));
+		if (filter === '') return true;
+		const plain = plainKey(filter);
+		return `${t(title)} ${title} ${id}`.toLowerCase().includes(filter) || (plain !== '' && keyList.some((key) => plainKey(key).includes(plain) || plainKey(option.keyText(key)).includes(plain)));
+	};
 
+	/** Two bindings clash when they are the same chords where the same keys work. */
+	const clashKey = (key: string, when: string | undefined): string => `${(parseHotkey(key) ?? [key]).join(' ')}|${when ?? ''}`;
 	const conflictMap = (): Map<string, string[]> => {
 		const map = new Map<string, string[]>();
 		for (const binding of option.setting.bindingList()) {
-			const key = `${(parseHotkey(binding.key) ?? [binding.key]).join(' ')}|${binding.when ?? ''}`;
+			const key = clashKey(binding.key, binding.when);
 			map.set(key, [...(map.get(key) ?? []), binding.command]);
 		}
 		return map;
 	};
 
 	const render = (): void => {
-		recording?.stop();
-		recording = undefined;
+		stopRecording?.();
 		const conflict = conflictMap();
-		const commandList = option.commandRegistry.list().filter((command) => {
-			if (filter === '') return true;
-			const keyText = option.setting.keyListOf(command.id).join(' ').toLowerCase();
-			return `${command.title} ${command.id}`.toLowerCase().includes(filter) || keyText.includes(filter);
-		});
+		const commandList = option.commandRegistry.list().filter((command) => matches(command.title, command.id, option.setting.keyListOf(command.id)));
 		const macroList = option.setting.macroList();
 		container.innerHTML =
-			'<div class="hotkey-head"><input class="hotkey-search" placeholder="Filter by name or key" aria-label="Filter hotkeys" spellcheck="false"><button type="button" class="setting-button" data-action="ResetAll">Reset all to default</button></div>' +
-			'<p class="setting-explain">Click <b>+</b> and press the keys you want; <kbd>Esc</kbd> cancels. Two chords in a row work too (<kbd>Ctrl+K</kbd> then <kbd>Ctrl+C</kbd>). A red key is used by more than one command. A browser tab can’t use a few keys the browser keeps for itself (<kbd>Ctrl+N</kbd>, <kbd>Ctrl+T</kbd>, <kbd>Ctrl+W</kbd>).</p>' +
+			`<div class="hotkey-head"><input class="hotkey-search" placeholder="${escapeHtml(t('Filter by name or key (ctrl+k)'))}" aria-label="Filter hotkeys" spellcheck="false"><button type="button" class="setting-button hotkey-press${filterChord !== undefined ? ' recording' : ''}" data-action="PressKey" title="${escapeHtml(t('Press keys to find what uses them'))}" aria-label="${escapeHtml(t('Press keys to find what uses them'))}">${icon.Keyboard}</button><button type="button" class="setting-button" data-action="ResetAll">Reset all to default</button></div>` +
+			'<p class="setting-explain">Click <b>+</b> and press the keys you want; <kbd>Esc</kbd> cancels. For the commands that open a link, a click is a key too: click with the button and the keys you want (<kbd>Ctrl+Left-click</kbd>, <kbd>Middle-click</kbd>, <kbd>Right-click</kbd>, or a plain left click, which then opens links instead of editing them). Two chords in a row work too (<kbd>Ctrl+K</kbd> then <kbd>Ctrl+C</kbd>). A red key is used by more than one command. A browser tab can’t use a few keys the browser keeps for itself (<kbd>Ctrl+N</kbd>, <kbd>Ctrl+T</kbd>, <kbd>Ctrl+W</kbd>).</p>' +
 			`<div class="macro-section"><div class="setting-subhead"><h3>Macro</h3><button type="button" class="setting-button" data-action="NewMacro">${markIcon.Plus}<span>New macro</span></button></div>` +
 			(macroList.length === 0
 				? '<p class="setting-explain">A macro runs several commands in a row, or toggles a setting, from one key. It shows up below and in the command palette.</p>'
@@ -82,10 +162,10 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 			`<div class="hotkey-table">${commandList
 				.map((command) => {
 					const keyList = option.setting.keyListOf(command.id);
-					const when = option.setting.defaultBindingList.find((binding) => binding.command === command.id)?.when ?? '';
+					const when = option.setting.defaultBindingList.find((binding) => binding.command === command.id)?.when;
 					const chipList = keyList
 						.map((key) => {
-							const clash = (conflict.get(`${(parseHotkey(key) ?? [key]).join(' ')}|${when}`) ?? []).filter((other) => other !== command.id);
+							const clash = (conflict.get(clashKey(key, when)) ?? []).filter((other) => other !== command.id);
 							return `<span class="key-chip${clash.length ? ' conflict' : ''}"${clash.length ? ` title="Also used by: ${escapeHtml(clash.map((other) => option.commandRegistry.get(other)?.title ?? other).join(', '))}"` : ''}><kbd>${escapeHtml(option.keyText(key))}</kbd><button type="button" data-remove-key="${escapeHtml(key)}" data-command="${escapeHtml(command.id)}" aria-label="${escapeHtml(t('Remove {key}', { key: option.keyText(key) }))}">${markIcon.Cross}</button></span>`;
 						})
 						.join('');
@@ -97,8 +177,9 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 				})
 				.join('')}</div>`;
 		const search = container.querySelector<HTMLInputElement>('.hotkey-search')!;
-		search.value = filter;
+		search.value = filterChord !== undefined ? option.keyText(filterChord) : filter;
 		search.addEventListener('input', () => {
+			filterChord = undefined;
 			filter = search.value.trim().toLowerCase();
 			const position = search.selectionStart;
 			render();
@@ -106,6 +187,7 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 			next.focus();
 			next.setSelectionRange(position, position);
 		});
+		container.querySelector('[data-action="PressKey"]')!.addEventListener('click', (event) => pressToSearch(event.currentTarget as HTMLButtonElement));
 		container.querySelector('[data-action="ResetAll"]')!.addEventListener('click', () => {
 			void confirmDialog(t('Put every hotkey back to its default? (Macros stay.)'), t('Reset all')).then((ok) => {
 				if (!ok) return;
@@ -136,14 +218,81 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 		for (const button of container.querySelectorAll<HTMLButtonElement>('[data-record]')) button.addEventListener('click', () => record(button));
 	};
 
+	/** The keyboard button: the next chord pressed shows only what uses it (again, or Esc: everything again). */
+	const pressToSearch = (button: HTMLButtonElement): void => {
+		stopRecording?.();
+		if (filterChord !== undefined) {
+			filterChord = undefined;
+			filter = '';
+			render();
+			return;
+		}
+		button.classList.add('recording');
+		const search = container.querySelector<HTMLInputElement>('.hotkey-search')!;
+		const hint = search.placeholder;
+		search.value = '';
+		search.placeholder = t('Press keys');
+		const onKey = (event: KeyboardEvent): void => {
+			// a modifier alone is the start of a chord: wait for the rest
+			if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			stop();
+			if (event.key !== 'Escape') {
+				const chord = eventChord(event, isApplePlatform());
+				if (chord) {
+					filterChord = chord;
+					filter = '';
+				}
+			}
+			render();
+		};
+		const stop = (): void => {
+			window.removeEventListener('keydown', onKey, true);
+			// the button and the search as they were (a + clicked meanwhile records now)
+			button.classList.remove('recording');
+			search.placeholder = hint;
+			stopRecording = undefined;
+		};
+		window.addEventListener('keydown', onKey, true);
+		stopRecording = stop;
+	};
+
 	/** Waits for a key (or two chords in a row) and adds it to the command. */
 	const record = (button: HTMLButtonElement): void => {
-		recording?.stop();
+		stopRecording?.();
 		const command = button.dataset.record!;
 		const chordList: string[] = [];
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		const click = takesClick(command);
 		button.classList.add('recording');
-		button.textContent = 'Press keys';
+		button.textContent = click ? 'Press keys or click' : 'Press keys';
+		// or typed as text, read as it is typed: what it reads as, or why it doesn't; Enter adds it
+		const typed = document.createElement('input');
+		typed.className = 'key-type';
+		typed.spellcheck = false;
+		typed.placeholder = t('or type: Ctrl+Shift+K');
+		typed.setAttribute('aria-label', t('Type the key'));
+		const note = document.createElement('span');
+		note.className = 'key-type-note';
+		note.setAttribute('aria-live', 'polite');
+		button.after(typed, note);
+		const readTyped = (): { key: string } | { problem: string } => readTypedKey(typed.value, { apple: isApplePlatform(), click });
+		typed.addEventListener('input', () => {
+			const read = typed.value.trim() === '' ? undefined : readTyped();
+			note.textContent = !read ? '' : 'key' in read ? `→ ${read.key.split(' ').map(option.keyText).join(' then ')}` : read.problem;
+			note.classList.toggle('problem', read !== undefined && 'problem' in read);
+			typed.setAttribute('aria-invalid', String(read !== undefined && 'problem' in read));
+		});
+		typed.addEventListener('keydown', (event) => {
+			if (event.key !== 'Enter') return;
+			event.preventDefault();
+			const read = readTyped();
+			if (!('key' in read)) return;
+			chordList.length = 0;
+			chordList.push(read.key);
+			finish();
+		});
 		const finish = (): void => {
 			stop();
 			if (chordList.length === 0) return;
@@ -152,6 +301,8 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 			render();
 		};
 		const onKey = (event: KeyboardEvent): void => {
+			// typing in the field: letters, not keys pressed (Esc there ends the recording, as anywhere)
+			if (event.target === typed && event.key !== 'Escape') return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (event.key === 'Escape' && chordList.length === 0) {
@@ -168,13 +319,54 @@ export function renderHotkeyEditor(container: HTMLElement, option: HotkeyEditorO
 			if (chordList.length >= 2) finish();
 			else timer = setTimeout(finish, 900);
 		};
+		// a click (with its button and the keys held) is the key, at once; what that click would do otherwise (the
+		// menu of a right-click, a button pressed) doesn't happen
+		const swallow = (event: Event): void => {
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		const onMouse = (event: MouseEvent): void => {
+			const target = event.target as Element;
+			// a click into the field is to type there, on the button itself to wait on
+			if (target === typed || button.contains(target)) return;
+			// a click on a control (another +, a button, a field), or anywhere for a command a click isn't a key of: the
+			// recording ends (that click goes on to do what it does: another + starts its own)
+			if (!click || target.closest('button, input, select, textarea, a, label, [data-record]')) {
+				stop();
+				return;
+			}
+			const chord = mouseChord(event, isApplePlatform());
+			if (!chord) return;
+			swallow(event);
+			chordList.length = 0;
+			chordList.push(chord);
+			// what that button's press goes on to do: a left one a click, the others their menu or click
+			const typeList = event.button === 0 ? ['click'] : ['auxclick', 'contextmenu'];
+			for (const type of typeList) document.addEventListener(type, swallow, { capture: true, once: true });
+			const release = (): void => {
+				for (const type of typeList) document.removeEventListener(type, swallow, true);
+			};
+			// (the list drawn again under the pointer, the browser may send no click: once the button is let go, the next
+			// click is a click again)
+			if (event.button === 0) document.addEventListener('mouseup', () => window.setTimeout(release, 0), { capture: true, once: true });
+			window.setTimeout(release, 400);
+			finish();
+		};
 		const stop = (): void => {
 			clearTimeout(timer);
-			document.removeEventListener('keydown', onKey, true);
-			recording = undefined;
+			window.removeEventListener('keydown', onKey, true);
+			document.removeEventListener('mousedown', onMouse, true);
+			typed.remove();
+			note.remove();
+			// the + as it was (another one may record now)
+			button.classList.remove('recording');
+			button.innerHTML = markIcon.Plus;
+			stopRecording = undefined;
 		};
-		document.addEventListener('keydown', onKey, true);
-		recording = { command, stop };
+		// (on the window: it hears a key before the settings window, whose Esc would close it)
+		window.addEventListener('keydown', onKey, true);
+		document.addEventListener('mousedown', onMouse, true);
+		stopRecording = stop;
 	};
 
 	render();

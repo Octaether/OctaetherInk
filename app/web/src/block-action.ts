@@ -224,6 +224,13 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 				},
 			});
 		}
+		itemList.push({
+			title: app.session.editingKey() === key && app.session.editingAsText() ? 'Show as drawn' : 'Edit as text',
+			hint: app.hotkeyText('Block.EditAsText'),
+			explain: 'Its own text in place, the drawing beside it',
+			separatorBefore: !commandRegistry.get('AI.Ask'),
+			run: () => app.session.editAsText(key),
+		});
 		itemList.push({ title: 'Add block below', icon: icon.Plus, itemList: templateItemList((template) => insertBlock(template.source, { parentKey: note.placeOf(key).parentKey, afterKey: key })) });
 		// anywhere inside a column (or on a grid) a new column can go beside it
 		let columnKey: string | undefined;

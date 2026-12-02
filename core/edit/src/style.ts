@@ -36,7 +36,6 @@ export const editStyle = `
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-.oi-source-source-preview,
 .oi-source-full {
 	font-family: var(--oi-font-code);
 	font-size: 0.88em;

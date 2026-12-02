@@ -10,8 +10,8 @@
 import { type Entry, type EntryKind, type FileChange, type FileSystem, baseName, extensionOf, isInside, joinPath, nameProblem, parentPath, stemOf } from './file-system';
 import { type LinkReference, linkList, linkTargetOf, tagList } from './link';
 
-export const systemFolder = '.oi';
-export const trashFolder = '.oi/Trash';
+const systemFolder = '.oi';
+export const trashFolder = `${systemFolder}/Trash`;
 
 export class VaultError extends Error {}
 

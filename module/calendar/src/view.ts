@@ -650,7 +650,7 @@ class CalendarView {
 		const resize = !compact && !event.readOnly && !this.readOnly() && !event.allDay ? '<span class="oi-calendar-resize" data-resize></span>' : '';
 		const place = !compact && event.place ? `<span class="oi-calendar-place">${escapeHtml(event.place)}</span>` : '';
 		return (
-			`<div class="oi-calendar-event${preview ? ' oi-calendar-preview' : ''}${selected ? ' oi-calendar-selected' : ''}${event.allDay ? ' oi-calendar-allday-event' : ''}" data-occurrence="${escapeHtml(occurrence.key)}" style="--oi-calendar-color:${escapeHtml(this.colorOf(event))};${style}" title="${escapeHtml(event.title || t('Untitled'))}">` +
+			`<div class="oi-calendar-event${preview ? ' oi-calendar-preview' : ''}${selected ? ' oi-calendar-selected' : ''}${event.allDay ? ' oi-calendar-allday-event' : ''}" data-occurrence="${escapeHtml(occurrence.key)}" style="--oi-calendar-color:${escapeHtml(this.colorOf(event))};${style}" title="${escapeHtml(event.title || t('Untitled'))}"${preview || event.readOnly || this.readOnly() ? '' : ` data-oi-alt-part="${t('Event')}"`}>` +
 			// a tall event: its name first, then its time and place (as Google Calendar does); a short one in a line
 			(compact
 				? `<span class="oi-calendar-event-title">${mark}${time}<span class="oi-calendar-name">${escapeHtml(event.title || t('Untitled'))}</span></span>`

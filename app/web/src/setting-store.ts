@@ -238,9 +238,13 @@ export class SettingStore {
 	}
 
 	setKeyList(command: string, keyList: string[] | undefined): void {
+		// the default keys again (a key taken off, then added back): not a change of yours, no ↺
+		const defaultList = this.defaultBindingList.filter((binding) => binding.command === command).map((binding) => binding.key);
+		const own = keyList === undefined ? undefined : [...new Set(keyList)];
+		const asDefault = own !== undefined && own.length === defaultList.length && own.every((key) => defaultList.includes(key));
 		this.changeHotkey(`Hotkey:${command}`, () => {
-			if (keyList === undefined) delete this.hotkey.binding[command];
-			else this.hotkey.binding[command] = [...new Set(keyList)];
+			if (own === undefined || asDefault) delete this.hotkey.binding[command];
+			else this.hotkey.binding[command] = own;
 		});
 	}
 

@@ -6,13 +6,14 @@
 // that still reads as one block is written as you go; text that reads as something else (a
 // paragraph, several blocks, nothing) becomes that when the editor closes.
 
-import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, editorOffset, readSource, serializeNode, walkNode } from '@octaether/core-format';
+import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, editorOffset, readSource, serializeNode, stripIndent, walkNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
 import { type Registry, type RenderHost, kebab } from '@octaether/core-render';
-import type { EditorKind } from '@octaether/core-sdk';
+import { type EditorKind, type TextField, type TextFieldEngine, loadAssetImage } from '@octaether/core-sdk';
 import { blockAcrossBackward, indentBlock, insertTemplate, mergeBackward, mergeForward, neighbourKey, outdentBlock, splitMarker, splitText } from './action';
 import { sourceOffsetAtPoint, sourceRangeOfSelection } from './caret';
 import { isApplePlatform } from './hotkey';
+import { plainFieldEngine } from './plain-field';
 
 export type ClickToEdit = 'SingleClick' | 'DoubleClick' | 'HotkeyOnly';
 
@@ -34,6 +35,18 @@ export interface EditSessionOption {
 	onStateChange?(state: { selectedKey: string | undefined; editingKey: string | undefined }): void;
 	/** "/" typed at the start of an empty text block (query = text after it); undefined closes the menu. */
 	onSlash?(key: string, query: string | undefined, anchor: HTMLElement): void;
+	/**
+	 * The live editor for paragraphs (CodeMirror, loaded on first use): a promise while it loads (the editor
+	 * opens once it has), undefined for the plain one.
+	 */
+	liveEngine?(): TextFieldEngine | Promise<TextFieldEngine> | undefined;
+	/** A click on a link edits it (true) rather than following it. */
+	linkEdits?(event: MouseEvent): boolean;
+	/**
+	 * Ctrl+Z (Ctrl+Shift+Z) while typing, when the app has more than the note's history (a setting changed since
+	 * the last edit is taken back first); it comes back through `history`. Not given: the note's.
+	 */
+	onHistory?(kind: 'Undo' | 'Redo'): void;
 }
 
 /** A block edited as its own source (anything but a paragraph). */
@@ -44,17 +57,21 @@ interface FullSource {
 	written: string;
 	/** The text reads as something else than one block of a kind: it is applied when the editor closes. */
 	pending: boolean;
+	/** A block with the blocks inside it, as text: written when the editor closes. */
+	tree?: boolean;
 }
 
 interface OpenEditor {
 	key: string;
 	kind: EditorKind;
-	textarea: HTMLTextAreaElement;
+	field: TextField;
 	hiddenContent: HTMLElement | undefined;
 	slash: boolean;
 	full: FullSource | undefined;
 	/** The block holding the edited one, outlined too so you can see where you are. */
 	parentFrame: HTMLElement | undefined;
+	/** Opened as text (Ctrl+/): its source, plainly, whatever the block's own way of editing. */
+	asText: boolean;
 	/** A block colored where it is typed (Code): the box around the text, and the colored copy under it. */
 	color?: { box: HTMLElement; under: HTMLElement; drawn: HTMLElement; paint(text: string, drawn: HTMLElement, whole: boolean): string };
 }
@@ -80,6 +97,8 @@ export class EditSession {
 	private selectedKey: string | undefined;
 	/** A line just turned into a block (`Table {…}:`): Backspace right after brings the line back. */
 	private converted: { key: string; line: string; source: string } | undefined;
+	/** An editor asked for while the live editor loads: opened once it has, unless something else was asked since. */
+	private waiting: object | undefined;
 	private readonly disposeList: (() => void)[] = [];
 
 	constructor(
@@ -121,8 +140,14 @@ export class EditSession {
 		return this.selectedKey;
 	}
 
-	activeTextarea(): HTMLTextAreaElement | undefined {
-		return this.open?.textarea;
+	/** The open editor shows its block as text (Ctrl+/). */
+	editingAsText(): boolean {
+		return this.open?.asText === true;
+	}
+
+	/** The open editor's text field. */
+	activeField(): TextField | undefined {
+		return this.open?.field;
 	}
 
 	select(key: string | undefined): void {
@@ -142,7 +167,7 @@ export class EditSession {
 	/** The selected text: in the open editor, or a selection in the rendered view mapped to source. */
 	textRange(): TextRange | undefined {
 		if (this.open) {
-			const { selectionStart, selectionEnd } = this.open.textarea;
+			const { selectionStart, selectionEnd } = this.open.field;
 			return { key: this.open.key, start: selectionStart, end: selectionEnd, source: 'Editor' };
 		}
 		const selection = document.getSelection();
@@ -165,16 +190,17 @@ export class EditSession {
 			model.setBody(key, transform(model.bodyOf(key)).text);
 			return;
 		}
-		const result = transform(open.textarea.value);
-		open.textarea.value = result.text;
-		open.textarea.setSelectionRange(result.start, result.end);
-		this.resize(open.textarea);
+		const result = transform(open.field.value);
+		open.field.setValue(result.text);
+		open.field.setSelectionRange(result.start, result.end);
+		this.repaint();
 		this.writeBack(false);
-		open.textarea.focus();
+		open.field.focus();
 	}
 
 	/** Handles keys in the rendered view (no editor open). Returns true when used. */
 	handleKey(event: KeyboardEvent): boolean {
+		if (!this.open && this.toNoteEdge(event)) return true;
 		if (this.open || event.ctrlKey || event.metaKey || event.altKey || this.option.readOnly?.()) return false;
 		const model = this.model();
 		// text selected on the page: Delete and Backspace remove it, a typed character replaces it
@@ -227,23 +253,51 @@ export class EditSession {
 	 * Opens the editor for a block with the caret (or a selection) at a body position. A block typed where it is
 	 * drawn (Code) opens on its body; `whole` opens its whole source, header line first.
 	 */
-	edit(key: string, range?: { start: number; end: number }, option: { whole?: boolean } = {}): void {
+	edit(key: string, range?: { start: number; end: number }, option: { whole?: boolean; asText?: boolean } = {}): void {
 		const model = this.model();
 		const node = model?.get(key);
 		if (!model || !node || this.option.readOnly?.()) return;
-		if (this.open?.key === key) {
+		this.waiting = undefined;
+		if (this.open?.key === key && (option.asText === undefined || option.asText === this.open.asText)) {
 			// already editing this block: just move the caret
-			const { textarea } = this.open;
-			if (range) textarea.setSelectionRange(this.toText(this.open, node.body, range.start), this.toText(this.open, node.body, range.end));
-			textarea.focus({ preventScroll: true });
+			const { field } = this.open;
+			if (range) field.setSelectionRange(this.toText(this.open, node.body, range.start), this.toText(this.open, node.body, range.end));
+			field.focus({ preventScroll: true });
 			return;
 		}
 		// editing anything ends "just turned into a block": Backspace no longer brings that line back
 		this.converted = undefined;
 		const definition = this.registry.blockType(node.type);
-		// containers are selected, unless they have text of their own to edit (a callout's title)
-		if (definition?.layout && !definition.edit) {
+		const asText = option.asText === true;
+		// containers are selected, unless they have text of their own to edit (a callout's title) or are asked for as text
+		if (definition?.layout && !definition.edit && !asText) {
 			this.select(key);
+			return;
+		}
+		// as text: a block with controls of its own (a table) is its source too, its drawing kept beside it
+		const ownKind: EditorKind = definition?.edit?.kind ?? 'SourcePreview';
+		const kind: EditorKind = asText && ownKind === 'Structured' ? 'SourcePreview' : ownKind;
+		// a block holding blocks (a column, a Board), as text: all of it, the blocks inside included
+		const tree = asText && (definition?.layout !== undefined || node.childList.length > 0) && !(kind === 'InlineText' && node.implicit);
+		// a block's text is typed in the live editor once that has loaded: a paragraph with its Markdown drawn as you
+		// type (as text: plainly), a Math block with its brackets colored; a block typed where it is drawn (Code) keeps
+		// its own colored copy under a textarea
+		const paint = kind === 'SourcePreview' ? definition?.edit?.colorSource : undefined;
+		const inPlace = paint !== undefined && option.whole !== true && !asText;
+		const preview = kind === 'InlineText' && node.implicit && !asText;
+		const live = kind !== 'Structured' && !paint ? this.option.liveEngine?.() : undefined;
+		if (live instanceof Promise) {
+			const token = {};
+			this.waiting = token;
+			void live.then(
+				() => this.waiting === token && this.edit(key, range, option),
+				() => {
+					// it couldn't load: the plain editor
+					if (this.waiting !== token) return;
+					this.option.liveEngine = undefined;
+					this.edit(key, range, option);
+				},
+			);
 			return;
 		}
 		this.close();
@@ -251,7 +305,6 @@ export class EditSession {
 		const frame = this.host.frameOf(key);
 		const content = this.host.contentOf(key);
 		if (!frame || !content) return;
-		const kind: EditorKind = definition?.edit?.kind ?? 'SourcePreview';
 		// a block with controls of its own (a Property block) takes the focus there, not in a text editor
 		if (kind === 'Structured') {
 			content.querySelector<HTMLElement>('[data-oi-focus], input, select, button')?.focus({ preventScroll: true });
@@ -259,43 +312,61 @@ export class EditSession {
 		}
 		// a paragraph is edited as its Markdown; a block typed where it is drawn (Code) as its body; any other
 		// block as its own source, `Math:` included
-		const paint = kind === 'SourcePreview' ? definition?.edit?.colorSource : undefined;
-		const inPlace = paint !== undefined && option.whole !== true;
 		let full: FullSource | undefined;
 		let text = node.body;
-		if (!node.implicit && !inPlace) {
+		if (tree) {
+			text = treeText(node, model);
+			full = { lineStartList: [], written: text, pending: false, tree: true };
+		} else if (!node.implicit && !inPlace) {
 			const source = blockSource(node, model.option);
 			text = source.text;
 			full = { lineStartList: source.lineStartList, written: source.text, pending: false };
 		}
 		frame.removeAttribute('data-oi-selected');
 		frame.setAttribute('data-oi-editing', '');
-		const textarea = document.createElement('textarea');
-		textarea.className = `oi-source oi-source-${kebab(kind)}${full ? ' oi-source-full' : ''}`;
-		textarea.value = text;
-		textarea.rows = 1;
-		textarea.spellcheck = kind === 'InlineText' && !full && (this.option.spellcheck?.() ?? true);
-		textarea.setAttribute('aria-label', `${node.type} source`);
-		if (kind === 'InlineText' && !full) {
+		const inline = this.host.inlineContext();
+		const field: TextField = (live ?? plainFieldEngine).create({
+			text,
+			className: `oi-source oi-source-${kebab(kind)}${full ? ' oi-source-full' : ''}${live ? ' oi-source-live' : ''}`,
+			label: `${node.type} source`,
+			// typing help (Math’s \ list): all of it is math in a Math block; elsewhere in {Math: …}
+			typing: node.type === 'Math' ? 'Math' : 'Text',
+			spellcheck: kind === 'InlineText' && !full && (this.option.spellcheck?.() ?? true),
+			...(node.type === 'Math' ? { highlight: 'Math' as const } : {}),
+			...(live && preview
+				? {
+						preview: 'Markdown' as const,
+						resolveColor: inline.resolveColor,
+						drawInline: (piece: string, into: HTMLElement) => {
+							into.innerHTML = inline.renderInlineText?.(piece) ?? '';
+							loadAssetImage(into, this.host.context(key));
+						},
+					}
+				: {}),
+			onChange: (change) => {
+				this.repaint();
+				this.writeBack(!change?.apart);
+				if (this.typedHeader()) return;
+				this.checkSlash();
+			},
+			onKey: (event) => this.onEditorKey(event),
+			onBlur: (next) => {
+				if (next?.closest(keepSelector)) return;
+				setTimeout(() => {
+					const active = document.activeElement;
+					if (this.open?.field === field && !field.hasFocus() && !active?.closest(keepSelector)) this.close();
+				}, 0);
+			},
+		});
+		const textarea = field.element;
+		// (before the editor's own paste, which takes everything as text)
+		field.element.addEventListener('paste', (event) => this.onPaste(event, field), true);
+		if (kind === 'InlineText' && !full && !live) {
 			// match the rendered typography so editing feels like typing on the page
 			const sample = content.querySelector<HTMLElement>('h1, h2, h3, h4, h5, h6, p, li, blockquote, td') ?? content;
 			const style = getComputedStyle(sample);
 			for (const name of ['font-size', 'font-weight', 'font-family', 'line-height', 'letter-spacing'] as const) textarea.style.setProperty(name, style.getPropertyValue(name));
 		}
-		textarea.addEventListener('input', () => {
-			this.resize(textarea);
-			this.writeBack();
-			this.checkSlash();
-		});
-		textarea.addEventListener('keydown', (event) => this.onEditorKey(event));
-		textarea.addEventListener('blur', (event) => {
-			const next = event.relatedTarget as Element | null;
-			if (next?.closest(keepSelector)) return;
-			setTimeout(() => {
-				const active = document.activeElement;
-				if (this.open?.textarea === textarea && active !== textarea && !active?.closest(keepSelector)) this.close();
-			}, 0);
-		});
 		// a block colored where it is typed (Code): the text over a colored copy of itself, the drawn block hidden,
 		// so it is one copy that keeps its colors, as in a code editor
 		let color: OpenEditor['color'];
@@ -318,7 +389,7 @@ export class EditSession {
 				this.editHeader(key);
 			});
 		} else frame.insertBefore(textarea, content);
-		const hiddenContent = kind === 'InlineText' || color ? content : undefined;
+		const hiddenContent = (kind === 'InlineText' && !tree) || color ? content : undefined;
 		if (hiddenContent) hiddenContent.hidden = true;
 		// the block around this one (a callout, a column, a list item) is outlined too; one just as big
 		// as this block (a column holding only it) would draw a second line right beside the first, so
@@ -332,15 +403,38 @@ export class EditSession {
 			parentFrame = parentFrame.parentElement?.closest<HTMLElement>('.oi-frame') ?? undefined;
 		}
 		if (parentFrame && this.host.root.contains(parentFrame)) parentFrame.setAttribute('data-oi-editing-parent', '');
-		const open: OpenEditor = { key, kind, textarea, hiddenContent, slash: false, full, parentFrame, ...(color ? { color } : {}) };
+		const open: OpenEditor = { key, kind, field, hiddenContent, slash: false, full, parentFrame, asText, ...(color ? { color } : {}) };
 		this.open = open;
-		this.resize(textarea);
-		textarea.focus({ preventScroll: true });
+		field.refresh();
+		this.repaint();
+		field.focus({ preventScroll: true });
 		// a click lands on its character; otherwise the caret goes to the end of the body
 		const start = this.toText(open, node.body, range ? range.start : node.body.length);
 		const end = range ? this.toText(open, node.body, range.end) : start;
-		textarea.setSelectionRange(start, end);
+		field.setSelectionRange(start, end);
 		this.emit();
+	}
+
+	/**
+	 * Ctrl+/ (and Edit as text in the block menu): the block as text, its own source plainly (a table's lines, a
+	 * column with its blocks), the drawing kept beside it. Again: back as it was, a paragraph still being typed in.
+	 */
+	editAsText(key: string): void {
+		const model = this.model();
+		const node = model?.get(key);
+		if (!model || !node) return;
+		const open = this.open?.key === key ? this.open : undefined;
+		const paragraph = node.type === 'Text' && node.implicit;
+		// in a paragraph the caret stays where it is
+		const range = open && paragraph ? { start: open.field.selectionStart, end: open.field.selectionEnd } : undefined;
+		if (open?.asText) {
+			this.close();
+			if (paragraph && model.get(key)) this.edit(key, range);
+			else this.select(model.get(key) ? key : undefined);
+			return;
+		}
+		if (open) this.close();
+		if (model.get(key)) this.edit(key, range, { asText: true });
 	}
 
 	/** Undo or redo from inside the block editor, keeping the editor on the block that changed. */
@@ -370,19 +464,22 @@ export class EditSession {
 			this.edit(target, { start: changeEnd(before.get(target) ?? '', node.body), end: changeEnd(before.get(target) ?? '', node.body) });
 			return true;
 		}
-		const previous = open.textarea.value;
+		const previous = open.field.value;
 		let text = node.body;
-		if (open.full) {
+		if (open.full?.tree) {
+			text = treeText(node, model);
+			open.full = { lineStartList: [], written: text, pending: false, tree: true };
+		} else if (open.full) {
 			const source = blockSource(node, model.option);
 			text = source.text;
 			open.full = { lineStartList: source.lineStartList, written: source.text, pending: false };
 		}
 		if (previous !== text) {
-			open.textarea.value = text;
-			this.resize(open.textarea);
+			open.field.setValue(text);
+			this.repaint();
 		}
 		const caret = changeEnd(previous, text);
-		open.textarea.setSelectionRange(caret, caret);
+		open.field.setSelectionRange(caret, caret);
 		return true;
 	}
 
@@ -390,15 +487,16 @@ export class EditSession {
 		const open = this.open;
 		if (!open) return;
 		this.open = undefined;
-		if (open.slash) this.option.onSlash?.(open.key, undefined, open.textarea);
-		const text = open.textarea.value;
-		(open.color?.box ?? open.textarea).remove();
+		if (open.slash) this.option.onSlash?.(open.key, undefined, open.field.element);
+		const text = open.field.value;
+		open.field.destroy();
+		open.color?.box.remove();
 		if (open.hiddenContent) open.hiddenContent.hidden = false;
 		open.parentFrame?.removeAttribute('data-oi-editing-parent');
 		const frame = this.host.frameOf(open.key);
 		frame?.removeAttribute('data-oi-editing');
 		const model = this.model();
-		if (model && open.full?.pending) this.commitSource(model, open.key, text);
+		if (model && open.full?.pending) this.commitSource(model, open.key, text, open.full.tree);
 		// a paragraph that is just a block's header line (`Table {Source: tag:Book}:`) becomes that block
 		// when you leave it, as Enter makes it, and as the Source view reads it (only a line ending in its
 		// colon: prose such as "Image: see below" stays text)
@@ -432,7 +530,7 @@ export class EditSession {
 
 	/** Body offset → offset in the open editor's text. */
 	private toText(open: OpenEditor, body: string, offset: number): number {
-		const length = open.textarea.value.length;
+		const length = open.field.value.length;
 		return open.full ? editorOffset(body, open.full.lineStartList, length, offset) : Math.min(offset, length);
 	}
 
@@ -444,11 +542,15 @@ export class EditSession {
 		const option = coalesce ? { coalesceKey: `Type:${open.key}` } : {};
 		const full = open.full;
 		if (!full) {
-			model.setBody(open.key, open.textarea.value, option);
+			model.setBody(open.key, open.field.value, option);
 			return;
 		}
-		const text = open.textarea.value;
+		const text = open.field.value;
 		if (text === full.written) return;
+		if (full.tree) {
+			full.pending = true;
+			return;
+		}
 		const read = readSource(text, model.option);
 		const only = read.itemList.length === 1 ? read.itemList[0]! : undefined;
 		// only text that reads as one block (not a paragraph, nothing left open) is written as you type
@@ -468,13 +570,23 @@ export class EditSession {
 	}
 
 	/** An editor's text that reads as something else: it becomes what it reads as. */
-	private commitSource(model: NoteModel, key: string, text: string): void {
+	private commitSource(model: NoteModel, key: string, text: string, tree = false): void {
 		const node = model.get(key);
 		if (!node) return;
 		const read = readSource(text, model.option);
 		// with a problem (a fence left open), blocks are written in full so they can't swallow what follows
 		const fix = (item: BlockNode): BlockNode => (read.problemList.length > 0 ? settle(item) : item);
 		try {
+			if (tree) {
+				// a block with the blocks inside it, as text: what it reads as takes its place, the blocks inside included
+				model.transact(() => {
+					const place = model.placeOf(key);
+					let afterKey = key;
+					for (const item of read.itemList) afterKey = model.insert(place.parentKey, afterKey, fix(item));
+					model.delete(key);
+				});
+				return;
+			}
 			const only = read.itemList.length === 1 ? read.itemList[0]! : undefined;
 			if (only && only.childList.length === 0 && (only.content === 'Item' || node.childList.length === 0)) {
 				model.setSource(key, read.problemList.length > 0 ? serializeNode(fix(only), model.option).join('\n') : text);
@@ -496,6 +608,93 @@ export class EditSession {
 		}
 	}
 
+	/**
+	 * `Math:`, `Code: Python`, ```Python, or $$ alone in a paragraph: the paragraph becomes that block, typed in
+	 * (one with controls of its own, a table, is selected: your next keys stay yours). False: it stays text.
+	 */
+	private openAsBlock(key: string, line: string): boolean {
+		const model = this.model();
+		const opener = model ? this.openerSource(model, line) : undefined;
+		if (!model || opener === undefined) return false;
+		try {
+			model.setSource(key, opener);
+		} catch {
+			// the paragraph holds blocks that one can't: it stays text
+			return false;
+		}
+		this.converted = { key, line, source: model.sourceOf(key) };
+		this.close();
+		if (this.takesFocus(key)) this.select(key);
+		else this.edit(key);
+		return true;
+	}
+
+	/**
+	 * `Math: ` typed alone in a paragraph (a space after the colon) is that block at once, as `# ` is a heading,
+	 * for a type whose header line holds what it is (Math, Chem, a callout's title): `Code: Python` names a
+	 * language there, so Code waits for Enter. Ctrl+Z gives the text back.
+	 */
+	private typedHeader(): boolean {
+		const open = this.open;
+		const model = this.model();
+		if (!open || !model || open.full) return false;
+		const node = model.get(open.key);
+		const value = open.field.value;
+		const match = /^([A-Z][A-Za-z0-9]*): $/.exec(value);
+		if (!match || !node || node.type !== 'Text' || !node.implicit || node.childList.length > 0 || open.field.selectionStart !== value.length) return false;
+		const definition = this.registry.blockType(match[1]!);
+		if (!definition || definition.argument !== undefined || match[1] === 'Text') return false;
+		return this.openAsBlock(open.key, `${match[1]}:`);
+	}
+
+	/**
+	 * A paste into a paragraph: on an empty line, text that reads as blocks (`Chem: H_2O`, a block's whole
+	 * source, several blocks) becomes those blocks; a table's cell (`application/x-oi-inline`) goes into a
+	 * sentence as `{Chem: …}`, on an empty line as its block. Anything else is pasted as text.
+	 */
+	private onPaste(event: ClipboardEvent, field: TextField): void {
+		const open = this.open;
+		const model = this.model();
+		const data = event.clipboardData;
+		if (!open || open.field !== field || !model || open.full || !data || typeof data.getData !== 'function') return;
+		const node = model.get(open.key);
+		let typed: { type: string; body: string } | undefined;
+		try {
+			const given = JSON.parse(data.getData('application/x-oi-inline') || 'null') as { type?: unknown; body?: unknown } | null;
+			if (given && typeof given.type === 'string' && /^[A-Z][A-Za-z]*$/.test(given.type) && typeof given.body === 'string') typed = { type: given.type, body: given.body };
+		} catch {
+			// not one of ours
+		}
+		const empty = field.value.trim() === '' && node?.type === 'Text' && node.implicit && node.childList.length === 0;
+		if (typed && !empty) {
+			event.preventDefault();
+			event.stopPropagation();
+			field.setRangeText(`{${typed.type}: ${typed.body}}`, field.selectionStart, field.selectionEnd, 'end');
+			field.changed();
+			return;
+		}
+		const text = typed ? `${typed.type}: ${typed.body}` : data.getData('text/plain');
+		if (!empty || text.trim() === '') return;
+		const read = readSource(text.replace(/\r\n?/g, '\n'), model.option);
+		if (read.problemList.length > 0 || !read.itemList.some((item) => !item.implicit)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const key = open.key;
+		let lastKey: string | undefined;
+		try {
+			model.transact(() => {
+				const place = model.placeOf(key);
+				let afterKey = key;
+				for (const item of read.itemList) afterKey = lastKey = model.insert(place.parentKey, afterKey, item);
+				model.delete(key);
+			});
+		} catch {
+			return;
+		}
+		this.close();
+		if (lastKey && model.get(lastKey)) this.select(lastKey);
+	}
+
 	/** `Math:`, `Code: Python`, ```Python, or $$ typed alone in a paragraph: the source of the block it opens. */
 	private openerSource(model: NoteModel, line: string, headerOnly = false): string | undefined {
 		const read = readSource(line, model.option);
@@ -513,16 +712,17 @@ export class EditSession {
 		this.edit(key, undefined, { whole: true });
 		const open = this.open;
 		if (open?.key !== key) return;
-		const end = open.textarea.value.indexOf('\n');
-		const at = end < 0 ? open.textarea.value.length : end;
-		open.textarea.setSelectionRange(at, at);
+		const end = open.field.value.indexOf('\n');
+		const at = end < 0 ? open.field.value.length : end;
+		open.field.setSelectionRange(at, at);
 	}
 
-	private resize(textarea: HTMLTextAreaElement): void {
-		// every change to the text comes through here: the colored copy under it follows
-		const open = this.open?.textarea === textarea ? this.open : undefined;
+	/** Every change to the text comes through here: a colored copy under it (Code) follows. */
+	private repaint(): void {
+		const open = this.open;
 		const color = open?.color;
-		if (color) {
+		if (open && color) {
+			const textarea = open.field.element as HTMLTextAreaElement;
 			let html: string;
 			try {
 				html = color.paint(textarea.value, color.drawn, open.full !== undefined);
@@ -538,20 +738,19 @@ export class EditSession {
 			// it is as wide as its longest line (the box scrolls): never scrolled inside
 			textarea.scrollLeft = 0;
 		}
-		textarea.style.height = 'auto';
-		textarea.style.height = `${textarea.scrollHeight}px`;
+		open?.field.refresh();
 	}
 
 	private checkSlash(): void {
 		const open = this.open;
 		if (!open || open.kind !== 'InlineText' || open.full) return;
-		const match = /^\/([^\s/]*)$/.exec(open.textarea.value);
+		const match = /^\/([^\s/]*)$/.exec(open.field.value);
 		if (match) {
 			open.slash = true;
-			this.option.onSlash?.(open.key, match[1]!, this.host.frameOf(open.key) ?? open.textarea);
+			this.option.onSlash?.(open.key, match[1]!, this.host.frameOf(open.key) ?? open.field.element);
 		} else if (open.slash) {
 			open.slash = false;
-			this.option.onSlash?.(open.key, undefined, open.textarea);
+			this.option.onSlash?.(open.key, undefined, open.field.element);
 		}
 	}
 
@@ -564,11 +763,14 @@ export class EditSession {
 		if (primary && !event.altKey && (event.code === 'KeyZ' || event.code === 'KeyY')) {
 			event.preventDefault();
 			event.stopPropagation();
-			this.history(event.code === 'KeyY' || event.shiftKey ? 'Redo' : 'Undo');
+			const kind = event.code === 'KeyY' || event.shiftKey ? 'Redo' : 'Undo';
+			if (this.option.onHistory) this.option.onHistory(kind);
+			else this.history(kind);
 			return;
 		}
-		const textarea = open.textarea;
-		const { selectionStart, selectionEnd, value } = textarea;
+		if (this.toNoteEdge(event)) return;
+		const field = open.field;
+		const { selectionStart, selectionEnd, value } = field;
 		const collapsed = selectionStart === selectionEnd;
 		if (open.slash && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'].includes(event.key)) return; // the slash menu handles these
 		if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
@@ -584,21 +786,7 @@ export class EditSession {
 		if (event.key === 'Enter' && !event.shiftKey && !event.altKey && plainText) {
 			event.preventDefault();
 			// `Math:` or ``` typed alone in a paragraph turns it into that block
-			const opener = selectionEnd === value.length && !value.includes('\n') ? this.openerSource(model, value) : undefined;
-			if (opener !== undefined) {
-				const key = open.key;
-				try {
-					model.setSource(key, opener);
-					this.converted = { key, line: value, source: model.sourceOf(key) };
-					this.close();
-					// a block with controls of its own (a table) is selected, not entered: your next keys stay yours
-					if (this.takesFocus(key)) this.select(key);
-					else this.edit(key);
-					return;
-				} catch {
-					// the paragraph holds blocks that one can't: Enter splits it as usual
-				}
-			}
+			if (selectionEnd === value.length && !value.includes('\n') && this.openAsBlock(open.key, value)) return;
 			const next = splitText(model, open.key, selectionEnd);
 			this.edit(next.key, { start: next.caret, end: next.caret });
 			return;
@@ -620,8 +808,8 @@ export class EditSession {
 			const line = value.slice(lineStart, selectionStart);
 			let indent = /^[ \t]*/.exec(line)![0];
 			if (lineStart === 0 && headerLinePattern.test(line)) indent = '\t';
-			textarea.setRangeText(`\n${indent}`, selectionStart, selectionEnd, 'end');
-			this.resize(textarea);
+			field.setRangeText(`\n${indent}`, selectionStart, selectionEnd, 'end');
+			this.repaint();
 			this.writeBack();
 			return;
 		}
@@ -629,8 +817,8 @@ export class EditSession {
 			// code typed in place: a new line keeps the indentation of the one before it
 			event.preventDefault();
 			const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
-			textarea.setRangeText(`\n${/^[ \t]*/.exec(value.slice(lineStart, selectionStart))![0]}`, selectionStart, selectionEnd, 'end');
-			this.resize(textarea);
+			field.setRangeText(`\n${/^[ \t]*/.exec(value.slice(lineStart, selectionStart))![0]}`, selectionStart, selectionEnd, 'end');
+			this.repaint();
 			this.writeBack();
 			return;
 		}
@@ -700,17 +888,20 @@ export class EditSession {
 				// in a paragraph or a title, Tab nests the block under the one above
 				const moved = event.shiftKey ? outdentBlock(model, open.key) : indentBlock(model, open.key);
 				if (moved) {
-					textarea.focus({ preventScroll: true });
-					textarea.setSelectionRange(selectionStart, selectionEnd);
+					field.focus({ preventScroll: true });
+					field.setSelectionRange(selectionStart, selectionEnd);
 				}
 			} else if (!event.shiftKey) {
-				textarea.setRangeText('\t', selectionStart, selectionEnd, 'end');
+				field.setRangeText('\t', selectionStart, selectionEnd, 'end');
+				this.repaint();
 				this.writeBack();
 			}
 			return;
 		}
-		const atFirstLine = !value.slice(0, selectionStart).includes('\n');
-		const atLastLine = !value.slice(selectionEnd).includes('\n');
+		// a block with the blocks inside it, as text: the arrows stay in it (the blocks around are read again when it closes)
+		if (open.full?.tree) return;
+		const atFirstLine = field.atEdge(-1);
+		const atLastLine = field.atEdge(1);
 		if (event.key === 'ArrowUp' && collapsed && (text ? atFirstLine : selectionStart === 0)) {
 			const previous = neighbourKey(model, open.key, -1, (node) => !this.registry.blockType(node.type)?.layout);
 			if (previous) {
@@ -732,8 +923,10 @@ export class EditSession {
 	private onPointer(event: MouseEvent, kind: 'Click' | 'DoubleClick'): void {
 		const target = event.target as Element | null;
 		if (!target || event.button !== 0 || this.option.readOnly?.()) return;
-		if (this.open && this.host.frameOf(this.open.key)?.querySelector('textarea')?.contains(target)) return;
-		if (target.closest('[data-oi-interactive], input, select, button, a[href], [data-oi-link]')) return;
+		if (this.open?.field.element.contains(target)) return;
+		if (target.closest('[data-oi-interactive], input, select, button')) return;
+		// a link: followed (the app does it), or, in the Edit view without Ctrl, edited where it was clicked
+		if (target.closest('a[href], [data-oi-link]') && !this.option.linkEdits?.(event)) return;
 		if (kind === 'Click' && this.hasViewSelection()) {
 			// the user is selecting text (to format it, delete it, or type over it), not a block
 			if (!this.open) this.select(undefined);
@@ -769,6 +962,43 @@ export class EditSession {
 	}
 
 	/** Arrows reach a block: its source opens, or one with controls of its own is selected (Enter goes in). */
+	/**
+	 * Ctrl+Home and Ctrl+End (⌘ on a Mac): in a block's text, to its start or end; from there (or with no text open),
+	 * as in a word processor, the note's first block, the caret at its start, or its last, the caret at its end (one
+	 * with controls of its own, a table, is selected). True when taken.
+	 */
+	private toNoteEdge(event: KeyboardEvent): boolean {
+		const primary = isApplePlatform() ? event.metaKey : event.ctrlKey;
+		if (!primary || event.altKey || event.shiftKey || (event.key !== 'Home' && event.key !== 'End') || this.option.readOnly?.()) return false;
+		// in a block's text, first to its own start or end (a long block, a table as text); from there, the note's
+		const open = this.open;
+		if (open) {
+			const at = event.key === 'Home' ? 0 : open.field.value.length;
+			if (open.field.selectionStart !== at || open.field.selectionEnd !== at) {
+				event.preventDefault();
+				event.stopPropagation();
+				open.field.setSelectionRange(at, at);
+				return true;
+			}
+		}
+		const model = this.model();
+		const keyList = this.host.orderedKeyList().filter((key) => {
+			const node = model?.get(key);
+			return node !== undefined && !this.registry.blockType(node.type)?.layout;
+		});
+		const key = event.key === 'Home' ? keyList[0] : keyList.at(-1);
+		if (!key) return false;
+		event.preventDefault();
+		event.stopPropagation();
+		// already in it (and at its edge): nothing further to go
+		if (this.open?.key === key) return true;
+		if (this.takesFocus(key)) this.arriveAt(key);
+		else if (event.key === 'Home') this.edit(key, { start: 0, end: 0 });
+		else this.edit(key);
+		this.host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+		return true;
+	}
+
 	private arriveAt(key: string): void {
 		if (!this.takesFocus(key)) {
 			this.edit(key);
@@ -817,6 +1047,13 @@ export class EditSession {
 	private emit(): void {
 		this.option.onStateChange?.({ selectedKey: this.selectedKey, editingKey: this.open?.key });
 	}
+}
+
+/** A block with the blocks inside it, as its lines in the note (its own indentation taken off). */
+function treeText(node: BlockNode, model: NoteModel): string {
+	return serializeNode(node, model.option)
+		.map((line) => stripIndent(line, node.level))
+		.join('\n');
 }
 
 /** Where a change ends in the new text (for the caret after an undo). */

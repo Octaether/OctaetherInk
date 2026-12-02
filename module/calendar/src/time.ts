@@ -125,11 +125,6 @@ export function momentText(moment: number, allDay = false): string {
 	return allDay ? dayText(day) : `${dayText(day)} ${clockText(moment - day * minutePerDay)}`;
 }
 
-/** Now, on this device's wall clock. */
-export function nowMoment(date = new Date()): number {
-	return (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000) * minutePerDay + date.getHours() * 60 + date.getMinutes();
-}
-
 export const dayOfMoment = (moment: number): number => Math.floor(moment / minutePerDay);
 
 /** 0 = Monday … 6 = Sunday. */
@@ -253,11 +248,6 @@ export function skipOf(value: PropertyValue | undefined): [number, number][] {
 export function skipValue(rangeList: readonly [number, number][]): PropertyValue | undefined {
 	if (rangeList.length === 0) return undefined;
 	return rangeList.map(([from, to]) => (from === to ? dayText(from) : `${dayText(from)}..${dayText(to)}`));
-}
-
-/** Adds a day to the skips (joining a range it touches). */
-export function addSkip(rangeList: readonly [number, number][], day: number): [number, number][] {
-	return [...rangeList, [day, day] as [number, number]].sort((a, b) => a[0] - b[0]);
 }
 
 const isSkipped = (rangeList: readonly [number, number][], day: number): boolean => rangeList.some(([from, to]) => day >= from && day <= to);

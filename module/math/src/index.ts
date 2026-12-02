@@ -2,6 +2,9 @@ import { type BlockTypeDefinition, type HostContext, type InlineContext, type Mo
 import { type MacroScope, type MathProblem, defineMacro, expandMacro, tokenize } from './parse';
 import { Parser } from './parser';
 import { toMathML } from './mathml';
+// LaTeX's own math font (GUST Font License, font/LICENSE-latin-modern-math.txt): its roots join their bars
+// cleanly in every browser; fetched only when math is drawn, and a copy installed on the device comes first
+import mathFontUrl from './font/latin-modern-math.woff2?url';
 
 export * from './parse';
 export { Parser } from './parser';
@@ -62,8 +65,17 @@ export function renderMath(source: string, option: RenderMathOption): RenderMath
 }
 
 const mathStyle = `
+@font-face { font-family: "Latin Modern Math"; src: local("Latin Modern Math"), local("LatinModernMath-Regular"), url("${mathFontUrl}") format("woff2"); font-display: swap; }
 .oi-note { counter-reset: oi-equation; }
 .oi-math { font-family: var(--oi-font-math); color: var(--oi-math-text, inherit); }
+/* math in a line: its letters as tall as the text's (a math font's small x-height read a size smaller beside Helvetica) */
+math.oi-math:not([display="block"]) { font-size-adjust: ex-height 0.52; }
+/* a root's bar a little higher over what is under it: nested roots in a sentence or a fraction (the font's tight gap)
+   otherwise draw their bars a pixel apart at text size, and they run together into one thick bar */
+.oi-math :is(msqrt, mroot) > :first-child { padding-top: 0.07em; }
+/* a line over or under a group (overline, underline): a rule as wide as it */
+.oi-overline { border-top: 0.06em solid currentColor; padding-top: 0.08em; }
+.oi-underline { border-bottom: 0.06em solid currentColor; padding-bottom: 0.08em; }
 /* the wrapper scrolls a wide equation: WebKit sizes <math display="block"> to its content */
 .oi-math-display { overflow-x: auto; overflow-y: hidden; padding: 0.1em 0; }
 .oi-math-display > math { margin: 0.2em 0; }
@@ -160,6 +172,9 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 	const font = context.setting('Math.Font');
 	if (typeof font === 'string' && fontMap[font]) frame.style.setProperty('--oi-font-math', fontMap[font]);
 	else frame.style.removeProperty('--oi-font-math');
+	// Latin Modern sets an accent into a short letter's top: lifted; the others place it themselves
+	if (typeof font === 'string' && fontMap[font] && font !== 'Latin Modern Math') frame.style.setProperty('--oi-math-accent-lift', '0');
+	else frame.style.removeProperty('--oi-math-accent-lift');
 }
 
 const mathBlockType: BlockTypeDefinition = {
@@ -221,7 +236,9 @@ export const mathModule: ModuleDefinition = {
 		};
 	},
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.3.0',
+	// the \ list, symbols, and shortcuts in every field math is typed in (loaded when one first takes the focus)
+	typing: { kindList: ['Math', 'Plot', 'Text', 'Note'], load: (context) => import('./typing-add-on').then((module) => module.mathTyping(context)) },
+	version: '1.4.0',
 	title: 'Math',
 	explain:
 		'Math blocks ("Math:", or $$ … $$ as in Obsidian) and inline math ({Math: …}), written in TeX. Our own parser and macro engine turn it into MathML that the browser lays out, so colors, fonts, and themes follow the rest of the note, and clicking any rendered piece jumps to that exact spot in the source.',
@@ -232,7 +249,7 @@ export const mathModule: ModuleDefinition = {
 			type: 'Choice',
 			choiceList: ['Default', 'STIX Two Math', 'Latin Modern Math', 'Cambria Math', 'Noto Sans Math'],
 			default: 'Default',
-			explain: 'The font for equations. Default picks the best math font your device has (STIX Two on Apple devices, Cambria on Windows, Noto on Android).',
+			explain: 'The font for equations. Default is Latin Modern Math, the font of LaTeX, which comes with the app.',
 		},
 		{
 			id: 'Math.Numbering',

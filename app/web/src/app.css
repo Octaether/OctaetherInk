@@ -1383,6 +1383,77 @@ body.no-block-outline #note .oi-frame[data-oi-editing]::after {
 	content: none;
 }
 
+/* the link card (link-card.ts): over a link the cursor is in, where it goes and Open */
+.link-card {
+	position: fixed;
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	max-width: min(440px, calc(100vw - 16px));
+	padding: 3px 3px 3px 10px;
+	font: 13px/1.3 var(--oi-font-ui, var(--oi-font-body));
+	color: var(--oi-color-text);
+	background: var(--oi-color-background);
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-control, 6px);
+	box-shadow: 0 4px 14px color-mix(in srgb, var(--oi-color-text) 14%, transparent);
+}
+
+.link-card[hidden] {
+	display: none;
+}
+
+.link-card-where {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin-right: 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--oi-color-text-muted);
+}
+
+.link-card button {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	min-width: 28px;
+	height: 26px;
+	padding: 0 7px;
+	border: 0;
+	border-radius: var(--oi-radius-control, 6px);
+	background: none;
+	color: var(--oi-color-text-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.link-card button svg {
+	width: 16px;
+	height: 16px;
+}
+
+.link-card button:hover {
+	background: var(--oi-color-surface1);
+	color: var(--oi-color-text);
+}
+
+.link-card button.link-card-open {
+	padding: 0 12px;
+	background: var(--oi-color-accent);
+	color: var(--oi-color-background);
+	font-weight: 600;
+}
+
+/* a finger: bigger to hit */
+@media (pointer: coarse) {
+	.link-card button {
+		min-width: 40px;
+		height: 36px;
+	}
+}
+
 /* a block moving a part of itself (a plot's line): only that part is lit, from the moment it moves */
 body.oi-inner-dragging .hover-box {
 	display: none;
@@ -1406,6 +1477,17 @@ body.oi-inner-dragging .hover-box {
 /* hugging a card (Masonry, Board): its own corners */
 .hover-box.hover-box-tight {
 	border-radius: var(--oi-radius-card, 10px);
+}
+
+/* a part of a block that Alt + drag takes (a table's cells, a plot's entry, a calendar's event): close around it */
+.hover-box.hover-box-part {
+	border-radius: var(--oi-radius-inline, 4px);
+}
+
+/* its tag at the right end, off the text a row or cell starts with (and the row above it) */
+.hover-box-part .hover-box-tag {
+	left: auto;
+	right: 6px;
 }
 
 .hover-box.hover-box-strong {
@@ -1476,6 +1558,7 @@ body.dragging #note .oi-frame.oi-dragging {
 	outline: 1.5px dashed var(--oi-color-accent);
 }
 
+body.dragging #note .oi-drop-cell { outline: 2px solid var(--oi-color-accent); outline-offset: -2px; }
 body.dragging #note .oi-frame.oi-drop-into {
 	outline: 2px solid var(--oi-color-accent);
 	outline-offset: 4px;
@@ -3060,16 +3143,6 @@ mark.s-find-current span {
 	font-family: var(--oi-font-code);
 }
 
-.color-dialog {
-	display: flex;
-	margin: 2px 0 16px;
-}
-
-.color-dialog .color-hex {
-	flex: 1;
-	width: auto;
-}
-
 .setting-badge {
 	margin-inline-start: 8px;
 	padding: 0 6px;
@@ -3232,6 +3305,24 @@ mark.s-find-current span {
 	min-width: 0;
 }
 
+/* press keys to find what uses them */
+.hotkey-press {
+	display: inline-grid;
+	place-items: center;
+	padding-inline: 8px;
+}
+
+.hotkey-press svg {
+	width: 17px;
+	height: 17px;
+}
+
+.hotkey-press.recording {
+	border-color: var(--oi-color-accent);
+	background: var(--oi-color-accent-soft);
+	color: var(--oi-color-accent);
+}
+
 .macro-section {
 	margin: 12px 0 18px;
 	padding: 10px 12px;
@@ -3347,12 +3438,48 @@ mark.s-find-current span {
 	cursor: pointer;
 }
 
+/* a key typed as text, beside the button recording it, and what it reads as */
+.key-type {
+	/* its hint, whole (the width holds the padding and border too) */
+	width: calc(24ch + 18px);
+	height: 24px;
+	padding: 0 7px;
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-control, 6px);
+	background: var(--oi-color-background);
+	color: var(--oi-color-text);
+	font: 12px var(--oi-font-code);
+}
+
+.key-type[aria-invalid="true"] {
+	border-color: var(--oi-color-danger);
+}
+
+.key-type-note {
+	flex-basis: 100%;
+	text-align: right;
+	font-size: 12px;
+	color: var(--oi-color-text-muted);
+}
+
+.key-type-note.problem {
+	color: var(--oi-color-danger);
+}
+
+.key-type-note:empty {
+	display: none;
+}
+
 .key-add:hover {
 	border-color: var(--oi-color-text-muted);
 	color: var(--oi-color-text);
 }
 
+/* recording: wide enough for what it says (Press keys or click) */
 .key-add.recording {
+	width: auto;
+	padding-inline: 8px;
+	white-space: nowrap;
 	border-style: solid;
 	border-color: var(--oi-color-accent);
 	background: var(--oi-color-accent-soft);

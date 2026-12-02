@@ -1,17 +1,22 @@
 // The Table block on the page: a grid you type into (like a spreadsheet), or the same rows as a
 // Board (lanes by a column), a Gallery (cards), or a List. Loaded the first time a table shows.
 //
-//   cells    click to type; Enter/Tab/arrows move; drag across cells to select (Count, Sum, Average
+//   cells    a click on text types there (a drag in it selects text, out of the cell cells); Enter/Tab/arrows
+//            move, Enter on the last row adds one; drag across cells to select (Count, Sum, Average
 //            show below); Delete clears; Ctrl+C copies, Ctrl+V pastes (tab-separated from a
 //            spreadsheet, or CSV); a checkbox toggles with a click
 //   header   click: rename, type, sort, filter, group, summary, unit, hide, insert, move, delete, Analyze
 //   rows     the handle on the left drags a row, or opens its menu; "New" adds one
 //   footer   a summary per column (sum, average, …), changed with a click
 
-import { type BlockNode, type PropertyMap, type PropertyValue, formatInline, parseFlowMapText } from '@octaether/core-format';
+import { type BlockNode, type PropertyMap, type PropertyValue, createTextNode, formatInline, parseFlowMapText, serializeNode } from '@octaether/core-format';
+import { compileText } from '@octaether/core-expression';
 import type { NoteModel } from '@octaether/core-model';
 import {
 	type ColorPicker,
+	type DropText,
+	dropTextEvent,
+	selectBlockEvent,
 	type LinkedBlock,
 	type MenuEntry,
 	type NoteIndex,
@@ -20,6 +25,7 @@ import {
 	type Renderer,
 	type ResolvedBlock,
 	type TableCell,
+	type TextField,
 	colorPickerExtension,
 	escapeHtml,
 	linkedBlock,
@@ -64,6 +70,8 @@ import {
 	viewOf,
 	writtenOf,
 } from './table';
+import { type DateFormat, dateOrderOf, isDateFormat } from './date-format';
+import { DatePopup } from './date-popup';
 import { tableStyle } from './style';
 
 interface Place {
@@ -86,7 +94,7 @@ const typeIcon: Readonly<Record<ColumnType, string>> = {
 	Link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
 	Formula: svg('<path d="M9 19c2 0 2-14 4-14h3M7 11h8"/>'),
 	Plain: svg('<path d="M6 6h12M12 6v13"/>'),
-	Math: svg('<path d="M5 6h8l-5 6 5 6H5M15 12h5M17.5 9.5v5"/>'),
+	Math: svg('<path d="M17 5H6l6 7-6 7h11"/>'),
 	Chem: svg('<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/>'),
 	Code: svg('<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>'),
 };
@@ -96,7 +104,7 @@ const moreMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentC
 const handleMark = '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg>';
 
 /** The types a new column can start as (a formula column is made from the menu). */
-const newColumnTypeList: readonly ColumnType[] = ['Text', 'Number', 'Tag', 'Date', 'DateTime', 'Checkbox', 'Link', 'Math', 'Chem'];
+const newColumnTypeList: readonly ColumnType[] = ['Text', 'Number', 'Tag', 'Date', 'DateTime', 'Checkbox', 'Link', 'Math', 'Chem', 'Formula'];
 
 /** Kinds of value whose columns share one width (see alignWidth). */
 const equalWidthTypeSet: ReadonlySet<string> = new Set(['Number', 'Date', 'DateTime', 'Checkbox', 'Formula']);
@@ -149,9 +157,100 @@ export function cellCaretAt(cell: HTMLElement, x: number, y: number): number | u
 		if (!Number.isFinite(start)) return undefined;
 		return node?.nodeType === Node.TEXT_NODE && !piece.hasAttribute('data-oi-e') ? start + textOffsetIn(piece, node, caret!.offset) : start;
 	}
+	const value = element.closest<HTMLElement>('.oi-table-value');
+	if (value && node?.nodeType === Node.TEXT_NODE && cell.contains(value)) return writtenOffset(value.textContent ?? '', value.dataset.written ?? '', textOffsetIn(value, node, caret!.offset), value.dataset.order);
 	const plain = element.closest<HTMLElement>('.oi-table-text');
 	return plain && node?.nodeType === Node.TEXT_NODE && cell.contains(plain) ? textOffsetIn(plain, node, caret!.offset) : undefined;
 }
+
+/** The runs of letters and of digits in a text (a date's parts), with where each is. */
+function runListOf(text: string): { from: number; to: number }[] {
+	return [...text.matchAll(/[A-Za-z]+|\d+/g)].map((match) => ({ from: match.index, to: match.index + match[0].length }));
+}
+
+/**
+ * Where a place in a value as shown (`Nov 4, 2026`, `$1,200.50`) is in the value as written (`2026-11-04`,
+ * `1200.5`). A date by its parts, in the `order` its format shows them (`mdy`; a time's hour and minute
+ * after): in a month's name, the nearer end of the month written; in digits, the same place from their right
+ * (before the 4 of 4 is before the 4 of 04). A number by its digits.
+ */
+export function writtenOffset(shown: string, written: string, offset: number, order?: string): number {
+	if (order && /^\d{4}-\d{1,2}-\d{1,2}/.test(written)) {
+		const shownRun = runListOf(shown);
+		const writtenRun = runListOf(written);
+		let index = shownRun.findIndex((run) => offset >= run.from && offset <= run.to);
+		let place = offset;
+		if (index < 0) {
+			// between parts: the end of the one before
+			index = Math.max(0, shownRun.findLastIndex((run) => run.to < offset));
+			place = shownRun[index]!.to;
+		}
+		const from = shownRun[index]!;
+		const part = `${order}HM`[index];
+		const to = writtenRun[part === undefined ? index : 'ymdHM'.indexOf(part)];
+		if (!to) return written.length;
+		if (/[A-Za-z]/.test(shown[from.from]!)) return place - from.from < (from.to - from.from) / 2 ? to.from : to.to;
+		return Math.max(to.from, Math.min(to.to, to.to - (from.to - place)));
+	}
+	const digitOf = (text: string): number[] => [...text].flatMap((character, index) => (/\d/.test(character) ? [index] : []));
+	const shownDigit = digitOf(shown);
+	const writtenDigit = digitOf(written);
+	if (shownDigit.length === 0 || writtenDigit.length === 0) return Math.min(offset, written.length);
+	const before = shownDigit.filter((index) => index < offset).length;
+	if (before === 0) return writtenDigit[0]!;
+	const at = writtenDigit[Math.min(before, writtenDigit.length) - 1]! + 1;
+	// past the last digit (a unit): as far past the written one
+	return before === shownDigit.length ? Math.min(written.length, at + offset - shownDigit.at(-1)! - 1) : at;
+}
+
+/**
+ * The box a cell is typed in, laid over it: what the cell shows stays under it, unseen, so the column keeps
+ * its width and the row its height (text that grows past the cell covers the rows below, as in a spreadsheet).
+ */
+function editorBoxIn(cell: HTMLElement): HTMLElement {
+	const ghost = document.createElement('div');
+	ghost.className = 'oi-table-cell-ghost';
+	ghost.append(...cell.childNodes);
+	const box = document.createElement('div');
+	box.className = 'oi-table-cell-editor';
+	cell.append(ghost, box);
+	return box;
+}
+
+/**
+ * What a cell of a Math, Chemistry, or Code column holds of text pasted or written in the note's way: the
+ * body of `{Chem: …}` or of a `Chem:` block (its lines joined), else the text as it is.
+ */
+export function cellTextFor(type: string, text: string): string {
+	const trimmed = text.trim();
+	const inline = /^\{([A-Z][A-Za-z]*)(?:\s*\{[^{}]*\})?\s*:\s*([\s\S]*)\}$/.exec(trimmed);
+	if (inline && inline[1] === type) return inline[2]!.trim();
+	const block = /^([A-Z][A-Za-z]*)(?:\s*\{[^{}]*\})?\s*:[ \t]*([\s\S]*)$/.exec(trimmed);
+	if (block && block[1] === type)
+		return block[2]!
+			.split('\n')
+			.map((line) => line.trim())
+			.filter(Boolean)
+			.join(' ');
+	return text;
+}
+
+/** Cells from one corner to the other, as shown (rows and columns in their places on screen). */
+type CellRange = { rowLow: number; rowHigh: number; columnLow: number; columnHigh: number };
+
+/** Why a filter doesn't read, as the formula reader says it (undefined: it reads, or is empty). */
+export function filterProblemOf(text: string): string | undefined {
+	if (text.trim() === '') return undefined;
+	try {
+		compileText(text, { nameAsText: true });
+		return undefined;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+/** The clipboard's kind for one cell of a typed column ({type, body}): a paragraph takes it as {Chem: …}, an empty line as a block. */
+export const inlineClipboardType = 'application/x-oi-inline';
 
 class TableView {
 	private readonly root: HTMLElement;
@@ -165,6 +264,19 @@ class TableView {
 	/** Cells from `anchor` to `focus`; `whole`: whole rows or columns, picked by their handles or headers. */
 	private selection: { anchor: Place; focus: Place; whole?: 'Row' | 'Column' } | undefined;
 	private editing: Place | undefined;
+	/** The filter being typed in its chip (undefined: not); written on Enter or when the chip is left. */
+	private filterDraft: string | undefined;
+	/** The Analyze panel or a row's form, floating over the page; where it was dragged to. */
+	private panel: HTMLElement | undefined;
+	private panelAt: { left: number; top: number } | undefined;
+	/** The table's listeners, for the floating panel too (it is outside the table). */
+	private readonly listenerList: [string, (event: Event) => void][] = [];
+	/** The month shown under a date cell being typed in, from its calendar button. */
+	private datePopup: DatePopup | undefined;
+	/** The row Enter added below the last (its record): taken out again when it is left with nothing in it. */
+	private freshRow: number | undefined;
+	/** The open cell's text field (a Text or Math cell, from the app: the live editor once loaded). */
+	private cellField: TextField | undefined;
 	/** The tags of the cell being edited, as chips (what is typed after them joins on a comma or Enter). */
 	private tagDraft: string[] = [];
 	private stopTagCombo: (() => void) | undefined;
@@ -179,8 +291,14 @@ class TableView {
 	/** In the Read view (or before a vault), the view choice stays on screen only. */
 	private localShow: Show | undefined;
 	/** A cell pressed: `again` when it was already the one cell picked (a click there types in it, where clicked). */
-	private press: { place: Place; pointerId: number; moved: boolean; again: boolean } | undefined;
+	/** A press on a cell: `again` on the cell already picked, `text` on its text (both: typing there, at that character). */
+	/** `opened`: on its text, the cell typed in at once (`anchor`: where the press was, a drag in the cell selects from there). */
+	private press: { place: Place; pointerId: number; moved: boolean; again: boolean; opened: boolean; anchor?: number } | undefined;
 	private rowDrag: { row: Row; pointerId: number; startY: number; moving: boolean; target: number; ghost?: Ghost } | undefined;
+	/** Alt pressed on cells: past a few px, they leave the table as a new block (or into a sentence). */
+	private cellPress: { pointerId: number; x: number; y: number; range: CellRange } | undefined;
+	/** Cells dragged out, until let go: dropped on this table again, they move here (`grid` tells the drop is theirs). */
+	private outgoing: { range: CellRange; grid: string[][]; moved: boolean } | undefined;
 	/** A column header being dragged: `from` is its place in the CSV, `target` the place it would go. */
 	private columnDrag: { from: number; pointerId: number; startX: number; moving: boolean; target: number; ghost?: Ghost } | undefined;
 	/** A card being dragged; `from` is the lane it was picked up in. */
@@ -215,6 +333,7 @@ class TableView {
 		frame.append(this.root);
 		this.bind();
 		document.addEventListener('keydown', this.onDocumentKey);
+		document.addEventListener('pointerdown', this.onDocumentPress);
 		this.watchIndex();
 		this.render();
 	}
@@ -227,12 +346,30 @@ class TableView {
 	}
 
 	destroy(): void {
+		this.dropCellField();
 		this.closeTagPanel();
 		this.unsubscribeIndex?.();
 		this.unsubscribeLinked?.();
 		document.removeEventListener('keydown', this.onDocumentKey);
+		document.removeEventListener('pointerdown', this.onDocumentPress);
+		this.panel?.remove();
 		this.menu()?.close();
 		this.root.remove();
+	}
+
+	/** A press outside the table (not in a menu or a dialog it opened): its cells are no longer picked, as text's selection goes. */
+	private readonly onDocumentPress = (event: PointerEvent): void => {
+		const target = event.target as Element | null;
+		if (!this.selection || this.editing || !target || this.root.contains(target) || target.closest('[role="menu"], [role="dialog"], [role="listbox"], .menu')) return;
+		this.select(undefined);
+	};
+
+	/** How dates show: Setting → Editor → Dates, or the theme's `Date.Format` when that is Theme. */
+	private dateFormat(): DateFormat {
+		const own = this.context.setting('Editor.DateFormat');
+		if (isDateFormat(own)) return own;
+		const themed = this.context.theme.token['Date.Format'];
+		return isDateFormat(themed) ? themed : 'Short';
 	}
 
 	private index(): NoteIndex | undefined {
@@ -868,6 +1005,12 @@ class TableView {
 		if (!column || column.formula !== undefined) return;
 		if (this.model.kind === 'Note') {
 			if (!row.path || column.name === 'Name') return;
+			// a property the note doesn't have yet would join its list at the end, and the columns (in the order the
+			// notes give them) could move: the order they show in is kept on the table first
+			const order = this.noteColumnOrder();
+			const kept = this.property().get('ColumnOrder');
+			const same = Array.isArray(kept) && kept.length === order.length && kept.every((name, index) => String(name) === order[index]);
+			if ((row.cellList[column.index] ?? '') === '' && !same) this.setProperty('ColumnOrder', order);
 			void this.index()?.setProperty(row.path, new Map([[column.name, propertyValueOf(column, text)]]));
 			return;
 		}
@@ -936,6 +1079,8 @@ class TableView {
 	// ------------------------------------------------------------ drawing
 
 	private render(): void {
+		// the table is drawn anew: an open cell's field goes with its cell (opened again if the cell still is)
+		this.dropCellField();
 		this.renderTable();
 		// a column's tag panel follows the table as it is now
 		this.drawTagPanel?.();
@@ -967,6 +1112,9 @@ class TableView {
 		const property = this.property();
 		const noteList = property.get('Source') !== undefined ? (this.index()?.noteList() ?? []) : [];
 		this.model = readTable(property, this.body(), noteList, this.linked?.path ?? this.index()?.pathOf(this.context.note));
+		// dates as the column says, else as Setting or the theme does
+		const dateFormat = this.dateFormat();
+		for (const column of this.model.columnList) column.dateFormat ??= dateFormat;
 		const view = viewOf(this.model, this.search);
 		this.shownRowList = view.rowList;
 		this.valueOf = view.valueOf;
@@ -980,9 +1128,8 @@ class TableView {
 		html += `<div class="oi-table-status" aria-live="polite"></div>`;
 		if (this.sourceOpen) html += `<textarea class="oi-table-source" data-field="source" spellcheck="false" aria-label="CSV"${this.readOnly() ? ' readonly' : ''}>${escapeHtml(this.body())}</textarea>`;
 		if (view.problem) html += `<div class="oi-table-problem" data-oi-problem>${escapeHtml(view.problem)}</div>`;
-		if (this.analyze !== undefined) html += this.analyzeHtml(this.analyze);
-		if (this.rowForm) html += this.rowFormHtml(this.rowForm);
 		this.root.innerHTML = html;
+		this.drawPanel();
 		this.alignWidth();
 		this.paintSelection();
 		if (this.editing) this.openEditor(this.editing);
@@ -1032,7 +1179,14 @@ class TableView {
 		const chipList: string[] = [];
 		const chip = (kind: string, text: string): string =>
 			`<span class="oi-table-chip" data-chip="${kind}"><button type="button" class="oi-table-chip-text" data-action="Chip" data-chip="${kind}">${escapeHtml(text)}</button>${readOnly ? '' : `<button type="button" class="oi-table-chip-remove" data-action="ChipRemove" data-chip="${kind}" aria-label="${t('Remove')}">${crossMark}</button>`}</span>`;
-		if (this.model.filter) chipList.push(chip('Filter', `Filter: ${this.model.filter}`));
+		// the filter typed in its chip, said at once when it doesn't read
+		if (this.filterDraft !== undefined) {
+			const problem = filterProblemOf(this.filterDraft);
+			chipList.push(
+				`<span class="oi-table-chip oi-table-chip-editing" data-chip="Filter"><span class="oi-table-chip-label">${t('Filter')}:</span><input class="oi-table-chip-input" data-field="filter" value="${escapeHtml(this.filterDraft)}" size="${Math.max(16, this.filterDraft.length + 2)}" spellcheck="false" autocomplete="off" placeholder="Calorie > 300 and Workout = Legs" aria-label="${t('Filter')}"${problem ? ' aria-invalid="true"' : ''}></span>` +
+					`<span class="oi-table-chip-problem" aria-live="polite">${escapeHtml(problem ?? '')}</span>`,
+			);
+		} else if (this.model.filter) chipList.push(chip('Filter', `Filter: ${this.model.filter}`));
 		for (const sort of this.model.sortList) chipList.push(chip('Sort', `Sort: ${sort.column} ${sort.down ? '↓' : '↑'}`));
 		if (this.model.group) chipList.push(chip('Group', `Group: ${this.model.group.column}${this.model.group.period ? ` by ${this.model.group.period.toLowerCase()}` : ''}`));
 		const hiddenCount = this.model.columnList.filter((column) => column.hidden).length;
@@ -1109,7 +1263,7 @@ class TableView {
 			const cellHtml = this.shownColumnList
 				.map((columnIndex, place) => {
 					const column = this.model.columnList[columnIndex]!;
-					return `<td data-row="${at}" data-column="${place}" data-type="${column.valueType}">${this.cellHtml(column, valueList[columnIndex], row)}</td>`;
+					return `<td data-row="${at}" data-column="${place}" data-type="${column.valueType}" data-oi-own-alt${this.readOnly() ? '' : ` data-oi-drop-text data-oi-alt-part="${t('Cell')}"`}>${this.cellHtml(column, valueList[columnIndex], row)}</td>`;
 				})
 				.join('');
 			const handle = readOnly ? '' : `<td class="oi-table-handle"><button type="button" class="oi-table-row-handle" data-action="RowHandle" data-row="${at}" tabindex="-1" title="${t('Click to pick the row, again for more; drag to move')}" aria-label="Row ${at + 1}">${handleMark}</button></td>`;
@@ -1151,8 +1305,8 @@ class TableView {
 				);
 				const text = column.summary === 'None' ? '' : summaryText(column, column.summary, value);
 				const label = column.summary === 'None' ? '' : `<span class="oi-table-summary-label">${escapeHtml(t(shortSummary(column.summary)))}</span>`;
-				if (group) return `<td class="oi-table-summary">${label}${escapeHtml(text)}</td>`;
-				return `<td class="oi-table-summary">${readOnly ? `${label}${escapeHtml(text)}` : `<button type="button" class="oi-table-summary-button" data-action="Summary" data-column="${place}" title="${t('Summary')}">${label}${escapeHtml(text) || `<span class="oi-table-summary-hint">${t('Summary')}</span>`}</button>`}</td>`;
+				if (group) return `<td class="oi-table-summary" data-foot-column="${place}">${label}${escapeHtml(text)}</td>`;
+				return `<td class="oi-table-summary" data-foot-column="${place}">${readOnly ? `${label}${escapeHtml(text)}` : `<button type="button" class="oi-table-summary-button" data-action="Summary" data-column="${place}" title="${t('Summary')}">${label}${escapeHtml(text) || `<span class="oi-table-summary-hint">${t('Summary')}</span>`}</button>`}</td>`;
 			})
 			.join('');
 		return `<tr class="${group ? 'oi-table-subtotal' : 'oi-table-footer'}">${readOnly ? '' : '<td class="oi-table-handle"></td>'}${cellHtml}${addColumn ? '<td class="oi-table-add-column"></td>' : ''}</tr>`;
@@ -1172,6 +1326,11 @@ class TableView {
 			const label = target.split('/').pop() ?? target;
 			return `<a class="oi-table-link" data-oi-link="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
 		}
+		// text a click types in, at the character clicked: lit under the pointer (data-oi-text), as a paragraph's is
+		// a value typed into (the picked cell's text lights as you point, and a click there types at that place)
+		const typed = !this.readOnly() && column.formula === undefined && column.valueType !== 'Checkbox' && !(this.model.kind === 'Note' && column.name === 'Name');
+		// lit as you point in every cell, so what is where can be found (a click picks the cell, a second types there)
+		const mark = typed ? ' data-oi-text' : '';
 		// Text: drawn as a paragraph's line; Math, Chem, Code: each cell as that block inline (its module off: as it is)
 		if (column.formula === undefined && typeof value === 'string' && value !== '') {
 			if (column.type === 'Text') {
@@ -1179,20 +1338,26 @@ class TableView {
 				const whole = /^([A-Z][A-Za-z0-9]*)\s*(\{[^{}]*\})?\s*:\s+(\S[\s\S]*)$/.exec(value);
 				if (whole) {
 					const drawn = this.context.renderInline(whole[1]!, whole[3]!, propertyMapOf(whole[2]), value.length - whole[3]!.length);
-					if (drawn !== undefined) return `<span class="oi-table-rich">${drawn}</span>`;
+					if (drawn !== undefined) return `<span class="oi-table-rich"${mark}>${drawn}</span>`;
 				}
-				if (/[*_`~=[{#$<!\\]|https?:/.test(value)) return `<span class="oi-table-rich">${this.context.renderInlineText?.(value, 0) ?? escapeHtml(value)}</span>`;
+				if (/[*_`~=[{#$<!\\]|https?:/.test(value)) return `<span class="oi-table-rich"${mark}>${this.context.renderInlineText?.(value, 0) ?? escapeHtml(value)}</span>`;
 			}
 			if (column.type === 'Math' || column.type === 'Chem' || column.type === 'Code') {
 				// the column says what it is: a cell needs no Chem: of its own (one written anyway is left out)
 				const body = value.replace(new RegExp(`^${column.type}\\s*:\\s*`), '');
 				const drawn = this.context.renderInline(column.type, body, new Map(), value.length - body.length);
-				if (drawn !== undefined) return `<span class="oi-table-rich">${drawn}</span>`;
+				if (drawn !== undefined) return `<span class="oi-table-rich"${mark}>${drawn}</span>`;
 			}
 		}
 		// text drawn as it is written: a click in it puts the caret on that character
 		const shown = formatValue(column, value);
-		return shown === row.cellList[column.index] ? `<span class="oi-table-text">${escapeHtml(shown)}</span>` : escapeHtml(shown);
+		const written = row.cellList[column.index] ?? '';
+		if (shown === written) return `<span class="oi-table-text"${mark}>${escapeHtml(shown)}</span>`;
+		// a number or a date shown its own way (1,200.5 kcal, Nov 4, 2026): a click finds its place in what is written
+		const order = (column.valueType === 'Date' || column.valueType === 'DateTime') && column.dateFormat ? ` data-order="${dateOrderOf[column.dateFormat]}"` : '';
+		// a month's name lights as a whole (a click on it goes to the nearer end of the month written)
+		const drawn = order ? escapeHtml(shown).replace(/[A-Za-z]+/g, (word) => `<span data-oi-whole>${word}</span>`) : escapeHtml(shown);
+		return typed ? `<span class="oi-table-value"${mark}${order} data-written="${escapeHtml(written)}">${drawn}</span>` : drawn;
 	}
 
 	private cardHtml(show: Show): string {
@@ -1245,6 +1410,64 @@ class TableView {
 		return choice >= 0 ? choice : undefined;
 	}
 
+	/**
+	 * The Analyze panel or a row's form, over the page and everything on it (a block's edge doesn't cut it):
+	 * where it was dragged to by its head, else beside the table's top. The table's own listeners work in it.
+	 */
+	private drawPanel(): void {
+		const html = this.analyze !== undefined ? this.analyzeHtml(this.analyze) : this.rowForm ? this.rowFormHtml(this.rowForm) : '';
+		if (!html || !this.root.isConnected) {
+			this.panel?.remove();
+			this.panel = undefined;
+			this.panelAt = undefined;
+			return;
+		}
+		let panel = this.panel;
+		const focus = panel && document.activeElement instanceof HTMLInputElement && panel.contains(document.activeElement) ? document.activeElement.dataset.field : undefined;
+		if (!panel) {
+			panel = document.createElement('div');
+			panel.className = 'oi-table-float';
+			panel.dataset.oiKeepEditor = '';
+			for (const [type, listener] of this.listenerList) panel.addEventListener(type, listener);
+			panel.addEventListener('pointerdown', (event) => this.dragPanel(event));
+			document.body.append(panel);
+			this.panel = panel;
+		}
+		panel.innerHTML = html;
+		if (!this.panelAt) {
+			const rect = this.root.getBoundingClientRect();
+			const box = panel.getBoundingClientRect();
+			this.panelAt = { left: Math.max(8, Math.min(rect.right - box.width, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(rect.top + 36, window.innerHeight - box.height - 8)) };
+		}
+		panel.style.left = `${this.panelAt.left}px`;
+		panel.style.top = `${this.panelAt.top}px`;
+		if (focus) panel.querySelector<HTMLInputElement>(`[data-field="${focus}"]`)?.focus({ preventScroll: true });
+	}
+
+	/** A press on the floating panel's head (not its buttons) moves it with the pointer. */
+	private dragPanel(event: PointerEvent): void {
+		const panel = this.panel;
+		const head = (event.target as Element).closest('.oi-table-panel-head');
+		if (!panel || !head || (event.target as Element).closest('button, a, input') || event.button !== 0) return;
+		event.preventDefault();
+		const start = { x: event.clientX, y: event.clientY, left: panel.offsetLeft, top: panel.offsetTop };
+		panel.classList.add('oi-table-float-moving');
+		const move = (next: PointerEvent): void => {
+			const left = Math.max(0, Math.min(window.innerWidth - 40, start.left + next.clientX - start.x));
+			const top = Math.max(0, Math.min(window.innerHeight - 30, start.top + next.clientY - start.y));
+			this.panelAt = { left, top };
+			panel.style.left = `${left}px`;
+			panel.style.top = `${top}px`;
+		};
+		const up = (): void => {
+			panel.classList.remove('oi-table-float-moving');
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+	}
+
 	private analyzeHtml(columnIndex: number): string {
 		const column = this.model.columnList[columnIndex];
 		if (!column) return '';
@@ -1253,15 +1476,16 @@ class TableView {
 		let body = `<p>${t('No numbers in this column.')}</p>`;
 		if (stat) {
 			const top = Math.max(...stat.bin.map((bin) => bin.count), 1);
-			const barWidth = 100 / stat.bin.length;
 			const bar = stat.bin
-				.map((bin, index) => `<rect x="${index * barWidth + 0.6}" y="${40 - (bin.count / top) * 38}" width="${barWidth - 1.2}" height="${(bin.count / top) * 38}" rx="0.8"><title>${escapeHtml(`${format(bin.from)} – ${format(bin.to)}: ${bin.count}`)}</title></rect>`)
+				.map((bin) => `<div class="oi-table-histogram-bar" style="--oi-share:${(bin.count / top).toFixed(3)}" title="${escapeHtml(`${format(bin.from)} – ${format(bin.to)}: ${bin.count}`)}">${bin.count ? `<span>${bin.count}</span>` : ''}</div>`)
 				.join('');
 			const line = (label: string, value: string): string => `<div class="oi-table-stat"><span>${label}</span><b>${escapeHtml(value)}</b></div>`;
 			body =
 				`<div class="oi-table-stat-grid">${line('Count', String(stat.count))}${line('Mean', format(stat.mean))}${line('Median', format(stat.median))}${line('Std. deviation', format(stat.deviation))}${line('Min', format(stat.min))}${line('Max', format(stat.max))}${line('Q1', format(stat.q1))}${line('Q3', format(stat.q3))}</div>` +
-				`<svg class="oi-table-histogram" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="${t('Histogram')}">${bar}</svg>` +
-				`<div class="oi-table-histogram-axis"><span>${escapeHtml(format(stat.min))}</span><span>${escapeHtml(format(stat.max))}</span></div>`;
+				`<h4 class="oi-table-histogram-title">${t('How the values spread')}</h4>` +
+				`<div class="oi-table-histogram" role="img" aria-label="${t('Histogram')}">${bar}</div>` +
+				`<div class="oi-table-histogram-axis"><span>${escapeHtml(format(stat.min))}</span><span>${escapeHtml(format(stat.max))}</span></div>` +
+				`<p class="oi-table-panel-note">${t('Each bar is a range of values, from the smallest to the largest; its height, and the number over it, how many rows fall in it.')}</p>`;
 		}
 		return `<div class="oi-table-card-panel" role="dialog" aria-label="Analyze ${escapeHtml(column.name)}"><div class="oi-table-panel-head"><b>${escapeHtml(column.name)}</b><span class="oi-table-panel-note">${this.shownRowList.length} rows shown</span><button type="button" class="oi-table-icon" data-action="PanelClose" aria-label="${t('Close')}">${crossMark}</button></div>${body}</div>`;
 	}
@@ -1292,7 +1516,9 @@ class TableView {
 			const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})/.exec(text.trim());
 			if (match || text.trim() === '') return `<input type="datetime-local" class="oi-table-input" data-field="${field}" data-form="${columnIndex}" data-kind="DateTime" value="${match ? `${match[1]}T${match[2]!.padStart(2, '0')}:${match[3]}` : ''}">`;
 		}
-		return `<input class="oi-table-input" data-field="${field}" data-form="${columnIndex}" value="${escapeHtml(text)}"${list} spellcheck="false" autocomplete="off">`;
+		// typing help: a Math column's cell is all math (the \ list, shortcuts); a Text one has {Math: …} in it
+		const typing = column.type === 'Math' ? ' data-oi-typing="Math"' : column.type === 'Text' ? ' data-oi-typing="Text"' : '';
+		return `<input class="oi-table-input" data-field="${field}" data-form="${columnIndex}" value="${escapeHtml(text)}"${list}${typing} spellcheck="false" autocomplete="off">`;
 	}
 
 	// ------------------------------------------------------------ selection and typing
@@ -1304,8 +1530,11 @@ class TableView {
 	private paintSelection(): void {
 		for (const element of this.root.querySelectorAll('.oi-table-selected, .oi-table-active, .oi-table-line-selected')) element.classList.remove('oi-table-selected', 'oi-table-active', 'oi-table-line-selected', 'oi-table-edge-top', 'oi-table-edge-bottom', 'oi-table-edge-left', 'oi-table-edge-right');
 		this.root.classList.remove('oi-table-many');
-		for (const element of this.root.querySelectorAll('[data-oi-text]')) element.removeAttribute('data-oi-text');
+		for (const element of this.root.querySelectorAll('td[data-oi-text]')) element.removeAttribute('data-oi-text');
+		for (const element of this.root.querySelectorAll('td[data-oi-alt-group]')) element.removeAttribute('data-oi-alt-group');
 		const status = this.root.querySelector<HTMLElement>('.oi-table-status');
+		// cells picked: the table, if it was picked as a block, lets go (Delete and the arrows act on the cells)
+		if (this.selection && this.root.closest('.oi-frame')?.hasAttribute('data-oi-selected')) this.root.dispatchEvent(new CustomEvent(selectBlockEvent, { detail: false, bubbles: true }));
 		if (!this.selection) {
 			if (status) status.textContent = '';
 			return;
@@ -1324,6 +1553,8 @@ class TableView {
 			for (let column = columnLow; column <= columnHigh; column++) {
 				const cell = this.cellElement({ row, column });
 				cell?.classList.add('oi-table-selected');
+				// several picked: Alt over one outlines them all (they move together)
+				if (cell && many) cell.dataset.oiAltGroup = t('Cells');
 				if (cell && many) {
 					cell.classList.toggle('oi-table-edge-top', row === rowLow);
 					cell.classList.toggle('oi-table-edge-bottom', row === rowHigh);
@@ -1347,7 +1578,7 @@ class TableView {
 		if (whole === 'Column') for (let column = columnLow; column <= columnHigh; column++) this.root.querySelector(`thead th[data-column="${column}"]`)?.classList.add('oi-table-line-selected');
 		// one cell picked: a click in its text types there, at that character (lit as you point, as in text)
 		const single = rowHigh === rowLow && columnHigh === columnLow && !whole;
-		if (single && active && !this.editing && active.querySelector('.oi-table-text, .oi-table-rich') && this.textCell(focus)) active.setAttribute('data-oi-text', '');
+		if (single && active && !this.editing && this.textCell(focus)) active.setAttribute('data-oi-text', '');
 		if (status) {
 			if (!many) status.textContent = '';
 			else {
@@ -1541,8 +1772,25 @@ class TableView {
 		this.select(place);
 		const text = row.cellList[column.index] ?? '';
 		cell.classList.add('oi-table-editing');
-		cell.innerHTML = this.inputHtml(column, initial ?? text, 'cell', columnIndex);
-		const input = cell.querySelector<HTMLInputElement>('input')!;
+		// a Text or Math cell: a text field from the app, so a Text cell looks as it is drawn while typed in (bold,
+		// links, $x^2$) and a Math cell gets the math typing and colored brackets
+		const field = this.cellFieldFor(column, initial ?? text);
+		const box = editorBoxIn(cell);
+		if (field) {
+			box.append(field.element);
+			field.element.dataset.field = 'cell';
+			field.element.dataset.committed = text;
+			this.cellField = field;
+			if (column.type === 'Date' || column.type === 'DateTime') box.append(this.datePicker(field));
+			field.refresh();
+			field.focus({ preventScroll: true });
+			const end = field.value.length;
+			const at = initial !== undefined || caret === undefined ? end : Math.max(0, Math.min(end, caret));
+			field.setSelectionRange(at, at);
+			return;
+		}
+		box.innerHTML = this.inputHtml(column, initial ?? text, 'cell', columnIndex);
+		const input = box.querySelector<HTMLInputElement>('input')!;
 		input.dataset.committed = text;
 		input.focus({ preventScroll: true });
 		if (input.type === 'text') {
@@ -1550,6 +1798,70 @@ class TableView {
 			const at = initial !== undefined || caret === undefined ? end : Math.max(0, Math.min(end, caret));
 			input.setSelectionRange(at, at);
 		}
+	}
+
+	/**
+	 * A text field for a cell typed as text (a number and a date too, as in a spreadsheet), from the app;
+	 * undefined where the app has none (a test): an input then.
+	 */
+	private cellFieldFor(column: ColumnInfo, text: string): TextField | undefined {
+		if (!this.context.textField) return undefined;
+		const math = column.type === 'Math';
+		const kind = math ? { typing: 'Math' as const, highlight: 'Math' as const } : column.type === 'Text' ? { typing: 'Text' as const, preview: 'Markdown' as const } : {};
+		return this.context.textField({
+			text,
+			className: 'oi-source oi-table-cell-field',
+			label: column.name,
+			spellcheck: column.type === 'Text' || column.type === 'Plain',
+			...kind,
+			// written when the cell closes (Enter, Tab, a click elsewhere), as an input's is
+			onChange: () => undefined,
+			// the table's keys (Enter, Tab, arrows, Esc), before the field's own
+			onKey: (event) => this.onKey(event),
+			onBlur: () => undefined,
+		});
+	}
+
+	/** A calendar button beside a date cell's text: a month to pick a day from, in the theme's look (date-popup.ts). */
+	private datePicker(field: TextField): HTMLElement {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'oi-table-icon oi-table-date-pick';
+		button.title = t('Pick a date');
+		button.setAttribute('aria-label', t('Pick a date'));
+		button.innerHTML = typeIcon.Date;
+		// the caret stays in the text
+		button.addEventListener('pointerdown', (event) => event.preventDefault());
+		button.addEventListener('click', () => {
+			if (this.datePopup) {
+				this.closeDatePopup();
+				return;
+			}
+			this.datePopup = new DatePopup(button.closest('td') ?? button, {
+				value: field.value,
+				weekStart: this.context.setting('Calendar.WeekStart') === 'Sunday' ? 6 : 0,
+				// a day picked is written, and the cell closes (still picked)
+				onPick: (text) => {
+					field.setValue(text);
+					this.closeDatePopup();
+					this.commitEditor();
+				},
+			});
+		});
+		return button;
+	}
+
+	private closeDatePopup(): void {
+		this.datePopup?.close();
+		this.datePopup = undefined;
+	}
+
+	/** The open cell's field, put away (its text was read, or isn't wanted). */
+	private dropCellField(): void {
+		this.closeDatePopup();
+		const field = this.cellField;
+		this.cellField = undefined;
+		field?.destroy();
 	}
 
 	/** The tag editor in a cell: its chips (with ×), a field that suggests the column's tags and then the vault's, and a menu of them all. */
@@ -1616,10 +1928,19 @@ class TableView {
 		if (cell && column && columnIndex !== undefined) this.drawTagEditor(cell, column, columnIndex, typed, input.dataset.committed ?? '');
 	}
 
-	/** Writes the open cell editor (if it changed) and closes it. */
-	private commitEditor(move?: Place): void {
+	/** A row can be added below the last one shown: a CSV's, kept in its order (no sort, group, filter, or search). */
+	private rowAddable(): boolean {
+		return this.rowsRemovable() && !this.model.sortList.length && !this.model.group && !this.model.filter && !this.search;
+	}
+
+	/**
+	 * Writes the open cell editor (if it changed) and closes it; `addRow`: with a new row at the end, `move` in it;
+	 * `leave`: the table was left (a click elsewhere): nothing stays picked, and the focus stays where it went.
+	 */
+	private commitEditor(move?: Place, addRow = false, leave = false): void {
 		const place = this.editing;
-		const input = this.root.querySelector<HTMLInputElement>('input[data-field="cell"]');
+		// an input, or a text field's box (it reads as one: its value, its data)
+		const input = this.root.querySelector<HTMLInputElement>('[data-field="cell"]');
 		this.editing = undefined;
 		if (!place || !input) return;
 		const row = this.shownRowList[place.row];
@@ -1628,21 +1949,50 @@ class TableView {
 		if (input.dataset.kind === 'DateTime') text = text.replace('T', ' ');
 		if (input.dataset.tag !== undefined) text = tagText(tagListOf([tagText(this.tagDraft), input.value].join(', ')));
 		const changed = input.dataset.tag !== undefined ? text !== tagText(tagListOf(input.dataset.committed ?? '')) : text !== (input.dataset.committed ?? '');
+		// the row Enter added, left (not for another of its cells): taken out again when nothing is in it
+		if (row && row.index === this.freshRow && !(move && !addRow && this.clampPlace(move).row === place.row)) {
+			this.freshRow = undefined;
+			if (text.trim() === '' && this.dropEmptyRow(row, place, leave)) return;
+		}
 		if (move) {
-			this.editing = this.clampPlace(move);
+			this.editing = addRow ? move : this.clampPlace(move);
 			this.selection = { anchor: this.editing, focus: this.editing };
-		} else this.selection = { anchor: place, focus: place };
+		} else this.selection = leave ? undefined : { anchor: place, focus: place };
+		const column = columnIndex === undefined ? undefined : this.model.columnList[columnIndex];
+		if (addRow && this.model.kind === 'Csv') {
+			// the cell and the new row: one undo step
+			const model = changed && row && column && column.formula === undefined && column.index >= 0 ? readTable(this.property(), setCell(this.model, row.index, column.index, writtenOf(column, text))) : this.model;
+			const width = Math.max(1, model.recordList[0]?.cellList.length ?? 1);
+			this.freshRow = model.recordList.length;
+			this.setBody(rewriteRecord(model, [...model.recordList.map((_, index) => index), Array.from({ length: width }, () => '')]));
+			return;
+		}
 		if (changed && row && columnIndex !== undefined) this.writeCell(row, columnIndex, text);
 		else this.render();
-		if (!move) this.root.focus({ preventScroll: true });
+		if (!move && !leave) this.root.focus({ preventScroll: true });
 	}
 
 	private cancelEditor(): void {
 		const place = this.editing;
 		this.editing = undefined;
+		const row = place && this.shownRowList[place.row];
+		if (row && row.index === this.freshRow) {
+			this.freshRow = undefined;
+			if (this.dropEmptyRow(row, place)) return;
+		}
 		this.render();
 		if (place) this.select(place);
 		this.root.focus({ preventScroll: true });
+	}
+
+	/** Takes out the row Enter added when nothing is in it (Enter on it ends the rows, as on an empty list item); true: it was. */
+	private dropEmptyRow(row: Row, place: Place, leave = false): boolean {
+		if (row.cellList.some((cell) => cell.trim() !== '')) return false;
+		const above = { row: Math.max(0, place.row - 1), column: place.column };
+		this.selection = leave ? undefined : { anchor: above, focus: above };
+		this.setBody(rewriteRecord(this.model, this.model.recordList.map((_, index) => index).filter((index) => index !== row.index)));
+		if (!leave) this.root.focus({ preventScroll: true });
+		return true;
 	}
 
 	/** The selected cells' text, as rows. */
@@ -1666,8 +2016,15 @@ class TableView {
 	}
 
 	private clearSelected(): void {
-		if (!this.selection || this.readOnly()) return;
-		const { anchor, focus } = this.selection;
+		const range = this.selectedRange();
+		if (range) this.clearRange(range);
+	}
+
+	/** The cells of a range written empty (formulas, and a table of notes' names, kept): one undo step. */
+	private clearRange(range: CellRange): void {
+		if (this.readOnly()) return;
+		const anchor = { row: range.rowLow, column: range.columnLow };
+		const focus = { row: range.rowHigh, column: range.columnHigh };
 		if (this.model.kind === 'Note') {
 			// the values live in other notes: one Ctrl+Z for all of them, and a message saying what changed
 			const index = this.index();
@@ -1708,16 +2065,30 @@ class TableView {
 
 	/** Pasted rows go in at the selected cell (at the end when nothing is selected); the table grows to fit. */
 	private paste(text: string): void {
-		if (this.readOnly()) return;
-		const block = parsePasted(text);
-		if (block.length === 0) return;
+		this.writeGrid(parsePasted(text), this.pasteAt());
+	}
+
+	/**
+	 * Rows of cells written in from `place` (at the end when there is none), the table growing to fit; a Math,
+	 * Chemistry, or Code cell takes the body of {Chem: …} or of a Chem: block. `clear` (cells moved inside the
+	 * table) is written empty first, in the same undo step.
+	 */
+	private writeGrid(block: string[][], place: Place | undefined, clear?: CellRange): void {
+		if (this.readOnly() || block.length === 0) return;
+		const fitted = place ? block.map((cellList) => cellList.map((text, offset) => { const target = this.model.columnList[this.shownColumnList[place.column + offset] ?? -1]; return target ? cellTextFor(target.type, text) : text; })) : block;
 		if (this.model.kind === 'Note') {
 			// into the notes listed, from the selected cell (no new notes): one Ctrl+Z
 			const index = this.index();
-			const place = this.selection?.anchor;
 			if (!index || !place) return;
 			const writeList: { row: Row; column: number; text: string }[] = [];
-			block.forEach((cellList, rowOffset) => {
+			if (clear)
+				for (let row = clear.rowLow; row <= clear.rowHigh; row++)
+					for (let column = clear.columnLow; column <= clear.columnHigh; column++) {
+						const shownRow = this.shownRowList[row];
+						const info = this.model.columnList[this.shownColumnList[column] ?? -1];
+						if (shownRow?.path && info && info.formula === undefined && info.name !== 'Name') writeList.push({ row: shownRow, column: this.shownColumnList[column]!, text: '' });
+					}
+			fitted.forEach((cellList, rowOffset) => {
 				const row = this.shownRowList[place.row + rowOffset];
 				if (!row?.path) return;
 				cellList.forEach((text, columnOffset) => {
@@ -1739,12 +2110,46 @@ class TableView {
 			this.setBody(rewriteRecord({ ...this.model, recordList: [] }, block));
 			return;
 		}
-		const place = this.selection?.anchor;
+		const property = this.property();
+		let body = this.body();
+		if (clear)
+			for (let row = clear.rowLow; row <= clear.rowHigh; row++)
+				for (let column = clear.columnLow; column <= clear.columnHigh; column++) {
+					const shownRow = this.shownRowList[row];
+					const info = this.model.columnList[this.shownColumnList[column] ?? -1];
+					if (shownRow && info && info.formula === undefined) body = setCell(readTable(property, body), shownRow.index, info.index, '');
+				}
 		const row = place ? this.shownRowList[place.row] : undefined;
 		const columnIndex = place ? this.shownColumnList[place.column] : undefined;
 		const column = columnIndex === undefined ? undefined : this.model.columnList[columnIndex];
 		const recordIndex = row ? row.index : this.model.recordList.length;
-		this.setBody(pasteCell(this.model, recordIndex, column && column.index >= 0 ? column.index : 0, block));
+		this.setBody(pasteCell(clear ? readTable(property, body) : this.model, recordIndex, column && column.index >= 0 ? column.index : 0, fitted));
+	}
+
+	/**
+	 * Something let go on a cell (`dropTextEvent`): it fills the cells from there, and they are picked. The table's
+	 * own cells dropped on it move (Ctrl: copied) in one step; let go where they were, nothing changes.
+	 */
+	private takeDrop(event: CustomEvent<DropText>): void {
+		const place = this.placeOf(event.target as Element);
+		if (!place || this.readOnly()) return;
+		event.preventDefault();
+		const { grid, copy } = event.detail;
+		const own = this.outgoing && this.outgoing.grid === grid ? this.outgoing : undefined;
+		if (own) {
+			own.moved = true;
+			event.detail.handled = true;
+			if (own.range.rowLow === place.row && own.range.columnLow === place.column) return;
+		}
+		this.writeGrid(grid, place, own && !copy ? own.range : undefined);
+		const width = Math.max(...grid.map((cellList) => cellList.length));
+		this.selection = { anchor: place, focus: { row: place.row + grid.length - 1, column: Math.min(place.column + width - 1, this.shownColumnList.length - 1) } };
+	}
+
+	/** Where a paste goes: the top left of the cells picked, however they were picked. */
+	private pasteAt(): Place | undefined {
+		const range = this.selectedRange();
+		return range ? { row: range.rowLow, column: range.columnLow } : undefined;
 	}
 
 	// ------------------------------------------------------------ menus
@@ -1790,16 +2195,18 @@ class TableView {
 				itemList.push({
 					title: t('Type'),
 					hint: t(typeTitle[column.type]),
-					childList: columnTypeList
-						.filter((type) => type !== 'Formula')
-						.map((type) => ({ title: t(typeTitle[type]), checked: type === column.type, run: () => this.setColumn(column.name, 'Type', type) })),
+					childList: [
+						...columnTypeList.filter((type) => type !== 'Formula').map((type) => ({ title: t(typeTitle[type]), icon: typeIcon[type], checked: type === column.type, run: () => this.setColumn(column.name, 'Type', type) })),
+						// a formula's values are worked out from other columns: a new column beside this one
+						{ title: t('New formula column'), icon: typeIcon.Formula, separatorBefore: true, run: () => this.addFormulaColumn() },
+					],
 				});
 			itemList.push(
 				{ title: t('Sort ascending'), checked: sort && !sort.down, separatorBefore: true, run: () => this.setProperty('Sort', new Map([[column.name, 'Up']])) },
 				{ title: t('Sort descending'), checked: sort?.down === true, run: () => this.setProperty('Sort', new Map([[column.name, 'Down']])) },
 			);
 			if (sort) itemList.push({ title: t('Clear sort'), run: () => this.setProperty('Sort', undefined) });
-			itemList.push({ title: t('Filter'), run: () => this.askFor(t('Filter'), this.model.filter ?? `${filterName(column.name)} ${date ? '>= 2026-01-01' : column.valueType === 'Number' ? '> 0' : '= '}`, (filter) => this.setProperty('Filter', filter.trim() || undefined), 'Calorie > 300 and Workout = Legs') });
+			itemList.push({ title: t('Filter'), run: () => this.editFilter(this.model.filter ?? `${filterName(column.name)} ${date ? '>= 2026-01-01' : column.valueType === 'Number' ? '> 0' : '= '}`) });
 			if (date)
 				itemList.push({
 					title: t('Group by'),
@@ -1849,12 +2256,30 @@ class TableView {
 				if (column.index > 1) itemList.push({ title: t('Move left'), run: () => this.moveNoteColumn(column.index, column.index - 1) });
 				if (column.index < last) itemList.push({ title: t('Move right'), run: () => this.moveNoteColumn(column.index, column.index + 1) });
 			}
-			itemList.push({ title: t('Add a formula column'), run: () => this.addFormulaColumn() });
 			if (csv || column.formula !== undefined) itemList.push({ title: t('Delete column'), danger: true, separatorBefore: true, run: () => this.deleteColumn(column) });
 		} else {
 			if (column.valueType === 'Number' || date) itemList.push({ title: t('Analyze'), run: () => this.openAnalyze(columnIndex) });
 		}
 		if (itemList.length) this.openMenu(rect, itemList);
+	}
+
+	/** The filter typed in its chip, the caret at its end. */
+	private editFilter(text: string): void {
+		this.filterDraft = text;
+		this.render();
+		const input = this.root.querySelector<HTMLInputElement>('[data-field="filter"]');
+		input?.focus();
+		input?.setSelectionRange(text.length, text.length);
+	}
+
+	/** The filter typed in its chip written (`keep`), or left as it was. */
+	private finishFilter(keep: boolean): void {
+		const draft = this.filterDraft;
+		if (draft === undefined) return;
+		this.filterDraft = undefined;
+		const text = draft.trim();
+		if (keep && text !== (this.model.filter ?? '')) this.setProperty('Filter', text || undefined);
+		else this.render();
 	}
 
 	private openAnalyze(columnIndex: number): void {
@@ -1888,6 +2313,11 @@ class TableView {
 	private addColumn(name: string, at: number, type?: ColumnType): void {
 		const clean = name.trim();
 		if (!clean) return;
+		// a formula column: its formula next (it keeps no cells of its own)
+		if (type === 'Formula') {
+			this.askFormula(clean);
+			return;
+		}
 		if (this.model.kind === 'Note') {
 			// a property column: notes get the value once a cell of theirs is filled
 			if (this.model.columnList.some((column) => column.name === clean)) return;
@@ -1908,11 +2338,15 @@ class TableView {
 	private addFormulaColumn(): void {
 		this.askFor(t('Formula column name'), '', (name) => {
 			const clean = name.trim();
-			if (!clean) return;
-			const numberColumn = this.model.columnList.find((column) => column.valueType === 'Number');
-			this.askFor(`${clean} =`, numberColumn ? `${filterName(numberColumn.name)} * 2` : '', (formula) => {
-				if (formula.trim()) this.setColumn(clean, 'Formula', formula.trim());
-			});
+			if (clean) this.askFormula(clean);
+		});
+	}
+
+	/** The formula of a new formula column called `name`. */
+	private askFormula(name: string): void {
+		const numberColumn = this.model.columnList.find((column) => column.valueType === 'Number');
+		this.askFor(`${name} =`, numberColumn ? `${filterName(numberColumn.name)} * 2` : '', (formula) => {
+			if (formula.trim()) this.setColumn(name, 'Formula', formula.trim());
 		});
 	}
 
@@ -1995,8 +2429,19 @@ class TableView {
 	}
 
 	private chipMenu(kind: string, rect: DOMRect): void {
-		if (kind === 'Filter') this.askFor(t('Filter'), this.model.filter ?? '', (filter) => this.setProperty('Filter', filter.trim() || undefined), 'Calorie > 300 and Workout = Legs');
-		else if (kind === 'Hidden')
+		if (kind === 'Filter') this.editFilter(this.model.filter ?? '');
+		else if (kind === 'Group') {
+			const group = this.model.group;
+			const itemList: MenuEntry[] = this.model.columnList
+				.filter((column) => !column.hidden && column.valueType !== 'Checkbox')
+				.map((column) =>
+					column.valueType === 'Date' || column.valueType === 'DateTime'
+						? { title: column.name, icon: typeIcon[column.type], hint: group?.column === column.name && group.period ? t(group.period) : '', childList: periodList.map((period: Period) => ({ title: t(period), checked: group?.column === column.name && group.period === period, run: () => this.setProperty('Group', new Map([[column.name, period]])) })) }
+						: { title: column.name, icon: typeIcon[column.type], hint: group?.column === column.name ? '✓' : '', run: () => this.setProperty('Group', column.name) },
+				);
+			itemList.push({ title: t('Ungroup'), separatorBefore: true, run: () => this.setProperty('Group', undefined) });
+			this.openMenu(rect, itemList);
+		} else if (kind === 'Hidden')
 			this.openMenu(
 				rect,
 				this.model.columnList.filter((column) => column.hidden).map((column) => ({ title: tr`Show ${column.name}`, run: () => this.setHidden(column.name, false) })),
@@ -2016,7 +2461,12 @@ class TableView {
 	}
 
 	private bind(): void {
-		const root = this.root;
+		// the root's listeners, kept to be added to the floating panel as well
+		const listen = <K extends keyof HTMLElementEventMap>(type: K, listener: (event: HTMLElementEventMap[K]) => void): void => {
+			this.root.addEventListener(type, listener);
+			this.listenerList.push([type, listener as (event: Event) => void]);
+		};
+		const root = { addEventListener: listen };
 		root.addEventListener('click', (event) => {
 			if (this.swallowClick) {
 				this.swallowClick = false;
@@ -2177,9 +2627,31 @@ class TableView {
 				if (row) this.openRowForm(row);
 			}
 		});
+		// (a press on an empty part doesn't focus the table: the note keeps the keys, for the table picked as a block)
+		root.addEventListener('mousedown', (event) => {
+			if (event.button === 0 && !event.altKey && this.emptyPart(event.target as HTMLElement)) event.preventDefault();
+		});
 		root.addEventListener('pointerdown', (event) => {
 			const target = event.target as HTMLElement;
 			if (event.button !== 0) return;
+			// an empty part (the bar's background, around the grid, the status line): the table itself is picked, as a
+			// block (Ctrl+/ shows its text, Delete removes it, a drag from there moves it); its cells let go
+			if (!event.altKey && this.emptyPart(target)) {
+				this.select(undefined);
+				// the keys go to the note now (Delete, Ctrl+/ on the block picked), not to the table's cells
+				if (this.root.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+				this.root.dispatchEvent(new CustomEvent(selectBlockEvent, { detail: true, bubbles: true }));
+				return;
+			}
+			// Alt on a cell: it (or the cells picked, with it among them) can be dragged out of the table
+			const altPlace = event.altKey && !this.editing ? this.placeOf(target) : undefined;
+			if (altPlace) {
+				event.preventDefault();
+				if (!this.inSelection(altPlace)) this.select(altPlace);
+				this.cellPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, range: this.selectedRange()! };
+				this.capture(event.pointerId);
+				return;
+			}
 			const handle = target.closest<HTMLElement>('[data-action="RowHandle"]');
 			if (handle && !this.readOnly() && this.model.sortList.length === 0 && !this.model.group && !this.search) {
 				const row = this.shownRowList[Number(handle.dataset.row)];
@@ -2198,9 +2670,22 @@ class TableView {
 				if (row) this.cardDrag = { row, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moving: false, from: card.closest<HTMLElement>('.oi-table-lane')?.dataset.lane ?? '' };
 				return;
 			}
-			if (target.closest('input, button, a, textarea, select')) return;
+			// in the open cell's text field: the field's own (the caret, a selection), not a pick
+			if (target.closest('input, button, a, textarea, select') || this.cellField?.element.contains(target)) return;
 			const place = this.placeOf(target);
 			if (!place) return;
+			if (!event.shiftKey && target.closest('td[data-oi-text]') && this.textCell(place)) {
+				// on the cell picked (a first click only picks, as in a spreadsheet): typing there, the caret where pressed;
+				// a drag in the cell selects its text, out of it cells (see pointermove)
+				event.preventDefault();
+				window.getSelection()?.removeAllRanges();
+				const cell = this.cellElement(place);
+				const caret = cell ? cellCaretAt(cell, event.clientX, event.clientY) : undefined;
+				if (this.editing) this.commitEditor();
+				this.openEditor(place, undefined, caret);
+				this.press = { place, pointerId: event.pointerId, moved: false, again: false, opened: true, anchor: this.cellField?.selectionStart };
+				return;
+			}
 			if (this.editing) this.commitEditor();
 			if (event.shiftKey && this.selection) {
 				event.preventDefault();
@@ -2213,13 +2698,13 @@ class TableView {
 			this.root.focus({ preventScroll: true });
 			const range = this.selectedRange();
 			const again = range !== undefined && !this.selection!.whole && range.rowLow === range.rowHigh && range.columnLow === range.columnHigh && range.rowLow === place.row && range.columnLow === place.column;
-			this.press = { place, pointerId: event.pointerId, moved: false, again };
+			this.press = { place, pointerId: event.pointerId, moved: false, again, opened: false };
 			this.select(place);
 		});
 		// a right-click: the menu for what is picked (the cell under it picked first when it is outside)
 		root.addEventListener('contextmenu', (event) => {
 			const target = event.target as HTMLElement;
-			if (target.closest('input, textarea, .oi-table-panel, .oi-table-card')) return;
+			if (target.closest('input, textarea, .oi-table-panel, .oi-table-card') || this.cellField?.element.contains(target)) return;
 			const head = target.closest<HTMLElement>('.oi-table-head');
 			const handle = target.closest<HTMLElement>('[data-action="RowHandle"]');
 			const place = this.placeOf(target);
@@ -2241,9 +2726,37 @@ class TableView {
 			this.selectionMenu(event);
 		});
 		root.addEventListener('pointermove', (event) => {
+			const cellPress = this.cellPress;
+			if (cellPress && event.pointerId === cellPress.pointerId) {
+				if (Math.hypot(event.clientX - cellPress.x, event.clientY - cellPress.y) < 5) return;
+				this.cellPress = undefined;
+				try {
+					this.root.releasePointerCapture(event.pointerId);
+				} catch {
+					// not held
+				}
+				this.dragCellsOut(cellPress.range, event);
+				return;
+			}
 			if (this.press && event.pointerId === this.press.pointerId && event.buttons & 1) {
 				const element = document.elementFromPoint(event.clientX, event.clientY);
 				const place = element ? this.placeOf(element) : undefined;
+				const press = this.press;
+				if (press.opened && !press.moved) {
+					const field = this.cellField;
+					if (!place || (place.row === press.place.row && place.column === press.place.column)) {
+						// in the cell: its text selected from the press
+						const at = field?.offsetAt?.(event.clientX, event.clientY);
+						if (field && press.anchor !== undefined && at !== undefined) field.setSelectionRange(press.anchor, at);
+						return;
+					}
+					// out of it: cells, from the one pressed (what was typed in it is kept)
+					this.commitEditor();
+					press.moved = true;
+					this.select(press.place);
+					this.select(place, true);
+					return;
+				}
 				if (place && (place.row !== this.press.place.row || place.column !== this.press.place.column)) {
 					this.press.moved = true;
 					this.select(place, true);
@@ -2255,11 +2768,12 @@ class TableView {
 			if (this.columnDrag && event.pointerId === this.columnDrag.pointerId) this.moveColumnDrag(event);
 		});
 		const end = (event: PointerEvent): void => {
+			if (this.cellPress && event.pointerId === this.cellPress.pointerId) this.cellPress = undefined;
 			if (this.press && event.pointerId === this.press.pointerId) {
-				const { place, moved, again } = this.press;
+				const { place, moved, again, opened } = this.press;
 				this.press = undefined;
-				// a click on the cell already picked: typing in it, the caret where it was clicked
-				if (!moved && again && event.type === 'pointerup') {
+				// a click beside the text of the cell already picked: typing in it (on its text, the press opened it)
+				if (!moved && again && !opened && event.type === 'pointerup') {
 					const cell = this.cellElement(place);
 					this.openEditor(place, undefined, cell ? cellCaretAt(cell, event.clientX, event.clientY) : undefined);
 				}
@@ -2269,6 +2783,18 @@ class TableView {
 			if (this.columnDrag && event.pointerId === this.columnDrag.pointerId) this.endColumnDrag(event.type === 'pointerup');
 		};
 		root.addEventListener('pointerup', end);
+		// a double click in the open cell's text: the word there (its first click opened the cell, so the field didn't count it)
+		root.addEventListener('dblclick', (event) => {
+			const field = this.cellField;
+			if (!field || !field.element.contains(event.target as Node)) return;
+			const text = field.value;
+			const word = /[\p{L}\p{N}_]/u;
+			let from = field.selectionStart;
+			let to = field.selectionEnd;
+			while (from > 0 && word.test(text[from - 1]!)) from--;
+			while (to < text.length && word.test(text[to]!)) to++;
+			if (to > from) field.setSelectionRange(from, to);
+		});
 		root.addEventListener('pointercancel', end);
 		root.addEventListener('keydown', (event) => this.onKey(event));
 		// a Tag field of the row form suggests tags in the app's own list: a pick takes the place of the tag being typed
@@ -2292,7 +2818,15 @@ class TableView {
 		});
 		root.addEventListener('input', (event) => {
 			const target = event.target as HTMLInputElement | HTMLTextAreaElement;
-			if (target.dataset.field === 'search') {
+			if (target.dataset.field === 'filter' && target instanceof HTMLInputElement) {
+				// said at once when it doesn't read; the chip grows with it
+				this.filterDraft = target.value;
+				target.size = Math.max(16, target.value.length + 2);
+				const problem = filterProblemOf(target.value);
+				target.toggleAttribute('aria-invalid', problem !== undefined);
+				const say = target.closest('.oi-table-chip')?.nextElementSibling;
+				if (say?.classList.contains('oi-table-chip-problem')) say.textContent = problem ?? '';
+			} else if (target.dataset.field === 'search') {
 				this.search = target.value;
 				this.selection = undefined;
 				this.render();
@@ -2317,21 +2851,51 @@ class TableView {
 		});
 		root.addEventListener('focusout', (event) => {
 			const target = event.target as HTMLElement;
-			if (target.dataset.field !== 'cell') return;
+			// the Filter chip left: what was typed is written
+			if (target.dataset.field === 'filter') {
+				setTimeout(() => {
+					if (this.filterDraft !== undefined && document.activeElement?.getAttribute('data-field') !== 'filter') this.finishFilter(true);
+				}, 0);
+				return;
+			}
+			if (target.dataset.field !== 'cell' && !this.cellField?.element.contains(target)) return;
 			const next = event.relatedTarget as Element | null;
 			if (next && this.root.contains(next)) return;
 			// leaving the table writes what was typed
 			setTimeout(() => {
-				if (this.editing && !this.root.contains(document.activeElement)) this.commitEditor();
+				if (this.editing && !this.root.contains(document.activeElement)) this.commitEditor(undefined, false, true);
 			}, 0);
 		});
+		const onDrop = (event: Event): void => this.takeDrop(event as CustomEvent<DropText>);
+		this.root.addEventListener(dropTextEvent, onDrop);
 		root.addEventListener('copy', (event) => {
-			if ((event.target as HTMLElement).closest('input, textarea') || !this.selection) return;
+			if ((event.target as HTMLElement).closest('input, textarea, [contenteditable="true"]') || !this.selection) return;
 			event.preventDefault();
-			event.clipboardData?.setData('text/plain', writeTsv(this.selectedText()));
+			const rowList = this.selectedText();
+			event.clipboardData?.setData('text/plain', writeTsv(rowList));
+			// one cell of a Math, Chemistry, or Code column: pasted in a sentence it is {Chem: …}, on an empty line a block
+			const range = this.selectedRange()!;
+			const column = this.model.columnList[this.shownColumnList[range.columnLow] ?? -1];
+			if (column && rowList.length === 1 && rowList[0]!.length === 1 && rowList[0]![0] && ['Math', 'Chem', 'Code'].includes(column.type)) event.clipboardData?.setData(inlineClipboardType, JSON.stringify({ type: column.type, body: cellTextFor(column.type, rowList[0]![0]) }));
 		});
 		root.addEventListener('paste', (event) => {
-			if ((event.target as HTMLElement).closest('input, textarea')) return;
+			// into a Math, Chemistry, or Code cell being typed in: the body of {Chem: …} or of a Chem: block
+			const field = this.cellField;
+			const place = this.editing;
+			if (field && place && field.element.contains(event.target as Node)) {
+				const column = this.model.columnList[this.shownColumnList[place.column] ?? -1];
+				const given = event.clipboardData?.getData(inlineClipboardType);
+				const typed = given ? (JSON.parse(given) as { type: string; body: string }) : undefined;
+				const text = typed ? (typed.type === column?.type ? typed.body : column?.type === 'Text' ? `{${typed.type}: ${typed.body}}` : typed.body) : (event.clipboardData?.getData('text/plain') ?? '');
+				const fitted = column ? cellTextFor(column.type, text) : text;
+				if (typed || fitted !== text) {
+					event.preventDefault();
+					field.setRangeText(fitted, field.selectionStart, field.selectionEnd, 'end');
+					field.changed();
+				}
+				return;
+			}
+			if ((event.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return;
 			const text = event.clipboardData?.getData('text/plain') ?? '';
 			if (!text) return;
 			event.preventDefault();
@@ -2349,8 +2913,17 @@ class TableView {
 
 	private onKey(event: KeyboardEvent): void {
 		const target = event.target as HTMLElement;
-		const field = target.dataset.field;
+		// a cell's text field gets its keys in its content: the box says what it is
+		const field = target.dataset.field ?? (this.cellField?.element.contains(target) ? 'cell' : undefined);
 		const mod = event.ctrlKey || event.metaKey;
+		if (field === 'filter') {
+			if (event.key === 'Enter' || event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+				this.finishFilter(event.key === 'Enter');
+			}
+			return;
+		}
 		if (field === 'ask') {
 			if (event.key === 'Enter') {
 				event.preventDefault();
@@ -2384,12 +2957,22 @@ class TableView {
 				return;
 			}
 		}
+		if (field === 'cell' && this.editing && mod && event.key === '/') {
+			// Ctrl+/ (the table as text): what was typed is written first, and the key goes on to the app
+			this.commitEditor();
+			return;
+		}
 		if (field === 'cell' && this.editing) {
 			const place = this.editing;
 			if (event.key === 'Enter') {
 				event.preventDefault();
-				this.commitEditor({ row: place.row + (event.shiftKey ? -1 : 1), column: place.column });
-				if (!event.shiftKey && place.row + 1 >= this.shownRowList.length) this.editing = undefined;
+				const last = !event.shiftKey && place.row + 1 >= this.shownRowList.length;
+				// on the last row: a new row below, typed in (a table that can't grow: the cell closes)
+				if (last && this.rowAddable()) this.commitEditor({ row: place.row + 1, column: place.column }, true);
+				else {
+					this.commitEditor({ row: place.row + (event.shiftKey ? -1 : 1), column: place.column });
+					if (last) this.editing = undefined;
+				}
 			} else if (event.key === 'Tab') {
 				event.preventDefault();
 				const next = place.column + (event.shiftKey ? -1 : 1);
@@ -2425,8 +3008,18 @@ class TableView {
 				return move(0, -1);
 			case 'ArrowRight':
 				return move(0, 1);
-			case 'Tab':
-				return move(0, event.shiftKey ? -1 : 1);
+			case 'Tab': {
+				// the next cell (Shift: the one before), on to the next row: a move, never a pick of several
+				event.preventDefault();
+				event.stopPropagation();
+				const last = this.shownColumnList.length - 1;
+				let next = { row: focus.row, column: focus.column + (event.shiftKey ? -1 : 1) };
+				if (next.column > last && focus.row + 1 < this.shownRowList.length) next = { row: focus.row + 1, column: 0 };
+				else if (next.column < 0 && focus.row > 0) next = { row: focus.row - 1, column: last };
+				this.select(this.clampPlace(next));
+				this.cellElement(this.selection!.focus)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				return;
+			}
 			case 'Enter':
 			case 'F2':
 				event.preventDefault();
@@ -2530,7 +3123,8 @@ class TableView {
 			const targetPath = this.shownRowList[drag.target]?.path;
 			const at = targetPath ? pathList.indexOf(targetPath) : pathList.length;
 			pathList.splice(at < 0 ? pathList.length : at, 0, drag.row.path!);
-			this.setProperty('Order', pathList.map(orderLinkOf));
+			if (pathList.every((path, place) => path === this.shownRowList[place]?.path)) this.render();
+			else this.setProperty('Order', pathList.map(orderLinkOf));
 			return;
 		}
 		// shown rows are the records in order (no sort, group, or search): move the record
@@ -2538,7 +3132,86 @@ class TableView {
 		const targetRow = this.shownRowList[drag.target];
 		const at = targetRow ? order.indexOf(targetRow.index) : order.length;
 		order.splice(at < 0 ? order.length : at, 0, drag.row.index);
-		this.setBody(rewriteRecord(this.model, order));
+		// dropped where it was: nothing written, the row drawn as it was (not lifted)
+		if (order.every((index, place) => index === place)) this.render();
+		else this.setBody(rewriteRecord(this.model, order));
+	}
+
+	/**
+	 * Cells dragged out of the table (Alt + drag), copied: one cell of a Math, Chemistry, or Code column as that
+	 * block (in a sentence `{Chem: …}`), another cell as a paragraph (in a sentence, its text); several as a new
+	 * table of them, with their columns' names, types, and units. The table keeps them.
+	 */
+	private dragCellsOut(range: CellRange, event: PointerEvent): void {
+		if (!this.context.dragOut) return;
+		const columnList = this.shownColumnList.slice(range.columnLow, range.columnHigh + 1).map((index) => ({ column: this.model.columnList[index]!, index }));
+		const rowList = this.shownRowList.slice(range.rowLow, range.rowHigh + 1);
+		const textOf = (row: Row, { column, index }: { column: ColumnInfo; index: number }): string => (column.formula !== undefined ? formatValue(column, this.valueOf(row)[index]) : (row.cellList[column.index] ?? ''));
+		let source: string;
+		let inline: string | undefined;
+		if (rowList.length === 1 && columnList.length === 1) {
+			const one = columnList[0]!;
+			const text = cellTextFor(one.column.type, textOf(rowList[0]!, one)).trim();
+			if (text === '') return;
+			const typed = ['Math', 'Chem', 'Code'].includes(one.column.type);
+			// a Text cell that is one block (Chem: -30 (<90 O) -330 -30): that block, and {Chem: …} in a sentence
+			const whole = one.column.type === 'Text' ? /^([A-Z][A-Za-z0-9]*)\s*(\{[^{}]*\})?\s*:\s+(\S[\s\S]*)$/.exec(text) : null;
+			if (typed) {
+				source = `${one.column.type}: ${text}`;
+				inline = `{${one.column.type}: ${text}}`;
+			} else if (whole && !whole[3]!.includes('\n')) {
+				source = text;
+				inline = `{${whole[1]}${whole[2] ? ` ${whole[2]}` : ''}: ${whole[3]}}`;
+			} else {
+				// a paragraph written as the note writes it (Benzene {Chem: …} ends in braces, not properties)
+				source = serializeNode(createTextNode(text)).join('\n');
+				inline = text;
+			}
+		} else {
+			const nameOf = (name: string): string => (/^[A-Za-z][A-Za-z0-9_]*$/.test(name) ? name : JSON.stringify(name));
+			const setting = columnList
+				.map(({ column }) => {
+					const part = [column.type !== 'Text' && column.formula === undefined ? `Type: ${column.type}` : '', column.unit ? `Unit: ${nameOf(column.unit)}` : ''].filter(Boolean);
+					return part.length ? `${nameOf(column.name)}: {${part.join(', ')}}` : '';
+				})
+				.filter(Boolean);
+			const csv = writeCsv([{ cellList: columnList.map(({ column }) => column.name) }, ...rowList.map((row) => ({ cellList: columnList.map((one) => textOf(row, one)) }))]);
+			source = `Table${setting.length ? ` {Column: {${setting.join(', ')}}}` : ''}:\n${csv
+				.split('\n')
+				.map((line) => `\t${line}`)
+				.join('\n')}`;
+		}
+		// what follows the pointer: the cells as they are drawn
+		const ghost = document.createElement('table');
+		ghost.className = 'oi-table-grid oi-table-cell-ghost-grid';
+		for (let row = range.rowLow; row <= range.rowHigh; row++) {
+			const line = ghost.insertRow();
+			for (let column = range.columnLow; column <= range.columnHigh; column++) {
+				const cell = this.cellElement({ row, column });
+				const copy = line.insertCell();
+				copy.innerHTML = cell?.innerHTML ?? '';
+				if (cell) copy.style.width = `${cell.getBoundingClientRect().width}px`;
+			}
+		}
+		// on a cell (this table's or another's): each cell as it is, a Math, Chemistry, or Code one as Chem: H_2O
+		const grid = rowList.map((row) =>
+			columnList.map((one) => {
+				const text = cellTextFor(one.column.type, textOf(row, one));
+				return text !== '' && ['Math', 'Chem', 'Code'].includes(one.column.type) ? `${one.column.type}: ${text}` : text;
+			}),
+		);
+		const outgoing = { range, grid, moved: false };
+		this.outgoing = outgoing;
+		// let go elsewhere: the cells it took are cleared, in the drop's undo step (moved inside the table: done there)
+		const take = (): void => {
+			if (!outgoing.moved) this.clearRange(range);
+		};
+		this.context.dragOut({ source, ...(inline !== undefined ? { inline } : {}), event, ghost, grid, take });
+	}
+
+	/** An empty part of the table, where a press picks the table itself: its bar's background, around the grid, the status line. */
+	private emptyPart(target: HTMLElement): boolean {
+		return !this.readOnly() && (target === this.root || target.matches('.oi-table-bar, .oi-table-bar-space, .oi-table-scroll, .oi-table-status'));
 	}
 
 	/** Keeps a drag's pointer events on the table while the pointer is outside it. */
@@ -2560,6 +3233,9 @@ class TableView {
 			this.capture(event.pointerId);
 			const source = headList.find((element) => this.model.columnList[this.shownColumnList[Number(element.dataset.column)]!]!.index === drag.from);
 			if (source) drag.ghost = new Ghost(this.root, columnGhostOf(source), event, source.getBoundingClientRect());
+			// the column lifted, and nothing else picked while it moves
+			this.select(undefined);
+			if (source) for (const element of this.root.querySelectorAll(`.oi-table-grid :is(th[data-column="${source.dataset.column}"], td[data-column="${source.dataset.column}"], td[data-foot-column="${source.dataset.column}"])`)) element.classList.add('oi-table-column-lifted');
 		}
 		drag.ghost?.move(event);
 		// the place it goes: before the first column whose middle is right of the pointer
@@ -2574,12 +3250,17 @@ class TableView {
 			}
 		}
 		drag.target = target;
-		for (const element of this.root.querySelectorAll('.oi-table-column-drop-before, .oi-table-column-drop-after')) element.classList.remove('oi-table-column-drop-before', 'oi-table-column-drop-after');
-		const mark = (place: string | undefined, name: string): void => {
-			if (place !== undefined) for (const element of this.root.querySelectorAll(`.oi-table-grid [data-column="${place}"]`)) element.classList.add(name);
-		};
-		if (before) mark(before.dataset.column, 'oi-table-column-drop-before');
-		else mark(headList.at(-1)?.dataset.column, 'oi-table-column-drop-after');
+		// one line between the columns, the table's height, where the column goes
+		const scroll = this.root.querySelector<HTMLElement>('.oi-table-scroll');
+		const edge = before ? before.getBoundingClientRect().left : headList.at(-1)?.getBoundingClientRect().right;
+		if (!scroll || edge === undefined) return;
+		let line = scroll.querySelector<HTMLElement>('.oi-table-column-drop');
+		if (!line) {
+			line = document.createElement('div');
+			line.className = 'oi-table-column-drop';
+			scroll.append(line);
+		}
+		line.style.left = `${edge - scroll.getBoundingClientRect().left + scroll.scrollLeft - scroll.clientLeft}px`;
 	}
 
 	private endColumnDrag(drop: boolean): void {

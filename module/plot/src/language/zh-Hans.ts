@@ -66,6 +66,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Dotted": "点线",
 	"Scatter": "散点",
 	"Line": "折线",
+	"Entry": "条目",
 	"Bar": "柱状",
 	"Area": "面积",
 	"Pie": "饼图",

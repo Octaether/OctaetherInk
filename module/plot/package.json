@@ -1,6 +1,6 @@
 {
 	"name": "@octaether/module-plot",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"private": true,
 	"description": "OI Plot module: Desmos-like functions, implicit curves, sliders, table data with trends, and 3D surfaces (own sampler and WebGL renderer)",
 	"license": "MIT",

@@ -89,10 +89,19 @@ class Emitter {
 					? `<mroot${span(node)}>${this.wrap(node.base)}${this.wrap(node.index)}</mroot>`
 					: `<msqrt${span(node)}>${this.node(node.base)}</msqrt>`;
 			case 'Accent': {
+				// a line over (under) a group: a rule as wide as it, crisp at any size (style: .oi-overline); a font's
+				// stretched bar is built from pieces not every font has
+				if (node.stretchy && (node.under ? node.accent === '_' : node.accent === '‾')) return `<mrow${span(node)} class="${node.under ? 'oi-underline' : 'oi-overline'}">${this.node(node.base)}</mrow>`;
 				// over one slanted letter, a small accent sits a little right, over the letter's top (TeX's skew); a
 				// vector's arrow is drawn small, as TeX's is
 				const slanted = !node.under && !node.stretchy && node.base.kind === 'Identifier' && !node.base.normal && [...node.base.text].length === 1;
-				const style = [node.accent === '→' && !node.stretchy ? 'font-size: 0.65em' : '', slanted ? `transform: translateX(${node.accent === '˙' || node.accent === '¨' ? 0.14 : node.accent === '→' ? 0.12 : 0.1}em)` : ''].filter(Boolean).join('; ');
+				// over a short lowercase letter (x, not b) the accent is lifted a little: a math font draws it for a
+				// capital's height, and some (Latin Modern, the default) set it into a short letter's top. The lift is the
+				// math font's (--oi-math-accent-lift, 0 for a font that places it itself)
+				const short = !node.under && !node.stretchy && node.base.kind === 'Identifier' && /^[acemnorsuvwxzαγεηικμνοπρστυχω]$/u.test(node.base.text);
+				const shiftX = slanted ? `${node.accent === '˙' || node.accent === '¨' ? 0.14 : node.accent === '→' ? 0.12 : 0.1}em` : '0';
+				const shiftY = short ? 'var(--oi-math-accent-lift, -0.1em)' : '0';
+				const style = [node.accent === '→' && !node.stretchy ? 'font-size: 0.65em' : '', slanted || short ? `transform: translate(${shiftX}, ${shiftY})` : ''].filter(Boolean).join('; ');
 				const accent = `<mo stretchy="${node.stretchy}"${style ? ` style="${style}"` : ''}>${escapeXml(node.accent)}</mo>`;
 				return node.under
 					? `<munder${span(node)} accentunder="true">${this.wrap(node.base)}${accent}</munder>`

@@ -5,13 +5,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addSource, noError, openNote, openSetting, start } from './helper';
 
-const editorValue = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea.oi-source')?.value ?? '');
-const caret = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea.oi-source')?.selectionStart ?? -1);
+const editorValue = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('[data-oi-editing] .oi-source')?.value ?? '');
+const caret = (page: Page) => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('[data-oi-editing] .oi-source')?.selectionStart ?? -1);
 
 /** The last Math block of the note, in its editor, with the cursor at the end. */
 async function editLastMath(page: Page): Promise<void> {
 	await page.locator('#note .oi-frame[data-oi-type="Math"] math').last().click();
-	await page.locator('textarea.oi-source').waitFor();
+	await page.locator('[data-oi-editing] .oi-source').waitFor();
 	// the typing code loads as the first math field takes the focus
 	await page.waitForTimeout(300);
 	await page.keyboard.press('Control+End');
@@ -99,7 +99,38 @@ test('a plot’s line takes the same: \\mu becomes μ, a slider', async ({ page 
 	await plot.locator('.oi-plot-row-new .oi-plot-line').click();
 	await page.waitForTimeout(300);
 	await page.keyboard.type('\\mu = 2');
-	expect(await plot.locator('.oi-plot-line').last().inputValue()).toBe('μ = 2');
+	await expect.poll(() => plot.locator('[data-field="line"]').evaluate((element) => (element as HTMLInputElement).value)).toBe('μ = 2');
+	noError(errorList);
+});
+
+test('a table’s Math column and {Math: …} in a paragraph take the same: the \\ list, \\mu becomes μ', async ({ page }) => {
+	const errorList = await start(page);
+	await openNote(page, 'Basic/Write.oi');
+	// a paragraph: only inside {Math: …}
+	await page.evaluate(() => {
+		const box = document.querySelector('#viewContent')!;
+		box.scrollTop = box.scrollHeight;
+	});
+	const last = (await page.locator('#note > .oi-frame').last().boundingBox())!;
+	await page.mouse.click(last.x + 40, Math.min(last.y + last.height + 24, 860));
+	await page.locator('[data-oi-editing] .oi-source-live .cm-content').waitFor();
+	await page.waitForTimeout(400);
+	await page.keyboard.type('\\pi stays, {Math: 2\\pi)');
+	await expect.poll(() => editorValue(page)).toBe('\\pi stays, {Math: 2π)');
+	await page.keyboard.press('Escape');
+	// a table's Math column
+	await addSource(page, ['Table {Column: {Formula: {Type: Math}}}:', '\tName,Formula', '\tSpeed,v'].join('\n'));
+	const table = page.locator('#note .oi-frame[data-oi-type="Table"]').last();
+	await table.scrollIntoViewIfNeeded();
+	const cell = table.locator('td').filter({ has: page.locator('math') }).first();
+	await cell.dblclick();
+	const input = table.locator('[data-field="cell"][data-oi-typing="Math"]');
+	await input.waitFor();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' = \\mu');
+	await expect(page.locator('.menu.oi-math-menu')).toBeVisible();
+	await page.keyboard.type(' t');
+	await expect.poll(() => input.evaluate((element) => (element as HTMLInputElement).value)).toBe('v = μ t');
 	noError(errorList);
 });
 

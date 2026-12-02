@@ -36,6 +36,8 @@ async function openNote(text: string): Promise<void> {
 
 beforeAll(async () => {
 	localStorage.clear();
+	// the plain editor (a textarea): the live one (CodeMirror) is tried in the browser tests
+	localStorage.setItem('OctaetherInk.Setting', JSON.stringify({ 'Editor.LivePreview': false }));
 	const html = readFileSync(resolve(here, '../index.html'), 'utf8');
 	document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/, '');
 	const main = await import('../src/main');
@@ -176,7 +178,7 @@ describe('AI in the app', () => {
 		expect(editor().capture()).toMatchObject({ scope: 'Block', type: 'Text', selection: '- A point\n\t- A detail' });
 		// highlighted characters in the block being edited
 		click(frameOfType('Text').querySelector('.oi-content')!);
-		const area = app.session.activeTextarea()!;
+		const area = app.session.activeField()!;
 		area.setSelectionRange(12, 21);
 		const text = editor().capture()!;
 		expect(text).toMatchObject({ scope: 'Text', type: 'Text', selection: 'x squared' });
@@ -187,7 +189,7 @@ describe('AI in the app', () => {
 	it('writes an answer over the highlighted text, as if typed there, and Undo takes it back', async () => {
 		await openNote('The rate is x squared.\n\nAfter.\n');
 		click(frameOfType('Text').querySelector('.oi-content')!);
-		app.session.activeTextarea()!.setSelectionRange(12, 21);
+		app.session.activeField()!.setSelectionRange(12, 21);
 		const target = editor().capture()!;
 		expect(target.apply('{Math: x^2}', 'Replace')).toBe(true);
 		app.session.close();
@@ -222,10 +224,10 @@ describe('AI in the app', () => {
 		await openNote('---\nCreated: 2026-11-10 09:00\nFormat: Oi 1\n---\n\nFirst.\n\nLast.\n');
 		// an empty line being written in (it goes away when its editor closes): the answer lands there
 		click(frameOfType('Text').querySelector('.oi-content')!);
-		const first = app.session.activeTextarea()!;
+		const first = app.session.activeField()!;
 		first.setSelectionRange(first.value.length, first.value.length);
-		first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-		expect(app.session.activeTextarea()!.value).toBe('');
+		first.focusElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		expect(app.session.activeField()!.value).toBe('');
 		const here = editor().capture()!;
 		expect(here.scope).toBe('Note');
 		expect(here.apply('Table:\n\tName,Mass\n\tWater,18', 'After')).toBe(true);
@@ -247,7 +249,8 @@ describe('AI in the app', () => {
 	it('works on the selection of the Source view', async () => {
 		await openNote('Callout {Kind: Tip}: Rate\n\tx squared\n\nAfter.\n');
 		app.setView('Source');
-		const area = app.sourceEditor!.textarea;
+		await settle();
+		const area = (app.sourceEditor as import('../src/source-editor').SourceEditor).textarea;
 		const start = area.value.indexOf('x squared');
 		area.setSelectionRange(start, start + 9);
 		const target = editor().capture()!;

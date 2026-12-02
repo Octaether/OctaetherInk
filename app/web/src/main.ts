@@ -4,9 +4,9 @@
 import './app.css';
 import './layout.css';
 import { formatName } from '@octaether/core-format';
-import { type ClickToEdit, CommandRegistry, EditSession, type HotkeyBinding, insertTemplate, installEditStyle } from '@octaether/core-edit';
+import { type ClickToEdit, CommandRegistry, EditSession, type HotkeyBinding, insertTemplate, installEditStyle, mouseChord, plainFieldEngine } from '@octaether/core-edit';
 import { type HostService, Registry, RenderHost, ThemeRegistry, installBaseStyle, themeContext } from '@octaether/core-render';
-import { type Definition, type LookAccess, type ThemeLibrary, type VaultFile, lookExtension, normalizeHex, storageExtension, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
+import { type Definition, type LookAccess, type PopupMenu, type TextFieldEngine, type ThemeLibrary, type VaultFile, lookExtension, menuExtension, normalizeHex, storageExtension, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
 import { baseName, parentPath, stemOf } from '@octaether/core-vault';
 import { calendarModule } from '@octaether/module-calendar';
 import { chemModule } from '@octaether/module-chem';
@@ -37,7 +37,7 @@ import { NoteHead } from './note-head';
 import { SettingStore } from './setting-store';
 import type { openSettingModal as OpenSettingModal } from './setting-modal';
 import { Sidebar } from './sidebar';
-import { SourceEditor } from './source-editor';
+import type { SourceEditorOption, SourceView } from './source-editor';
 import { StartScreen } from './start-screen';
 import { StatusBar } from './status-bar';
 import { createId, forgetRecent, lastEntry, onRecentChange, readJson, recentList, rememberRecent, storageKey, writeJson } from './storage';
@@ -59,7 +59,7 @@ import { installAppUpdate } from './app-update';
 import { installBlockAction } from './block-action';
 import { installChromeTheme } from './chrome-theme';
 import { installColorMenu } from './color-menu';
-import { appBindingList as defaultAppBindingList, installCommand, keyText } from './command';
+import { apple, appBindingList as defaultAppBindingList, installCommand, keyText } from './command';
 import { installFileView } from './file-view';
 import { HistoryRouter, revertField } from './history';
 import { installKeyboard } from './keyboard';
@@ -67,6 +67,7 @@ import { installMediaDrop } from './media-drop';
 import { enabledOf } from './migration';
 import { installNoteMenu } from './note-menu';
 import { installNoteOpen } from './note-open';
+import { installLinkCard } from './link-card';
 import { installNoteTarget } from './note-target';
 import { installPanel } from './panel';
 import { platform } from './platform';
@@ -327,7 +328,7 @@ const model = (): import('@octaether/core-model').NoteModel | undefined => works
 let viewMode: ViewMode = (setting.get('Editor.DefaultView') as ViewMode | undefined) ?? 'Edit';
 let slashMenu: Menu | undefined;
 let slashAnchor: HTMLElement | undefined;
-let sourceEditor: SourceEditor | undefined;
+let sourceEditor: SourceView | undefined;
 let sourceCursor: { line: number; column: number } | undefined;
 let unsubscribeNote: (() => void) | undefined;
 let applyingSource = false;
@@ -343,7 +344,30 @@ function placeSlashMenu(): void {
 	slashMenu.place(rect.left, rect.bottom + 4, rect.top);
 }
 
+// the live editor (paragraphs drawn as you type them): its code loads soon after the start, or on the first edit
+let liveEngine: TextFieldEngine | Promise<TextFieldEngine> | undefined;
+/** The live editor's code, once loaded: the Source view is drawn with it too. */
+let liveModule: typeof import('./live-field') | undefined;
+const loadLiveEngine = (): TextFieldEngine | Promise<TextFieldEngine> =>
+	(liveEngine ??= import('./live-field').then((module) => {
+		liveModule = module;
+		return (liveEngine = module.liveFieldEngine);
+	}));
+
+/** A click on a link edits it: in the Edit view, without Ctrl (⌘), unless Setting says a click opens links. */
+function linkClickEdits(event: MouseEvent): boolean {
+	return viewMode === 'Edit' && app.linkOpenFor(mouseChord(event, apple)) === undefined;
+}
+
+// a block's own text fields (a table's cell): the live editor once loaded and on, else the plain one
+host.setTextField((option) => (liveEngine && !(liveEngine instanceof Promise) && setting.get('Editor.LivePreview') !== false ? liveEngine : plainFieldEngine).create(option));
+
 const session = new EditSession(host, registry, model, {
+	liveEngine: () => (setting.get('Editor.LivePreview') === false ? undefined : loadLiveEngine()),
+	// a link in the Edit view: a click edits it, unless that click opens links (Setting → Hotkey: Ctrl+click, by default)
+	linkEdits: (event) => linkClickEdits(event),
+	// Ctrl+Z while typing: the latest step of the note's history or Setting's (a theme changed meanwhile)
+	onHistory: (kind) => history.step(kind),
 	clickToEdit: () => (setting.get('Editor.ClickToEdit') as ClickToEdit | undefined) ?? 'SingleClick',
 	readOnly: () => viewMode !== 'Edit',
 	spellcheck: () => setting.get('Text.SpellCheck') !== false,
@@ -381,6 +405,7 @@ Object.assign(
 	app,
 	installVaultOpen(app),
 	installNoteOpen(app),
+	installLinkCard(app),
 	installFileView(app),
 	installAppExtension(app),
 	installColorMenu(app),
@@ -391,6 +416,22 @@ Object.assign(
 	installTrash(app),
 );
 installMediaDrop(app);
+// text selected on the drawn page copies as the note's own text (Markdown, TeX, whole blocks), so it pastes
+// anywhere as what it is; Cut (in the Edit view) takes it out as one undo step. Its code loads when the app is idle
+let sourceCopy: typeof import('./selection-source') | undefined;
+for (const kind of ['copy', 'cut'] as const) {
+	document.addEventListener(kind, (event) => {
+		if (!sourceCopy || viewMode === 'Source' || (kind === 'cut' && viewMode !== 'Edit')) return;
+		const source = sourceCopy.selectionSource(session);
+		if (!source || !event.clipboardData) return;
+		event.preventDefault();
+		event.clipboardData.setData('text/plain', source.text);
+		if (kind === 'cut') {
+			source.cut();
+			document.getSelection()?.removeAllRanges();
+		}
+	});
+}
 installNoteTarget(app);
 installAppUpdate(app);
 // a setup just imported (the app started again with it): said so, with Undo
@@ -399,14 +440,15 @@ try {
 } catch {
 	// no session storage: nothing was imported in this tab
 }
-// typing math: the \ list, symbols and shortcuts as you type, Tab through places and cells (after the keyboard's
-// menu keys). Its code loads when a field math is typed in takes the focus, so the first start stays small
-let mathAssist: Promise<void> | undefined;
+// typing help from the modules (Math: the \ list, symbols and shortcuts as you type, Tab through places and cells),
+// after the keyboard's menu keys, in any field that says what it is for. Its code loads when such a field first
+// takes the focus, so the first start stays small
+let typingHost: Promise<void> | undefined;
 document.addEventListener(
 	'focusin',
 	(event) => {
-		if (mathAssist || !(event.target as Element | null)?.matches?.('textarea.oi-source, input.oi-plot-line')) return;
-		mathAssist = import('./math-assist').then((module) => module.installMathAssist({ setting: (id) => setting.get(id), enabled: () => registry.isEnabled('Math') }));
+		if (typingHost || !(event.target as Element | null)?.closest?.('[data-oi-typing]')) return;
+		typingHost = import('./typing-host').then((module) => module.installTypingHost({ registry, setting: (id) => setting.get(id), menu: () => registry.extension<PopupMenu>(menuExtension) }));
 	},
 	true,
 );
@@ -616,10 +658,10 @@ const startScreen = new StartScreen(element('startScreen'), {
 
 function currentSelection(): string {
 	if (viewMode === 'Source' && sourceEditor) {
-		const { selectionStart, selectionEnd, value } = sourceEditor.textarea;
-		return value.slice(selectionStart, selectionEnd);
+		const { start, end } = sourceEditor.selection();
+		return sourceEditor.text().slice(start, end);
 	}
-	const textarea = session.activeTextarea();
+	const textarea = session.activeField();
 	if (textarea) return textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
 	const selection = document.getSelection();
 	return selection && !selection.isCollapsed && noteElement.contains(selection.anchorNode) ? selection.toString() : '';
@@ -802,36 +844,76 @@ function scheduleFindRefresh(): void {
 	findTimer = setTimeout(() => findBar.refresh(), 250);
 }
 
-function openSourceEditor(): void {
+/** A Source view being made (its code loading): one at a time. */
+let sourcePending = false;
+
+/**
+ * The Source view: the live one (the live editor's code, loaded after the start), or with Live preview off the
+ * textarea one, loaded then. The note's text goes in (and the focus, with `focus`) once it is made.
+ */
+function openSourceEditor(focus = false): void {
 	const note = model();
 	if (!note) return;
-	if (!sourceEditor) {
-		sourceEditor = new SourceEditor(element('sourceHost'), {
-			onChange: (text) => {
-				const current = model();
-				if (!current) return;
-				applyingSource = true;
-				try {
-					current.setText(text, { coalesceKey: 'Source' });
-				} finally {
-					applyingSource = false;
-				}
-			},
-			onCursor: (line, column) => {
-				sourceCursor = { line, column };
-				statusBar.schedule();
-			},
-			isRawType: (type) => registry.formatOption().contentKind?.(type) === 'Raw',
-			takesArgument: (type) => registry.formatOption().argumentKey?.(type) !== undefined,
-			aliasList: () => registry.aliasState().aliasList,
-		});
+	if (sourceEditor) {
+		sourceEditor.setText(note.serialize());
+		if (focus) sourceEditor.focus();
+		return;
 	}
-	sourceEditor.setText(note.serialize());
+	const make = (Editor: new (container: HTMLElement, option: SourceEditorOption) => SourceView): void => {
+		const current = model();
+		if (sourceEditor || viewMode !== 'Source' || !current) return;
+		sourceEditor = new Editor(element('sourceHost'), sourceOption());
+		sourceEditor.setText(current.serialize());
+		if (focus) sourceEditor.focus();
+		findBar.refresh();
+		statusBar.schedule();
+	};
+	const live = setting.get('Editor.LivePreview') !== false;
+	if (live && liveModule) {
+		make(liveModule.LiveSourceEditor);
+		return;
+	}
+	if (sourcePending) return;
+	sourcePending = true;
+	const plain = (): Promise<new (container: HTMLElement, option: SourceEditorOption) => SourceView> => import('./source-editor').then((module) => module.SourceEditor);
+	const load = live ? Promise.resolve(loadLiveEngine()).then(() => liveModule!.LiveSourceEditor) : plain();
+	void load
+		.catch(plain)
+		.then(make)
+		.finally(() => (sourcePending = false));
+}
+
+function sourceOption(): SourceEditorOption {
+	return {
+		onChange: (text) => {
+			const current = model();
+			if (!current) return;
+			applyingSource = true;
+			try {
+				current.setText(text, { coalesceKey: 'Source' });
+			} finally {
+				applyingSource = false;
+			}
+		},
+		onCursor: (line, column) => {
+			sourceCursor = { line, column };
+			statusBar.schedule();
+		},
+		isRawType: (type) => registry.formatOption().contentKind?.(type) === 'Raw',
+		takesArgument: (type) => registry.formatOption().argumentKey?.(type) !== undefined,
+		aliasList: () => registry.aliasState().aliasList,
+		// Ctrl+Z in the live Source view: the note's own steps (the view shows the text they leave)
+		onHistory: (kind) => {
+			const current = model();
+			if (kind === 'Undo') current?.undo();
+			else current?.redo();
+		},
+	};
 }
 
 /** Switches between Source (the whole note as text), Edit, and Read. */
 function setView(mode: ViewMode): void {
-	if (mode === viewMode && (mode !== 'Source' || sourceEditor || !workspace.note)) {
+	if (mode === viewMode && (mode !== 'Source' || sourceEditor || sourcePending || !workspace.note)) {
 		updateHeader();
 		return;
 	}
@@ -851,10 +933,7 @@ function setView(mode: ViewMode): void {
 	hoverControl.hide();
 	element('sourceHost').hidden = mode !== 'Source';
 	noteElement.hidden = mode === 'Source';
-	if (mode === 'Source') {
-		openSourceEditor();
-		sourceEditor?.focus();
-	}
+	if (mode === 'Source') openSourceEditor(true);
 	noteHead.refresh();
 	updateHeader();
 	findBar.refresh();
@@ -1285,5 +1364,9 @@ async function boot(): Promise<void> {
 export { app };
 export const ready = boot().then(async () => {
 	await Promise.all([graphLoad, settingLoad]);
+	// the live editor, loaded while nothing else is going on, so the first click on a paragraph opens it at once
+	const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 1500));
+	if (setting.get('Editor.LivePreview') !== false) idle(() => void loadLiveEngine());
+	idle(() => void import('./selection-source').then((module) => (sourceCopy = module)));
 });
 

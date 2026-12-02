@@ -108,6 +108,19 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 			hide();
 			return;
 		}
+		// a word that stands for its source as a whole (a month's name, written 11): lit whole, or the bar at its nearer end
+		const whole = target.closest<HTMLElement>('[data-oi-whole]');
+		if (whole && piece.contains(whole)) {
+			const rect = whole.getBoundingClientRect();
+			const bar = style === 'Caret';
+			box.classList.toggle('caret', bar);
+			box.style.left = `${bar ? (point.x < rect.left + rect.width / 2 ? rect.left : rect.right) - 1 : rect.left}px`;
+			box.style.top = `${rect.top}px`;
+			box.style.width = `${bar ? 2 : rect.width}px`;
+			box.style.height = `${rect.height}px`;
+			box.hidden = false;
+			return;
+		}
 		const caret = caretAt(point.x, point.y);
 		if (!caret || caret.node.nodeType !== Node.TEXT_NODE || !piece.contains(caret.node)) {
 			hide();
