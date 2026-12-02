@@ -293,8 +293,12 @@ test('a click on an empty part of a table picks the table as a block: Ctrl+/ sho
 	await page.waitForTimeout(1200);
 	const table = page.locator('#note > .oi-frame[data-oi-type="Table"]').last();
 	await table.scrollIntoViewIfNeeded();
-	const bar = (await table.locator('.oi-table-bar-space').boundingBox())!;
-	const onBar = async () => page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+	// the bar's empty middle, measured at each click (a look at the Source view draws the note again, and the bar
+	// may not be where it was)
+	const onBar = async () => {
+		const bar = (await table.locator('.oi-table-bar-space').boundingBox())!;
+		await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+	};
 	// the bar's empty middle: the table picked; Ctrl+/ shows it as text
 	await onBar();
 	await expect(table).toHaveAttribute('data-oi-selected', '');

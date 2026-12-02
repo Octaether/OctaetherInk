@@ -22,7 +22,7 @@
 
 ![A note about the SN2 reaction in a vault: file sidebar, properties at the top, a callout, and an electron-pushing mechanism](doc/Edit.png)
 
-> **Current version: 1.4.0**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
+> **Current version: 1.4.1**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
 
 ## Contents
 
