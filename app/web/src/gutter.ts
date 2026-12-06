@@ -14,8 +14,9 @@
 //                    edge of a column, a new column beside it. A column left empty goes, and a grid of one
 //                    column becomes its blocks again. Only where blocks flow: not on a Board or an arrow
 //   on a Board       a block on a Board (or on a page that is a Board) moves where it is dropped (its X and
-//                    Y), as it follows the pointer; text on an arrow dropped on its Board leaves the arrow
-//   on a Masonry     cards go before or after the card nearest the pointer
+//                    Y), as it follows the pointer; one from the document goes on it where it is let go. Text let
+//                    go near an arrow goes along it (its middle pulls; Ctrl: anywhere), away from it leaves it
+//   on a Masonry     an empty slot as big as the card shows where it goes; the other cards make room
 //
 //   where it drops   found from the pointer's height alone (the pointer can be anywhere left or
 //                    right of the text); move right over a block to drop inside it
@@ -27,8 +28,11 @@ import { type EditSession, sourceOffsetAtPoint } from '@octaether/core-edit';
 import { type BlockNode, formatInline } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 import { type RenderHost, readLayout } from '@octaether/core-render';
-import { type DragOut, type DropText, dropTextEvent, selectBlockEvent } from '@octaether/core-sdk';
-import { boardLayoutEvent } from '@octaether/module-board';
+import { type DragOut, type DropText, dropTextEvent, lazyCode, selectBlockEvent } from '@octaether/core-sdk';
+import { areaZoom, arrowAt, boardLayoutEvent, settleLabel, spotOf } from '@octaether/module-board';
+
+/** The changes a drop on a Board makes (the Board's tools make the same). */
+const toolCode = lazyCode(() => import('@octaether/module-board/tool'));
 
 export interface GutterOption {
 	host: RenderHost;
@@ -43,12 +47,13 @@ export interface GutterOption {
 	onMenu(key: string, x: number, y: number): void;
 }
 
-type DropMode = 'Before' | 'After' | 'Into' | 'First' | 'Left' | 'Right' | 'Move' | 'Inline' | 'Cell';
+type DropMode = 'Before' | 'After' | 'Into' | 'First' | 'Left' | 'Right' | 'Move' | 'Place' | 'Inline' | 'Cell' | 'Merge';
 /**
- * `across`: before or after a card on a Masonry Board (the line stands beside it). `Inline`: into a paragraph's
+ * `across`: before or after a card on a Masonry Board (a slot shows there), in that `column` at that `index`. `Place`: onto a free Board it isn't on yet,
+ * at the pointer (`key` the Board's, '' the note). `Inline`: into a paragraph's
  * text at `offset` (its source), the bar drawn at `bar`. `Cell`: onto `cell` (a table's), filled with `grid`.
  */
-type Drop = { mode: DropMode; key: string; across?: boolean; offset?: number; bar?: { left: number; top: number; height: number }; cell?: HTMLElement; grid?: string[][] };
+type Drop = { mode: DropMode; key: string; across?: boolean; column?: number; index?: number; offset?: number; bar?: { left: number; top: number; height: number }; cell?: HTMLElement; grid?: string[][]; area?: HTMLElement };
 
 /**
  * What one block is as a cell's text: a paragraph its text, a one-line block `Image: a.png`, Math or Chem
@@ -76,7 +81,7 @@ function cellGridOf(nodeList: readonly BlockNode[]): string[][] | undefined {
 }
 
 /** Properties that place a block in a fixed container; a block moved where blocks flow loses them. */
-const placeKeyList = ['X', 'Y', 'Near', 'Side', 'Gap', 'At', 'Rotate', 'Layer'];
+const placeKeyList = ['X', 'Y', 'Near', 'Side', 'Gap', 'At', 'Rotate', 'Layer', 'Lane'];
 
 export function setupGutter(option: GutterOption): { hide(): void; refresh(): void; /** A block moving a part of itself (a plot's line). */ innerDrag(): boolean } {
 	const { host } = option;
@@ -135,6 +140,17 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	 */
 	const showBox = (key: string | undefined, strong: boolean): void => {
 		const frame = key ? host.frameOf(key) : undefined;
+		// a tool that draws is picked: a press is the tool's, so no block offers itself
+		const tool = document.documentElement.dataset.oiTool;
+		if (tool && tool !== 'Select') {
+			box.hidden = true;
+			return;
+		}
+		// on a Board while its tools show, what is picked has the tools' own box (Alt still shows this one)
+		if (!strong && frame?.parentElement?.closest('.oi-board-area') && document.documentElement.dataset.oiTool) {
+			box.hidden = true;
+			return;
+		}
 		if (!key || !frame || option.readOnly() || frame.hasAttribute('data-oi-editing') || document.body.classList.contains('dragging')) {
 			box.hidden = true;
 			return;
@@ -228,7 +244,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (!frame || option.readOnly()) return;
 		hoverKey = key;
 		showBox(key, false);
-		if (!option.showHandle()) {
+		if (!option.showHandle() || (document.documentElement.dataset.oiTool && frame.parentElement?.closest('.oi-board-area'))) {
 			gutter.hidden = true;
 			return;
 		}
@@ -418,6 +434,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	let dragKey: string | undefined;
 	let dragging = false;
 	let start = { x: 0, y: 0 };
+	/** Where the block picked up was then. */
+	let startRect: DOMRect | undefined;
 	let last = { x: 0, y: 0 };
 	let drop: Drop | undefined;
 	let ghost: HTMLElement | undefined;
@@ -486,22 +504,44 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		const area = document
 			.elementsFromPoint(x, y)
 			.map((element) => element.closest<HTMLElement>('.oi-masonry'))
-			.find((element): element is HTMLElement => element !== null && host.root.contains(element) && !dragFrame?.contains(element));
-		if (!area) return undefined;
-		let best: { frame: HTMLElement; distance: number } | undefined;
-		for (const frame of area.querySelectorAll<HTMLElement>(':scope > .oi-frame')) {
-			if (frame === dragFrame) continue;
-			const rect = frame.getBoundingClientRect();
-			const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
-			const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
-			const distance = Math.hypot(dx, dy);
-			if (!best || distance < best.distance) best = { frame, distance };
+			.find((element): element is HTMLElement => element !== null && host.root.contains(element) && !dragFrame?.contains(element))
+			// a note that is a wall: below and beside its cards is still the wall
+			?? (rootLayout().masonry && inside(visibleRect(host.root) as DOMRect, x, y) ? host.root : undefined);
+		if (!area || (dragKey && model.get(dragKey)?.type === 'Column')) return undefined;
+		const wall = wallOf(area);
+		const cardList = wall.columnList.flat();
+		if (cardList.length === 0) return undefined;
+		const rect = area.getBoundingClientRect();
+		const column = Math.max(0, Math.min(wall.columnList.length - 1, Math.floor((x - rect.left + wall.gap / 2) / (wall.width + wall.gap))));
+		// its place in that column: where the empty slot's top would be nearest to the pointer. Reckoned from the cards' own
+		// heights, not from where they stand now, so a card that makes room doesn't change the answer
+		const list = wall.columnList[column]!;
+		let top = rect.top;
+		let best = { index: 0, distance: Infinity };
+		for (let index = 0; index <= list.length; index++) {
+			const distance = Math.abs(top + 24 - y);
+			if (distance < best.distance) best = { index, distance };
+			if (index < list.length) top += host.frameOf(list[index]!)!.offsetHeight + wall.gap;
 		}
-		if (!best) return undefined;
-		const key = best.frame.dataset.oiKey!;
-		if (!model.get(key) || (dragKey && model.get(dragKey)?.type === 'Column')) return undefined;
-		const rect = best.frame.getBoundingClientRect();
-		return { mode: x < (rect.left + rect.right) / 2 ? 'Before' : 'After', key, across: true };
+		const next = list[best.index];
+		return { mode: next ? 'Before' : 'After', key: next ?? list.at(-1) ?? cardList.at(-1)!, across: true, area, column, index: best.index };
+	};
+
+	/** A Masonry wall as it stands: its cards column by column (without the one dragged), how wide a column is, the gap. */
+	const wallOf = (area: HTMLElement): { columnList: string[][]; width: number; gap: number } => {
+		const [count, width, gap] = (area.dataset.oiWall ?? '1 240 12').split(' ').map(Number) as [number, number, number];
+		const columnList = Array.from({ length: count }, (): string[] => []);
+		for (const frame of area.querySelectorAll<HTMLElement>(':scope > .oi-frame')) if (frame.dataset.oiKey !== dragKey) columnList[Math.min(count - 1, Number(frame.dataset.oiColumn) || 0)]!.push(frame.dataset.oiKey!);
+		return { columnList, width, gap };
+	};
+
+	/** The free Board (not its own) under the pointer that a block from elsewhere can go on, at that place. */
+	const otherBoardAt = (x: number, y: number): Drop | undefined => {
+		const dragFrame = dragKey ? host.frameOf(dragKey) : undefined;
+		const area = document.elementFromPoint(x, y)?.closest<HTMLElement>('.oi-board-area');
+		const key = area === host.root ? '' : area?.closest<HTMLElement>('.oi-frame')?.dataset.oiKey;
+		if (!area || key === undefined || !host.root.contains(area) || dragFrame?.contains(area)) return undefined;
+		return { mode: 'Place', key, area };
 	};
 
 	/** A place in a paragraph's text under the point (not near its edges, where a drop goes beside it), and its bar. */
@@ -537,12 +577,23 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		return grid && key ? { mode: 'Cell', key, cell, grid } : undefined;
 	};
 
+	/** A block's body with another let go onto it, when its type takes that kind (a Property block, a plot). */
+	const joinedBody = (key: string, dropped: { type: string; body: string }): string | undefined => {
+		const into = option.model()?.get(key);
+		return into ? host.registry.blockType(into.type)?.join?.(into.body, dropped) : undefined;
+	};
+
 	const target = (x: number, y: number): Drop | undefined => {
 		const model = option.model();
 		if (!model || (!dragKey && !carry)) return undefined;
 		// onto a table's cell: what is dragged fills it (and the cells from there, for several)
 		const onCell = cellAt(x, y);
 		if (onCell) return onCell;
+		// onto a block that takes it (rows onto a Property block, an equation onto a plot): it joins it
+		const moving = dragKey ? model.get(dragKey) : carry?.nodeList.length === 1 ? carry.nodeList[0] : undefined;
+		const over = moving ? document.elementFromPoint(x, y)?.closest<HTMLElement>('.oi-frame') : undefined;
+		const overKey = over?.dataset.oiKey;
+		if (moving && overKey && overKey !== dragKey && host.root.contains(over!) && joinedBody(overKey, moving) !== undefined) return { mode: 'Merge', key: overKey };
 		// a block on a free Board moves on it (first: the block itself is under the pointer)
 		const board = dragKey ? freeBoardOf(dragKey) : undefined;
 		// a Board's box is tight around what's on it, so moving a block out past its edge (to grow it) stays a move:
@@ -557,6 +608,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		}
 		const masonry = masonryAt(x, y);
 		if (masonry) return masonry;
+		const other = otherBoardAt(x, y);
+		if (other) return other;
 		// something handed over that can sit in a sentence ({Chem: …}): into a paragraph's text, where it is let go
 		const inText = carry?.inline !== undefined ? inlineAt(x, y) : undefined;
 		if (inText) return inText;
@@ -592,12 +645,42 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		return { mode: 'After', key };
 	};
 
+	/** On a Masonry wall, an empty place as big as the card, where it goes; the wall lays itself out around it (board.ts). */
+	let slotArea: HTMLElement | undefined;
+	const showSlot = (value: Drop | undefined): void => {
+		const text = value ? `${value.column ?? 0}|${value.mode === 'Before' ? value.key : ''}|${slotHeight(value.area!)}|${dragKey ?? ''}` : undefined;
+		if (slotArea && slotArea !== value?.area) {
+			delete slotArea.dataset.oiSlot;
+			slotArea.dispatchEvent(new CustomEvent(boardLayoutEvent));
+		}
+		slotArea = value?.area;
+		if (!slotArea || slotArea.dataset.oiSlot === text) return;
+		slotArea.dataset.oiSlot = text!;
+		slotArea.dispatchEvent(new CustomEvent(boardLayoutEvent));
+	};
+	const slotHeight = (area: HTMLElement): number => {
+		// (the same all through the drag)
+		const frame = dragKey ? host.frameOf(dragKey) : undefined;
+		const card = area.querySelector<HTMLElement>(':scope > .oi-frame');
+		if (!frame) return 64;
+		// a card of this wall is as high as it is; another block's words take about the same room in a column
+		if (frame.parentElement === area || !card) return frame.offsetHeight;
+		return Math.max(48, Math.min(420, Math.round((frame.offsetHeight * frame.offsetWidth) / Math.max(80, card.offsetWidth)) + 24));
+	};
+
 	const showDrop = (value: Drop | undefined): void => {
 		drop = value;
-		for (const element of host.root.querySelectorAll('.oi-drop-into, .oi-drop-cell')) element.classList.remove('oi-drop-into', 'oi-drop-cell');
-		// on its Board, the block itself follows the pointer
-		if (!value || value.mode === 'Move') {
+		for (const element of host.root.querySelectorAll('.oi-drop-into, .oi-drop-cell, .oi-arrow-near')) element.classList.remove('oi-drop-into', 'oi-drop-cell', 'oi-arrow-near');
+		showSlot(value?.across ? value : undefined);
+		// on its Board, the block itself follows the pointer; on another, its copy does
+		if (value?.mode === 'Merge') {
 			dropLine.hidden = true;
+			host.frameOf(value.key)?.classList.add('oi-drop-into');
+			return;
+		}
+		if (!value || value.mode === 'Move' || value.mode === 'Place' || value.across) {
+			dropLine.hidden = true;
+			if (value?.mode === 'Place') (value.key === '' ? undefined : host.frameOf(value.key))?.classList.add('oi-drop-into');
 			return;
 		}
 		// onto a cell: the cell outlined
@@ -625,10 +708,10 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		const rect = frame.getBoundingClientRect();
 		const content = firstLineRect(frame);
 		dropLine.hidden = false;
-		const standing = value.mode === 'Left' || value.mode === 'Right' || value.across === true;
+		const standing = value.mode === 'Left' || value.mode === 'Right';
 		dropLine.classList.toggle('drop-line-side', standing);
 		if (standing) {
-			const before = value.mode === 'Left' || value.mode === 'Before';
+			const before = value.mode === 'Left';
 			dropLine.style.left = `${before ? rect.left - 6 : rect.right + 3}px`;
 			dropLine.style.top = `${rect.top}px`;
 			dropLine.style.width = '3px';
@@ -637,7 +720,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			const cutTop = Math.max(0, clip.top - rect.top);
 			const cutBottom = Math.max(0, rect.top + Math.max(24, rect.height) - clip.bottom);
 			dropLine.style.clipPath = cutTop || cutBottom ? `inset(${cutTop}px 0 ${cutBottom}px 0)` : '';
-			if (!value.across) frame.classList.add('oi-drop-into');
+			frame.classList.add('oi-drop-into');
 			return;
 		}
 		dropLine.style.height = '';
@@ -657,8 +740,14 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		dropLine.hidden = top < clip.top - 2 || top > clip.bottom;
 	};
 
-	/** The zoom a Board's area has when it shrinks to fit its column. */
-	const zoomOf = (area: HTMLElement): number => Number.parseFloat(area.style.zoom || '1') || 1;
+	/** The arrow a text dragged on its Board would go along, let go now: the nearest to its middle, or under the pointer. */
+	const arrowNear = (key: string, area: HTMLElement, frame: HTMLElement, point: { x: number; y: number }): ReturnType<typeof arrowAt> => {
+		const node = option.model()?.get(key);
+		if (node?.type !== 'Text') return undefined;
+		const rect = frame.getBoundingClientRect();
+		const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+		return arrowAt(area, middle, 0.75 + rect.height / 2 / (16 * areaZoom(area))) ?? arrowAt(area, point, 0.5);
+	};
 
 	const moveGhost = (x: number, y: number): void => {
 		if (ghost) ghost.style.transform = `translate(${x + 14}px, ${y + 10}px)`;
@@ -667,11 +756,14 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		if (!frame) return;
 		const moving = drop?.mode === 'Move';
 		const board = dragKey ? freeBoardOf(dragKey) : undefined;
-		const zoom = moving ? zoomOf(board?.area ?? frame) : 1;
+		// (on a page the block's scale is its transform's, so it moves in the page's px)
+		const zoom = moving && !frame.dataset.oiPageScale ? areaZoom(board?.area ?? frame) : 1;
 		const was = frame.style.translate;
 		frame.style.translate = moving ? `${(x - start.x) / zoom}px ${(y - start.y) / zoom}px` : '';
 		if (ghost) ghost.hidden = moving;
 		frame.classList.toggle('oi-board-moving', moving);
+		const near = moving && board && dragKey ? arrowNear(dragKey, board.area, frame, { x, y }) : undefined;
+		if (near) host.frameOf(near.key)?.classList.add('oi-arrow-near');
 		// arrows to it and blocks next to it follow, once a frame; the Board holds still meanwhile (data-oi-hold),
 		// so the block stays under the pointer
 		if (board && (moving || was !== '')) {
@@ -700,6 +792,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	const begin = (): void => {
 		dragging = true;
 		box.hidden = true;
+		if (dragKey && host.root.querySelector('.oi-board-area, .oi-masonry')) toolCode.soon();
 		const frame = dragKey ? host.frameOf(dragKey) : undefined;
 		frame?.classList.add('oi-dragging');
 		document.body.classList.add('dragging');
@@ -709,7 +802,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 			shown = frame.cloneNode(true) as HTMLElement;
 			shown.classList.remove('oi-dragging');
 			shown.removeAttribute('data-oi-key');
-			shown.style.translate = '';
+			// (on a Board or a wall it stands at its place there)
+			Object.assign(shown.style, { translate: '', position: 'static', transform: '', visibility: '' });
 			for (const element of shown.querySelectorAll('[data-oi-key]')) element.removeAttribute('data-oi-key');
 		}
 		if (shown) {
@@ -734,6 +828,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		dragKey = key;
 		dragging = false;
 		start = { x: event.clientX, y: event.clientY };
+		startRect = host.frameOf(key)?.getBoundingClientRect();
 		last = start;
 		window.addEventListener('pointermove', onPressMove, true);
 		window.addEventListener('pointerup', finish, true);
@@ -764,6 +859,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		const dragFrame = host.frameOf(key);
 		const frameRect = dragFrame?.getBoundingClientRect();
 		const moved = dragFrame !== undefined && dragFrame.style.translate !== '';
+		const ownBoard = freeBoardOf(key);
+		const joined = moved && ownBoard && dragFrame ? arrowNear(key, ownBoard.area, dragFrame, { x: event.clientX, y: event.clientY }) : undefined;
 		cancelAnimationFrame(layoutFrame);
 		if (dragFrame) {
 			dragFrame.style.translate = '';
@@ -777,6 +874,14 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		ghost?.remove();
 		ghost = undefined;
 		const place = drop;
+		// the wall as it would be with the card in it, and how high each card is, before the slot goes
+		const wall = place?.across && place.area && place.column !== undefined ? wallOf(place.area) : undefined;
+		const wallHeight = new Map(wall?.columnList.flat().map((card) => [card, host.frameOf(card)?.offsetHeight ?? 0]));
+		if (wall && place?.area) {
+			wallHeight.set(key, slotHeight(place.area));
+			wall.columnList = wall.columnList.map((list) => list.filter((card) => card !== key));
+			wall.columnList[place.column!]!.splice(place.index!, 0, key);
+		}
 		showDrop(undefined);
 		// once the drop is in (or nothing was dropped), the Board settles and its arrows go where the block is
 		const board = freeBoardOf(key)?.area;
@@ -798,29 +903,73 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		try {
 			if (place.mode === 'Move') {
 				const board = freeBoardOf(key);
-				const zoom = board ? zoomOf(board.area) : 1;
-				if (model.parentOf(key)?.type === 'Arrow' && board && frameRect) {
-					// text on an arrow dropped on the Board: free text where it was let go
-					const areaRect = board.area.getBoundingClientRect();
-					const shiftX = Number(board.area.dataset.oiShiftX ?? 0);
-					const shiftY = Number(board.area.dataset.oiShiftY ?? 0);
-					const x = Math.round(((frameRect.left - areaRect.left) / zoom + shiftX) * 10) / 10;
-					const y = Math.round(((frameRect.top - areaRect.top) / zoom + shiftY) * 10) / 10;
+				if (!board || !frameRect) return;
+				const free = event.ctrlKey || event.metaKey;
+				const boardKey = board.key === '' ? null : board.key;
+				const spot = spotOf(board.area, boardKey, { x: frameRect.left, y: frameRect.top + frameRect.height / 2 });
+				void toolCode.load().then((code) => {
+					if (joined) {
+						const label = settleLabel(model.get(joined.key)!.property, joined, model.parentOf(key)?.key === joined.key, free);
+						code.attachText(model, key, joined.key, label.side, label.at);
+					}
+					// text taken off its arrow: free text where it was let go
+					else if (model.parentOf(key)?.type === 'Arrow') code.detachText(model, key, spot, spot.toBoard({ x: frameRect.left, y: frameRect.top }));
+					else {
+						const held = { key, rect: startRect ?? frameRect, spot: spotOf(board.area, boardKey, startRect ? { x: startRect.left, y: startRect.top + startRect.height / 2 } : start), at: { x: 0, y: 0 } };
+						const node = model.get(key)!;
+						held.at = typeof node.property.get('X') === 'number' || typeof node.property.get('Y') === 'number' ? { x: Number(node.property.get('X') ?? 0), y: Number(node.property.get('Y') ?? 0) } : held.spot.toBoard({ x: held.rect.left, y: held.rect.top });
+						code.transformBlock(model, [held], code.matrixOf({ x: 0, y: 0 }, 0, 1, { x: event.clientX - start.x, y: event.clientY - start.y }), () => spot);
+					}
+				});
+				return;
+			}
+			if (place.mode === 'Place' && place.area) {
+				// a block of the document put on a Board: at the pointer, as wide as it was; one step, so Ctrl+Z puts it back
+				const at = { x: event.clientX, y: event.clientY };
+				const spot = spotOf(place.area, place.key === '' ? null : place.key, at);
+				const point = spot.toBoard(at);
+				const width = dragFrame?.offsetWidth;
+				void toolCode.load().then((code) => {
+					const from = model.parentOf(key)?.key;
 					model.transact(() => {
-						model.move(key, board.key === '' ? null : board.key, model.get(board.key)?.childList.at(-1)?.key ?? model.document.itemList.at(-1)?.key ?? null);
-						for (const name of ['Side', 'At']) model.setProperty(key, name, undefined);
-						model.setProperty(key, 'X', x);
-						model.setProperty(key, 'Y', y);
+						code.moveToBoard(model, key, spot, point, width);
+						tidyColumn(model, from);
+						tidyGrid(model, from);
 					});
-					return;
-				}
-				moveOnBoard(model, key, (event.clientX - start.x) / zoom, (event.clientY - start.y) / zoom);
+					option.session.select(key);
+				});
 				return;
 			}
 			if (place.mode === 'Cell') {
 				const copy = event.ctrlKey || event.metaKey;
 				model.transact(() => {
 					if (dropOnCell(place, copy) && !copy) model.delete(key);
+				});
+				return;
+			}
+			if (place.mode === 'Merge') {
+				const from = model.get(key);
+				const next = from && joinedBody(place.key, from);
+				if (next !== undefined) {
+					model.transact(() => {
+						model.setBody(place.key, next);
+						model.delete(key);
+					});
+					option.session.select(place.key);
+				}
+				return;
+			}
+			if (wall) {
+				const from = model.parentOf(key)?.key;
+				const wallKey = place.area === host.root ? null : (place.area!.closest<HTMLElement>('.oi-frame')?.dataset.oiKey ?? null);
+				void toolCode.load().then((code) => {
+					model.transact(() => {
+						code.placeCard(model, wallKey, key, wall.columnList, (card) => wallHeight.get(card) ?? 0, wall.gap);
+						tidyColumn(model, from);
+						tidyGrid(model, from);
+						tidyPlace(model, key, (type) => fixedType(type), fixedType(rootLayout().type));
+					});
+					option.session.select(key);
 				});
 				return;
 			}
@@ -908,6 +1057,31 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		window.setTimeout(() => (swallowClick = false), 0);
 		const model = option.model();
 		if (!model || !place || place.mode === 'Move' || event.type === 'pointercancel') return;
+		// onto a block that takes it: it joins it, taken out of where it was in the same step
+		if (place.mode === 'Merge') {
+			const next = joinedBody(place.key, handed.nodeList[0]!);
+			if (next !== undefined) {
+				model.transact(() => {
+					model.setBody(place.key, next);
+					handed.take();
+				});
+				option.session.select(place.key);
+			}
+			return;
+		}
+		// onto a free Board: at the pointer, taken out of what it came from in the same step
+		if (place.mode === 'Place' && place.area) {
+			const at = { x: event.clientX, y: event.clientY };
+			const spot = spotOf(place.area, place.key === '' ? null : place.key, at);
+			const copied = event.ctrlKey || event.metaKey;
+			void toolCode.load().then((code) =>
+				model.transact(() => {
+					code.placeOnBoard(model, spot, spot.toBoard(at), handed.nodeList);
+					if (!copied) handed.take();
+				}),
+			);
+			return;
+		}
 		// Ctrl held: what it came from keeps it (a copy)
 		const copy = event.ctrlKey || event.metaKey;
 		// onto a cell: it fills it; what it came from is taken out (cells cleared), unless Ctrl copies
@@ -1090,7 +1264,8 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		},
 		{ passive: false },
 	);
-	host.root.addEventListener(
+	// (on the document: a drag may end beside or below the blocks, where a click would start a new one)
+	document.addEventListener(
 		'click',
 		(event) => {
 			if (!swallowClick) return;
@@ -1160,21 +1335,6 @@ function slotOf(model: NoteModel, place: Drop): { parentKey: string | null; afte
 	if (place.mode === 'First') return { parentKey: place.key, afterKey: null };
 	const where = model.placeOf(place.key);
 	return { parentKey: where.parentKey, afterKey: place.mode === 'Before' ? (where.index > 0 ? where.list[where.index - 1]!.key : null) : place.key };
-}
-
-/** Moves a block on a Board by (dx, dy) px: its X and Y, and the ends of an arrow that are points. */
-function moveOnBoard(model: NoteModel, key: string, dx: number, dy: number): void {
-	const node = model.get(key);
-	if (!node || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) return;
-	const round = (value: number): number => Math.round(value * 10) / 10;
-	const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-	model.transact(() => {
-		for (const [name, delta] of [['X', dx], ['Y', dy]] as const) if (node.property.has(name) || node.type !== 'Arrow') model.setProperty(key, name, round(number(node.property.get(name)) + delta));
-		for (const name of ['From', 'To']) {
-			const value = node.property.get(name);
-			if (Array.isArray(value) && value.length === 2) model.setProperty(key, name, [round(number(value[0]) + dx), round(number(value[1]) + dy)]);
-		}
-	});
 }
 
 /** A block moved where blocks flow loses its place on a Board or an arrow (X, Y, Side, At…). */

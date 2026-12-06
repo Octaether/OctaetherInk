@@ -1,0 +1,19 @@
+{
+	"name": "@octaether/module-ink",
+	"version": "1.5.0",
+	"private": true,
+	"description": "OI Ink module: handwriting kept as text, a pen with pressure, an eraser, a lasso, and writing areas",
+	"license": "MIT",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"dependencies": {
+		"@octaether/core-format": "*",
+		"@octaether/core-model": "*",
+		"@octaether/core-sdk": "*",
+		"@octaether/module-board": "*",
+		"pdf-lib": "1.17.1"
+	}
+}

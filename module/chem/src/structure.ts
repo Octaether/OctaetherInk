@@ -291,15 +291,22 @@ export type RingPlace = { kind: 'Point'; point: Point } | { kind: 'Atom'; id: nu
  * (fused, on the side with more room). Aromatic rings get alternating double bonds that fit their
  * neighbours. Existing atoms at the same spot are reused. Returns the ring's atom IDs.
  */
-export function addRing(graph: DrawGraph, size: number, aromatic: boolean, place: RingPlace): number[] {
+export function addRing(graph: DrawGraph, size: number, aromatic: boolean, place: RingPlace, side = 1): number[] {
 	const step = 360 / size;
+	if (place.kind === 'Bond') {
+		// a ring on a bond is as big as the bond
+		const bond = graph.bondList.find((item) => item.id === place.id);
+		const a = bond && atomById(graph, bond.from);
+		const b = bond && atomById(graph, bond.to);
+		if (a && b) side = Math.hypot(b.x - a.x, b.y - a.y) || side;
+	}
 	const rotateAround = (point: Point, center: Point, degree: number): Point => {
 		const radian = (degree * Math.PI) / 180;
 		const dx = point.x - center.x;
 		const dy = point.y - center.y;
 		return { x: center.x + dx * Math.cos(radian) - dy * Math.sin(radian), y: center.y + dx * Math.sin(radian) + dy * Math.cos(radian) };
 	};
-	const radius = 1 / (2 * Math.sin(Math.PI / size));
+	const radius = side / (2 * Math.sin(Math.PI / size));
 	let pointList: Point[];
 	let shared: DrawBond | undefined;
 	if (place.kind === 'Point') {
@@ -321,7 +328,7 @@ export function addRing(graph: DrawGraph, size: number, aromatic: boolean, place
 		const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 		const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
 		const normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
-		const apothem = 1 / (2 * Math.tan(Math.PI / size));
+		const apothem = side / (2 * Math.tan(Math.PI / size));
 		const crowd = (sign: number): number => {
 			const center = { x: middle.x + normal.x * apothem * sign, y: middle.y + normal.y * apothem * sign };
 			return graph.atomList.reduce((sum, atom) => sum + 1 / Math.max((atom.x - center.x) ** 2 + (atom.y - center.y) ** 2, 0.05), 0);
@@ -332,7 +339,11 @@ export function addRing(graph: DrawGraph, size: number, aromatic: boolean, place
 		const turn = Math.hypot(rotateAround(a, center, step).x - b.x, rotateAround(a, center, step).y - b.y) < 1e-6 ? step : -step;
 		pointList = Array.from({ length: size }, (_, index) => rotateAround(a, center, index * turn));
 	}
-	const idList = pointList.map((point) => (nearestAtom(graph, point, 0.25) ?? addAtom(graph, point.x, point.y)).id);
+	// in empty space it is a ring by itself, whatever is near; on an atom or a bond its corners join atoms that are just
+	// where they go (a fused system closing), never ones off to the side: it stays regular
+	const own = [...graph.atomList];
+	const joined = (point: Point): DrawAtom | undefined => (place.kind === 'Point' ? undefined : own.find((atom) => Math.hypot(atom.x - point.x, atom.y - point.y) < 0.15 * side));
+	const idList = pointList.map((point) => (joined(point) ?? addAtom(graph, point.x, point.y)).id);
 	const ringBondList: DrawBond[] = [];
 	for (let index = 0; index < size; index++) {
 		const a = idList[index]!;

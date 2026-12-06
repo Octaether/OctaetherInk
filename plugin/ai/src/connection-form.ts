@@ -35,7 +35,7 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 	/** Draws the form; `keepTyped` keeps what is typed and not saved yet (false after Save, Forget, another provider). */
 	const draw = (keepTyped = true): void => {
 		stopCombo?.();
-		const typed = keepTyped && drawnProvider === providerName ? { key: field('oi-ai-key')?.value, model: field('oi-ai-model')?.value, address: field('oi-ai-address')?.value } : undefined;
+		const typed = keepTyped && drawnProvider === providerName ? { key: field('oi-ai-key')?.value, model: field('oi-ai-model')?.value, read: field('oi-ai-read')?.value, address: field('oi-ai-address')?.value } : undefined;
 		drawnProvider = providerName;
 		const provider = providerOf(providerName);
 		const kept = connectionOf(provider.name);
@@ -53,6 +53,10 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 			}${provider.keyUrl ? `<a href="${escapeHtml(provider.keyUrl)}" target="_blank" rel="noopener noreferrer">${t('Get a key')}</a>` : ''}</div>` +
 			`<label for="oi-ai-model">${t('Model')}</label><div class="oi-ai-field"><input id="oi-ai-model" value="${escapeHtml(kept.model)}" placeholder="${t('Choose from the list, or type its name')}" spellcheck="false" autocomplete="off"><button type="button" class="oi-ai-button" data-action="Model" title="${t('Asks the provider which models this key can use; also a test that the key works')}">${t('List models')}</button></div>` +
 			`<label>${t('Effort')}</label><div class="oi-ai-field"><button type="button" class="oi-ai-pick" data-action="Effort">${escapeHtml(t(effortTitle[effort]))}${mark.Chevron}</button><span class="oi-ai-hint">${escapeHtml(t('How long the model thinks before it answers. Default: the model’s own.'))}</span></div>` +
+			// what reads handwriting, while the Ink module is on (its Convert): a field as the model's, empty for the chat's
+			(context.feature('Ink')
+				? `<label for="oi-ai-read">${t('Model for Convert')}</label><div class="oi-ai-field oi-ai-wrap"><input id="oi-ai-read" value="${escapeHtml(kept.readModel ?? provider.readModel ?? '')}" placeholder="${t('The same as the chat')}" spellcheck="false" autocomplete="off"><span class="oi-ai-hint">${escapeHtml(t('Reads handwriting when strokes are converted. A small, quick one is enough.'))}</span></div>`
+				: '') +
 			`<p class="oi-ai-note">${escapeHtml(
 				provider.local
 					? t('The model runs on this computer, so nothing you write leaves it.')
@@ -65,13 +69,22 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 		if (typed?.model !== undefined) modelField.value = typed.model;
 		if (typed?.key !== undefined && field('oi-ai-key')) field('oi-ai-key')!.value = typed.key;
 		if (typed?.address !== undefined && field('oi-ai-address')) field('oi-ai-address')!.value = typed.address;
-		stopCombo = comboField(menu(), modelField, {
-			openOnFocus: true,
-			itemList: () => (connectionOf(provider.name).modelList ?? []).map((item) => ({ title: item.id, ...(item.title !== item.id ? { hint: modelTitle({ model: item.id, modelList: [item] }) } : {}) })),
-			onPick: (model) => {
-				modelField.value = model;
-			},
-		});
+		const modelCombo = (input: HTMLInputElement): (() => void) =>
+			comboField(menu(), input, {
+				openOnFocus: true,
+				itemList: () => (connectionOf(provider.name).modelList ?? []).map((item) => ({ title: item.id, ...(item.title !== item.id ? { hint: modelTitle({ model: item.id, modelList: [item] }) } : {}) })),
+				onPick: (model) => {
+					input.value = model;
+				},
+			});
+		const readField = field('oi-ai-read');
+		if (readField && typed?.read !== undefined) readField.value = typed.read;
+		const stopRead = readField && modelCombo(readField);
+		const stopModel = modelCombo(modelField);
+		stopCombo = () => {
+			stopModel();
+			stopRead?.();
+		};
 		field('oi-ai-key')?.addEventListener('change', () => {
 			if (modelField.value.trim() === '' && field('oi-ai-key')!.value.trim() !== '') void loadModel();
 		});
@@ -84,6 +97,9 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 		const kept = connectionOf(provider.name);
 		const model = field('oi-ai-model')!.value.trim();
 		const typedKey = field('oi-ai-key')?.value.trim();
+		// (the provider's own small one is kept as no choice, so it follows the provider)
+		const read = field('oi-ai-read')?.value.trim();
+		const readModel = read === undefined ? kept.readModel : read === (provider.readModel ?? '') ? undefined : read;
 		const listed = kept.modelList?.find((item) => item.id === model);
 		return {
 			...kept,
@@ -92,6 +108,7 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 			model,
 			baseUrl: (field('oi-ai-address')?.value ?? provider.baseUrl).trim(),
 			effort,
+			readModel,
 			...(listed?.outputLimit !== undefined ? { outputLimit: listed.outputLimit } : model !== kept.model ? { outputLimit: undefined } : {}),
 		};
 	};
@@ -200,3 +217,4 @@ export function mountConnectionForm(context: HostContext, element: HTMLElement, 
 		element.innerHTML = '';
 	};
 }
+

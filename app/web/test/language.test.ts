@@ -151,7 +151,7 @@ describe('language', () => {
 		document.querySelector<HTMLButtonElement>('.theme-editor-nav [data-part="Type"]')!.click();
 		await settle(2);
 		// each language is listed under its own name, whatever language is shown
-		expect([...document.querySelectorAll('.setting-body [data-language] option')].map((option) => option.textContent)).toEqual(['跟随系统 (English)', 'English', '简体中文']);
+		expect([...document.querySelectorAll('.theme-language [data-language] option')].map((option) => option.textContent)).toEqual(['跟随系统 (English)', 'English', '简体中文']);
 		// Match system names the device's language (English here), not the one shown
 		document.querySelector<HTMLButtonElement>('.modal-close')!.click();
 		// the welcome guide is in the language too, under the same file names (so its links still work)

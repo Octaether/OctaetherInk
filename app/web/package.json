@@ -25,6 +25,7 @@
 		"@octaether/module-code": "*",
 		"@octaether/module-tikz": "*",
 		"@octaether/module-html": "*",
+		"@octaether/module-ink": "*",
 		"@octaether/module-layout": "*",
 		"@octaether/module-markdown": "*",
 		"@octaether/module-math": "*",

@@ -289,8 +289,7 @@ test('a table: a paste goes to the top left of the cells picked; a Chem cell pas
 	await page.keyboard.press('Enter');
 	await expect(table.locator('tbody tr[data-row]')).toHaveCount(2);
 	// Analyze: a window over the page, moved by its head
-	// a header's first click picks its column, a second opens its menu
-	await table.locator('th .oi-table-head').nth(2).click();
+	// (its column is picked still: a click on its header opens the menu)
 	await table.locator('th .oi-table-head').nth(2).click();
 	await page.locator('.menu [role="menuitem"]', { hasText: 'Analyze' }).click();
 	const panel = page.locator('body > .oi-table-float');

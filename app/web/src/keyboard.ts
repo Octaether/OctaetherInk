@@ -67,9 +67,9 @@ export function installKeyboard(app: AppContext): KeyboardApi {
 
 	document.addEventListener('keydown', (event) => {
 		if (event.defaultPrevented || (currentMenu() && !currentMenu()!.option.externalQuery)) return;
-		if (document.querySelector('.modal-backdrop, .oi-draw-backdrop')) {
+		if (document.querySelector('.modal-backdrop, .oi-draw-backdrop:not(.oi-draw-over)')) {
 			// another dialog keeps every key; Setting lets the theme keys through (not while typing in a field)
-			if (document.querySelector('.modal-backdrop .setting-modal') && !document.querySelector('.oi-draw-backdrop') && !isTyping() && hotkeyManager.handle(event, (command) => settingOpenCommandSet.has(command))) document.dispatchEvent(new Event('oi-setting-redraw'));
+			if (document.querySelector('.modal-backdrop .setting-modal') && !document.querySelector('.oi-draw-backdrop:not(.oi-draw-over)') && !isTyping() && hotkeyManager.handle(event, (command) => settingOpenCommandSet.has(command))) document.dispatchEvent(new Event('oi-setting-redraw'));
 			return;
 		}
 		if (event.key === 'Escape' && app.graphShown() && !isTyping()) {

@@ -7,16 +7,57 @@ Property:
 	Tag: [Guide, Module]
 	Module: Board
 
-The **Board** module holds blocks in one of two arrangements: **Free**, where each block sits at its own place with arrows between them (a whiteboard, a diagram, a mechanism), and **Masonry**, a wall of cards in columns, Pinterest style.
+The **Board** module is for things you place yourself: a whiteboard, a flowchart, a mechanism, a page to write on. A board can be a block in a note, or the whole note: a **canvas** that goes on in every direction, or **pages**. The same bar of tools works on all of them. It also makes **Masonry**, a wall of cards.
 
 ## Try it
 
-1. **Move a block on the board below:** hold `Alt` and drag *Another idea* somewhere else. The arrow follows it.
-2. **Draw on it:** hover the board and click *Edit board*. Pick the arrow tool (`A`) and drag from one text to another; pick text (`T`) and click to write. `Enter` or *Done* puts it back in the note.
-3. **Reorder the wall:** `Alt` + drag a card of the Masonry wall before another.
-4. **Make a whole note a wall:** a note's ⋯ menu → *Page layout* → *Masonry*. Try it on this note, then back to *Document*.
+1. **Open the tools:** hover the flowchart below and click *Edit board*. A bar comes up at the bottom.
+2. **Move and join:** drag *Measure again*; its arrows follow. Click a shape, then pull one of the dots beside it to another shape, or just click the dot for a new shape there.
+3. **Type:** double-click an empty spot for text, or a shape for its words. Its yellow dot rounds its corners.
+4. **Let a word go near an arrow:** it sits along it. The arrow's middle pulls; hold `Ctrl` to put it exactly where you want.
+5. **Make a whole note a canvas:** a note's ⋯ menu → *Page layout* → *Canvas*. Every block stays where it was. Try it on this note, then back to *Document*.
 
-## Free: blocks where you put them
+## A flowchart
+
+Board:
+	Shape ^start {Radius: Full, X: 20, Y: 0, Width: 120, Height: 44}: Start
+	Shape ^enough {Kind: Diamond, X: 0, Y: 92, Width: 160, Height: 96}: Enough data?
+	Shape ^again {X: 250, Y: 108, Width: 140, Height: 64, Fill: Blue}: Measure again
+	Shape ^report {Radius: Full, X: 20, Y: 240, Width: 120, Height: 44, Fill: Green}: Report
+	Arrow {From: ^start, To: ^enough, Route: Elbow}:
+	Arrow {From: ^enough.east, To: ^again, Route: Elbow}:
+		no {Side: Above}
+	Arrow {From: ^again.north, To: ^start.east, Route: Elbow}:
+	Arrow {From: ^enough, To: ^report, Route: Elbow}:
+		yes {Side: Above}
+
+- A **Shape** has a kind (box, diamond, cylinder…), a color, and words. Its text is ordinary text, math included. A box's corners are as round as you drag them (`Radius`). `Enter` after its words puts blocks under them, a list or a table, and the shape grows to hold them; its buttons put the words at the left or right, the top or the bottom.
+- An **Arrow** between shapes is straight, curved, or in right angles with round or sharp corners (`Route: Elbow`), and finds its way again when either end moves. Its heads are filled or open, its line full, dashed, or dotted. Over a shape, the places it can join show, the one it would take filled; `Shift` joins it right where you point. Words on a flowchart's arrow sit on its line, in its middle.
+- Blocks line up as you drag them: thin lines show where edges and middles meet. `Ctrl` turns that off.
+
+## The bar of tools
+
+| Tool | Key | What it does |
+|:--|:--|:--|
+| Select | `V` | Click picks, drag moves, a second click types in it. A drag on empty space picks what it covers; `L` picks with a lasso |
+| Pens, eraser | `P` `N` `H` `E` | [[Ink]]. The eraser takes a structure’s atoms and bonds too |
+| Text | `T` | Writes where you click |
+| Shape, arrow | `S` `A` | One after another; `Esc` goes back to Select |
+| + | `/` | Any other block: a table, a plot, math, a picture |
+| Chemistry | `C` | [[Chemistry]], drawn right where it is |
+
+The row above it shows only what the tool in use, or what is picked, can do, and its keys come first: with a shape `1` to `8` are the kinds, with an arrow `1` to `4` its route and `5` to `7` its heads, with a pen `1` to `6` the colors and `7` to `9` the widths. `Esc` goes back to Select, where the first row’s keys are (over a document, with nothing picked, it puts the tools away). The palette button after the colors opens the color panel. The dots at its start drag the bar to any side of the page. What is picked turns by its round handle (in steps of 15°; `Ctrl`: any angle) and scales by its corners; `Shift` adds to it, arrow keys nudge it, `Ctrl+D` copies it, `Delete` removes it. Several picked each show by themselves. With a pen or any other tool, `Alt` + drag moves what is under the pointer and the tool stays. On a document every tool draws over the page: a shape or text put over a paragraph, or beside it in the margin, stays with that paragraph, and before you press, where it would go is lit. The bar starts where the theme puts it (Setting → Module → Board → *Where the tools are*). On a touch screen, two fingers tapped undo; twice, they redo. The keys are yours to change (Setting → Hotkey, search "Board").
+
+## A whole note
+
+*Page layout* in a note's ⋯ menu, or under the name of a new note:
+
+- **Canvas** goes on in every direction. The corner shows the zoom, fits everything in, and has a small map: press on it to look there. A note with headings comes onto a canvas a section to a column, side by side; back in a document it is read row by row, each column top to bottom.
+- **Page** is paper: one page after another, or a *Roll*, the pages joined into one that gets longer as you write (**+** under the last one adds a page either way). `Ctrl` + wheel or a pinch makes it bigger or smaller (let go near the window’s width, it takes all of it; narrower, it stands in the middle). It goes to the side as well, so you can work on its edge in the middle of the window: `Space`, the middle or the right button and a drag, or a trackpad.
+- **The small bar at the bottom right** has the zoom and, for pages, their list: a click on one goes there, a drag moves it with everything on it, and its buttons turn it sideways, copy it, or delete it.
+- **Page setup**, on that bar too: the size in mm, inches, or px, portrait or landscape, blank, lined, squared, dotted, triangles, triangle dots, hexagons, cubes, or Octaether's octahedra, the lines' color and spacing, the paper's color, and a picture, a PDF, or slides under what you write: that is how you make a template. A canvas takes a picture too, repeated under all of it.
+
+## Text and places
 
 Board:
 	Text {X: 0, Y: 10}: An idea
@@ -26,9 +67,9 @@ Board:
 		leads to {Side: Above}
 
 - Each block sits at its `X` and `Y` (pixels from the top left), or beside a named point (`Near: c, Side: Below`).
-- An **Arrow** goes from a point to another (`From`, `To`), or has a place and a length. Text inside an arrow sits above or below it (`Side`), anywhere along it (`At: 0.25`).
-- The board grows to hold everything and shrinks to fit its column.
-- *Edit board* opens the drawing tool: select and drag anything, draw arrows (bend one by its middle), write text, and color. With chemistry on it, the chemistry tools show too ([[Chemistry]]).
+- Without the tools, `Alt` + drag moves a block on a board, onto one, or off it.
+- A block's ⋯ menu → *Put on a board* gives it a board of its own, to draw on it and write around it.
+- While its tools are on it, a board stays still, with room around to draw on. Drag its bottom edge to make it taller. One wider than the page scrolls sideways (Setting → Module → Board).
 
 ## Masonry: a wall of cards
 
@@ -48,16 +89,21 @@ Board {Arrange: Masonry, ColumnWidth: 12em}:
 
 - Each block is a card; a blank line separates cards. Each list item is a block, so each would be a card of its own.
 - `ColumnWidth` (15em by default) and `Gap` (12px) set the columns; there are as many as fit.
-- Cards are edited right in the note, and `Alt` + drag reorders them.
-- A whole note can be a wall: `Layout: Board {Arrange: Masonry}` in its header, which *Page layout* writes for you. The page then uses the window's width.
+- Cards are edited right in the note. `Alt` + drag moves one to any column: an empty slot shows where it goes, and the cards under it make room. A card the order alone wouldn't put there keeps its column as `Lane: 2`.
+- A whole note can be a wall: *Page layout* → *Masonry*. The page then uses the window's width.
 
 ## Settings
 
 | Setting | What it does |
 |:--|:--|
 | `Arrange` | `Free` (the default) or `Masonry` |
-| `ColumnWidth`, `Gap` | Masonry's columns, such as `12em` and `16px` |
-| On a block inside: `X`, `Y`, `Near`, `Side` | Where it sits on a free board |
-| On an arrow: `From`, `To`, `Curve`, `Length` | Where it goes and how it bends |
+| `Paper` | `Roll` (a writing area), `Page`, `Infinite` (a canvas, for a whole note) |
+| `Page`, `PageCount`, `Lines`, `Background` | A page's size, how many, its lines, what is under it |
+| `Roll` | `True`: the pages joined into one |
+| `LineGap`, `LineColor`, `Sideways` | How far apart its lines are and their color; pages turned sideways (`[2]`) |
+| On a block inside: `X`, `Y`, `Width`, `Rotate`, `Scale` | Where it sits, how wide, how turned and how big |
+| `Height` | How tall a board is at least |
+| On a shape: `Kind`, `Radius`, `Fill`, `Line`, `Dash`, `TextAlign`, `TextPlace` | What it looks like, where its words are |
+| On an arrow: `From`, `To`, `Route`, `Radius`, `Curve`, `Head`, `Tip`, `Dash` | Where it goes and how |
 
 **Next:** [[Math]] · Back to [[Layout]] · [[Welcome]]

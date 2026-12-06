@@ -275,7 +275,8 @@ export class Registry {
 	/** True when a feature's switch is on and every module it needs is on. */
 	isFeatureActive(id: string): boolean {
 		const entry = this.featureList().find((item) => item.feature.id === id);
-		if (!entry) return false;
+		// (a module's or plugin's name: whether it is on)
+		if (!entry) return this.definitionMap.has(id) && this.isEnabled(id);
 		const value = this.setting(id);
 		return (value === undefined ? entry.feature.default : value !== false) && this.missingFor(id).length === 0;
 	}

@@ -47,6 +47,8 @@ function layer(): HTMLElement {
 }
 
 let openMenuList: Menu[] = [];
+/** The button an open menu came from, while it is pressed again: the press puts the menu away, and its click doesn't bring it back. */
+let pressedAgain: Element | undefined;
 
 /** The top-level menu that is open, if any. */
 export function currentMenu(): Menu | undefined {
@@ -66,9 +68,16 @@ export class Menu {
 	private active = 0;
 	private child: Menu | undefined;
 	private closed = false;
+	/** The button whose click opened it. */
+	private readonly from: Element | undefined;
 	private readonly onOutside = (event: PointerEvent): void => {
 		const target = event.target as Node;
-		if (!openMenuList.some((menu) => menu.element.contains(target))) closeAllMenu();
+		if (openMenuList.some((menu) => menu.element.contains(target))) return;
+		if (this.from?.contains(target)) {
+			pressedAgain = this.from;
+			window.addEventListener('pointerup', () => setTimeout(() => (pressedAgain = undefined)), { once: true, capture: true });
+		}
+		closeAllMenu();
 	};
 
 	constructor(
@@ -77,6 +86,8 @@ export class Menu {
 		readonly parent?: Menu,
 	) {
 		if (!parent) closeAllMenu();
+		const click = window.event?.type === 'click' ? (window.event.target as Element | null) : undefined;
+		this.from = (!parent && click?.closest?.('button')) || undefined;
 		this.element = document.createElement('div');
 		this.element.className = 'menu';
 		this.element.dataset.oiPart = 'Menu';
@@ -103,7 +114,12 @@ export class Menu {
 		openMenuList.push(this);
 		this.setQuery('');
 		this.place(option.x, option.y);
-		if (!parent) setTimeout(() => document.addEventListener('pointerdown', this.onOutside, true), 0);
+		// (on the window: a tool on a canvas takes a press before the page hears of it)
+		if (!parent) window.addEventListener('pointerdown', this.onOutside, true);
+		if (this.from && this.from === pressedAgain) {
+			this.close();
+			return;
+		}
 		if (this.searchElement) this.searchElement.focus();
 		else if (!option.externalQuery) {
 			this.element.tabIndex = -1;
@@ -211,7 +227,7 @@ export class Menu {
 		this.element.remove();
 		openMenuList = openMenuList.filter((menu) => menu !== this);
 		if (this.parent) this.parent.child = undefined;
-		else document.removeEventListener('pointerdown', this.onOutside, true);
+		else window.removeEventListener('pointerdown', this.onOutside, true);
 		this.option.onClose?.();
 	}
 

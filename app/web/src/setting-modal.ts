@@ -6,8 +6,8 @@ import { bindSnippetList, snippetSectionHtml } from './snippet-list';
 import type { PropertyValue } from '@octaether/core-format';
 import type { CommandRegistry } from '@octaether/core-edit';
 import type { Registry, ThemeRegistry } from '@octaether/core-render';
-import type { Definition, SettingDefinition, StatusItemDefinition, ThemeBlockGroup, ThemeDefinition, ThemeLibrary } from '@octaether/core-sdk';
-import { t, themeLibraryExtension, tr } from '@octaether/core-sdk';
+import type { ColorPicker, Definition, SettingDefinition, StatusItemDefinition, ThemeBlockGroup, ThemeDefinition, ThemeLibrary } from '@octaether/core-sdk';
+import { colorPickerExtension, t, themeLibraryExtension, tr } from '@octaether/core-sdk';
 import { normalizeHex } from './color';
 import { languageList, resolveLanguage, savedLanguage } from './language';
 import { layoutGrid } from './layout-grid';
@@ -182,7 +182,7 @@ function bindThemeGallery(body: HTMLElement, gallery: HTMLElement, option: Setti
 				// the language is the app's, whatever the theme: a row of its own at the top of Type
 				slot: {
 					Type: (host) => {
-						host.innerHTML = `<div class="theme-editor-line"><span>${escapeHtml(t('Language'))}</span>${languageSelectHtml()}</div><p class="theme-editor-explain">${escapeHtml(t('The app’s and the welcome guide’s, whatever the theme; Match system follows your device. What a note is written in (Math:, Code:, True) stays the same in every language.'))}</p>`;
+						host.innerHTML = `<div class="theme-editor-line"><span>${escapeHtml(t('Language'))}</span>${languageSelectHtml()}</div><p class="theme-editor-explain" style="margin: 8px 0 6px">${escapeHtml(t('The app’s and the welcome guide’s, whatever the theme; Match system follows your device. What a note is written in (Math:, Code:, True) stays the same in every language.'))}</p>`;
 						host.querySelector<HTMLSelectElement>('[data-language]')?.addEventListener('change', (event) => void option.setLanguage((event.target as HTMLSelectElement).value));
 					},
 				},
@@ -503,6 +503,14 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 					option.setting.set(id, picker.value);
 				});
 				picker.addEventListener('change', () => show(shown));
+				// the Palette's panel instead of the browser's own, where it is on
+				picker.addEventListener('click', (event) => {
+					const panel = option.registry.extension<ColorPicker>(colorPickerExtension);
+					if (!panel) return;
+					event.preventDefault();
+					const rect = picker.getBoundingClientRect();
+					panel.open({ x: rect.left, y: rect.bottom + 6, title: t(option.setting.definition(id)?.title ?? id), current: picker.value, none: false, plain: true, onPick: (color) => color && (option.setting.set(id, color), show(shown)) });
+				});
 			}
 			for (const button of body.querySelectorAll<HTMLButtonElement>('[data-color-reset]')) {
 				button.addEventListener('click', () => {
@@ -600,12 +608,12 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 					'<h2>Appearance</h2>' +
 					// every theme as a small picture of the app in it; the mode beside; your own themes made and shared here
 					`<div class="setting-row theme-row"><div class="setting-text"><div class="setting-name">${escapeHtml(t('Theme'))}</div><div class="setting-explain">${escapeHtml(t('How the app and every note look: where the ribbon, sidebar, and tabs sit, the shapes, fonts, and colors. A note can have its own (note ⋯ → Page theme).'))}</div></div>` +
-					`<div class="setting-control"><span class="theme-mode" role="radiogroup" aria-label="${escapeHtml(t('Light or dark'))}">${['System', 'Light', 'Dark'].map((mode) => `<button type="button" role="radio" data-theme-mode="${mode}" aria-checked="${mode === modeSaved}">${escapeHtml(t(mode === 'System' ? 'Match system' : mode))}</button>`).join('')}</span></div></div>` +
+					`<div class="setting-control"><span class="theme-mode" role="radiogroup" aria-label="${escapeHtml(t('Light or dark'))}">${['System', 'Light', 'Dark'].map((mode) => `<button type="button" role="radio" data-theme-mode="${mode}" aria-checked="${mode === modeSaved}">${escapeHtml(t(mode === 'System' ? 'Match system' : mode))}</button>`).join('')}</span>` +
+					// the language too, where it is found first: each under its own name, whatever the app is in now
+					`<label class="theme-language" title="${escapeHtml(t('The app’s and the welcome guide’s, whatever the theme; Match system follows your device. What a note is written in (Math:, Code:, True) stays the same in every language.'))}"><span>${escapeHtml(t('Language'))}</span>${languageSelectHtml()}</label></div></div>` +
 					'<div class="theme-gallery"></div>' +
 					`<div class="theme-action">${library ? `<button type="button" class="setting-button" data-theme-action="Import">${escapeHtml(t('Import'))}</button><button type="button" class="setting-button" data-theme-action="Export">${escapeHtml(t('Export'))}</button><span class="theme-delete-action"></span>` : `<span class="setting-explain">${escapeHtml(t('Turn on the Theme plugin for more themes and your own.'))}</span>`}</div>` +
 					'<div class="theme-editor-host"></div>' +
-					// each language under its own name (in the editor's Type part when there is one)
-					(library ? '' : `<div class="setting-row"><div class="setting-text"><div class="setting-name">Language</div><div class="setting-explain">The language of the app and the welcome guide. Match system follows your device. What a note is written in (Math:, Code:, True) stays the same in every language.</div></div><div class="setting-control">${languageSelectHtml()}</div></div>`) +
 					option.appSettingList
 						.filter((item) => item.id.startsWith('Appearance.') && item.id !== 'Appearance.Snippet' && !(library && quickColorSet.has(item.id)))
 						.map(row)
@@ -659,7 +667,7 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 			bindSetting();
 			if (option.customCss && name === 'Appearance') unmountList.push(bindSnippetList(body, option.customCss, option.setting, (message, value) => promptDialog(message, value, t('Make'))));
 			// another language now: the page drawn again in it, where it was (oi-setting-redraw)
-			body.querySelector<HTMLSelectElement>('[data-language]')?.addEventListener('change', (event) => void option.setLanguage((event.target as HTMLSelectElement).value));
+			body.querySelector<HTMLSelectElement>('.theme-language [data-language]')?.addEventListener('change', (event) => void option.setLanguage((event.target as HTMLSelectElement).value));
 			const gallery = body.querySelector<HTMLElement>('.theme-gallery');
 			if (gallery) bindThemeGallery(body, gallery, option, themeState);
 			for (const input of body.querySelectorAll<HTMLInputElement>('input[data-name]')) {

@@ -25,6 +25,8 @@ const tikzStyle = `
 
 const tikzBlockType: BlockTypeDefinition = {
 	name: 'TikZ',
+	textBody: true,
+	emptyName: true,
 	content: 'Raw',
 	guide: () => import('./guide').then((module) => module.tikzGuide),
 	render: lazyRenderer(

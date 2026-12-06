@@ -162,6 +162,11 @@ ${hueList.map((hue, index) => `.oi-table-pill[data-hue="${index}"], .oi-table-ta
 .oi-table-new td, .oi-table-more td { padding: 0 !important; cursor: default !important; }
 .oi-table-new-button { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; color: var(--oi-color-text-muted); font: inherit; padding: 5px 9px; cursor: pointer; text-align: left; border-radius: var(--oi-radius-control, 6px); }
 .oi-table-new-button:hover { background: var(--oi-color-surface1); color: var(--oi-color-text); }
+/* a row and a column more: there when the table is pointed at, picked, or typed in (always in an empty one, and on touch) */
+@media (hover: hover) {
+	.oi-table-grid:has(tbody tr[data-row]) :is(.oi-table-new-button, .oi-table-add-column > button) { opacity: 0; transition: opacity 0.12s; }
+	.oi-frame:is(:hover, :focus-within, [data-oi-selected], [data-oi-entered]) > .oi-content .oi-table-grid :is(.oi-table-new-button, .oi-table-add-column > button) { opacity: 1; }
+}
 .oi-table-more td { text-align: center !important; padding: 6px !important; }
 .oi-table-drop-before td { box-shadow: inset 0 2px 0 var(--oi-color-accent); }
 .oi-table-drop-after td { box-shadow: inset 0 -2px 0 var(--oi-color-accent); }

@@ -11,6 +11,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"A triangle with an angle, drawn from TikZ code": "带一个角的三角形，由 TikZ 代码绘制",
 	"Graph of a function (TikZ)": "函数图像（TikZ）",
 	"Drawn from TikZ code. For a graph you can zoom and move, with sliders, use Plot": "由 TikZ 代码绘制。需要可缩放、可移动并带滑块的图像时请用 Plot",
+	'Write TikZ, such as': '写 TikZ，例如',
 };
 
 export default dictionary;

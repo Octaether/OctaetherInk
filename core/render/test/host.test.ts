@@ -143,6 +143,25 @@ describe('RenderHost', () => {
 		expect(host.contentOf(top[7]!)?.querySelector('math')).not.toBeNull();
 	});
 
+	it('with the Board module off: each Board is its text, what is bound to a block right under that block, the note in flow', () => {
+		const registry = new Registry();
+		for (const module of [textModule, layoutModule, boardModule]) registry.add(module);
+		const root = document.createElement('div');
+		document.body.append(root);
+		const host = new RenderHost(root, registry, new ThemeRegistry());
+		const model = NoteModel.fromText('---\nLayout: Board {Paper: Infinite}\n---\nWords ^aa11\n\nBoard {On: ^aa11}:\n\tShape {X: 0, Y: 0}: Over it\n\nBoard:\n\tShape ^one {X: 20, Y: 0}: Start\n\tArrow {From: ^one, To: ^one}:\n\nLast\n');
+		registry.setEnabled('Board', false);
+		host.mount(model);
+		expect(root.classList.contains('oi-flow')).toBe(true);
+		const shown = [...root.querySelectorAll<HTMLElement>(':scope > .oi-frame')].map((frame) => frame.querySelector('pre')?.textContent ?? frame.textContent);
+		expect(shown).toEqual(['Words', 'Board {On: ^aa11}:\n\tShape {X: 0, Y: 0}: Over it', 'Board:\n\tShape ^one {X: 20, Y: 0}: Start\n\tArrow {From: ^one, To: ^one}:', 'Last']);
+		// (what is in it is its text: no frame of its own)
+		expect(root.querySelectorAll('.oi-frame[data-oi-type="Shape"]')).toHaveLength(0);
+		registry.setEnabled('Board', true);
+		expect(root.querySelector('[data-oi-module-off]')).toBeNull();
+		root.remove();
+	});
+
 	it('keeps core modules on', () => {
 		const { registry } = setup();
 		registry.setEnabled('Text', false);

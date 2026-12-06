@@ -14,7 +14,7 @@
 import { canBend } from './platform';
 
 /** The parts that bend, as glass on the wallpaper. */
-const lensSelectorList = [":root:not([data-oi-ribbon='Top']) .ribbon", '.sidebar', '.status-bar', '.view-mode', ":root[data-oi-tab='Pill'] .tab.active"];
+const lensSelectorList = [":root:not([data-oi-ribbon='Top']) .ribbon", '.sidebar', '.status-bar', '.view-mode', ":root[data-oi-tab='Pill'] .tab.active", '.oi-tool-row', '.oi-tool-option', '.oi-view-bar'];
 const svgNamespace = 'http://www.w3.org/2000/svg';
 /** A lens map is drawn at the part's own size: one stretched from smaller draws the bent edge in steps. */
 const mapScale = 1;
@@ -244,7 +244,8 @@ const schedule = (): void => {
 
 /** A change in the app's parts (a tab opened, the sidebar's list): not what is typed in a note. */
 const onMutation = (recordList: MutationRecord[]): void => {
-	if (recordList.some((record) => !(record.target instanceof Element && record.target.closest('.view-content, .pane-note')))) schedule();
+	// (of the page's own, only the Board's bar coming and going; its options change its size, which is watched)
+	if (recordList.some((record) => (record.target === document.body ? [...record.addedNodes].some((node) => node instanceof Element && node.classList.contains('oi-tool-bar')) : !(record.target instanceof Element && record.target.closest('.view-content, .pane-note'))))) schedule();
 };
 
 /**
@@ -283,6 +284,7 @@ export function setGlass(next: { lens: boolean; pageTop: boolean; depth?: number
 		// parts come and go (a tab opened or made the active one, the sidebar shown, the layout changed)
 		mutationObserver = new MutationObserver(onMutation);
 		mutationObserver.observe(document.getElementById('app') ?? document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+		mutationObserver.observe(document.body, { childList: true });
 		addEventListener('resize', schedule);
 	} else if (!now && was) {
 		resizeObserver?.disconnect();

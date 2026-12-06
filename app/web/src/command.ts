@@ -107,6 +107,8 @@ export function installCommand(app: AppContext): CommandApi {
 		{ id: 'Note.Rename', title: 'Rename the note', run: () => app.workspace.note && app.noteHead.focusTitle() },
 		{ id: 'Page.Flow', title: 'Page layout: Flow (one block under another)', run: () => app.setPageLayout('Flow') },
 		{ id: 'Page.Masonry', title: 'Page layout: Masonry (cards in columns, Pinterest style)', run: () => app.setPageLayout('Masonry') },
+		{ id: 'Page.Page', title: 'Page layout: Page (paper to write on)', run: () => app.setPageLayout('Page') },
+		{ id: 'Page.Canvas', title: 'Page layout: Canvas (a board that goes on in every direction)', run: () => app.setPageLayout('Canvas') },
 		{
 			id: 'Note.Quick',
 			title: 'New quick note (kept in this browser)',

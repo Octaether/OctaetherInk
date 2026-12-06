@@ -1294,8 +1294,8 @@ class TableView {
 
 	private summaryRowHtml(rowList: readonly Row[], group: boolean, readOnly: boolean, addColumn: boolean): string {
 		const anySummary = this.shownColumnList.some((columnIndex) => this.model.columnList[columnIndex]!.summary !== 'None');
-		if (group && !anySummary) return '';
-		if (!group && !anySummary && readOnly) return '';
+		// a row of its own only once a column has one (its menu: Summary)
+		if (!anySummary) return '';
 		const cellHtml = this.shownColumnList
 			.map((columnIndex, place) => {
 				const column = this.model.columnList[columnIndex]!;

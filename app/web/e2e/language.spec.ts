@@ -14,7 +14,7 @@ test('the language, live, in the one history', async ({ page }) => {
 	await page.waitForTimeout(1000);
 	await click(page, '.theme-editor-nav [data-part="Type"]');
 	await page.waitForTimeout(200);
-	await page.selectOption('[data-language]', 'zh-Hans');
+	await page.selectOption('.theme-language [data-language]', 'zh-Hans');
 	await page.waitForTimeout(1000);
 	const zh = await page.evaluate(() => ({
 		stay: (window as unknown as { stay?: string }).stay,
@@ -60,14 +60,14 @@ async function chineseLeft(page: import('@playwright/test').Page): Promise<strin
 test('Chinese and back: not one word of the app left in Chinese (the window, Setting, the theme editor)', async ({ page }) => {
 	const errorList = await start(page);
 	await openEditor(page, 'Type');
-	await page.selectOption('[data-language]', 'zh-Hans');
+	await page.selectOption('.theme-language [data-language]', 'zh-Hans');
 	await page.waitForTimeout(800);
 	// every part of the theme editor drawn in Chinese once
 	for (const part of ['Layout', 'Surface', 'Color', 'Shape', 'Block', 'Type']) {
 		await click(page, `.theme-editor-nav [data-part="${part}"]`);
 		await page.waitForTimeout(100);
 	}
-	await page.selectOption('[data-language]', 'en');
+	await page.selectOption('.theme-language [data-language]', 'en');
 	await page.waitForTimeout(800);
 	expect(await chineseLeft(page)).toEqual([]);
 	for (const part of ['Layout', 'Surface', 'Color', 'Shape', 'Block']) {

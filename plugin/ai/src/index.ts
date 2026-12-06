@@ -18,8 +18,8 @@
 //
 // Only this file loads with the app; the panel, the chat, and the provider code load when first asked for.
 
-import { type CommandAccess, type HostContext, type PanelHost, type PluginDefinition, commandExtension, panelExtension, storageOf } from '@octaether/core-sdk';
-import { useStorage } from './connection';
+import { type AiReader, type CommandAccess, type HostContext, type PanelHost, type PluginDefinition, aiReaderExtension, commandExtension, panelExtension, storageOf } from '@octaether/core-sdk';
+import { currentConnection, providerOf, readConnection, useStorage } from './connection';
 import { chatHub } from './hub';
 
 /** The plugin's context while it is on (its setting page draws the connection with it). */
@@ -30,7 +30,7 @@ export const aiPlugin: PluginDefinition = {
 	name: 'AI',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.3.0',
+	version: '1.5.0',
 	title: 'AI',
 	explain:
 		'Connect an AI of your own to write and format notes: Claude, OpenAI, Gemini, DeepSeek, OpenRouter, a model on this computer (Ollama), or any OpenAI-compatible server. It knows how every block that is switched on is written, so its answers are real blocks: math, tables, plots, callouts. Your key stays in this browser, requests go straight to the provider, and nothing enters a note until you choose. Until you connect one, nothing is sent anywhere.',
@@ -112,6 +112,16 @@ export const aiPlugin: PluginDefinition = {
 		// the connection and its key, where the app keeps a plugin's things (the keychain in the desktop app)
 		useStorage(storageOf(context));
 		let panel: typeof import('./panel') | undefined;
+		// a picture read for another module (Ink's Convert: handwriting into text, math, chemistry)
+		context.registerExtension<AiReader>(aiReaderExtension, {
+			connected: () => currentConnection() !== undefined,
+			model: () => {
+				const connection = readConnection();
+				return connection && `${providerOf(connection.provider).title} · ${connection.model}`;
+			},
+			chooseModel: (at, done) => void import('./read').then((module) => module.chooseModel(context, at, done)),
+			read: (picture, request, signal) => import('./read').then((module) => module.readPicture(context, picture, request, signal)),
+		});
 		context.registerCommand({
 			id: 'AI.Ask',
 			title: 'Ask AI',

@@ -11,6 +11,7 @@
 	},
 	"dependencies": {
 		"@octaether/core-format": "*",
+		"@octaether/core-model": "*",
 		"@octaether/core-sdk": "*",
 		"@octaether/module-board": "*"
 	}

@@ -80,6 +80,22 @@ describe('structure ↔ chemfig', () => {
 		expect(bondSummary(again)).toEqual(bondSummary(graph));
 	});
 
+	it('draws a ring where it is put, regular and by itself however near others are; on a bond as big as the bond', () => {
+		const graph = emptyGraph();
+		const a = addAtom(graph, 0, 0);
+		const b = addAtom(graph, 1, 0);
+		addBond(graph, a.id, b.id);
+		// one of its corners would come 0.1 from an atom: it doesn't join it
+		const idList = addRing(graph, 6, true, { kind: 'Point', point: { x: 1.1, y: -1.0 } });
+		expect(graph.atomList).toHaveLength(8);
+		expect(idList).not.toContain(b.id);
+		const sideOf = (from: number, to: number): number => Math.hypot(graph.atomList.find((atom) => atom.id === from)!.x - graph.atomList.find((atom) => atom.id === to)!.x, graph.atomList.find((atom) => atom.id === from)!.y - graph.atomList.find((atom) => atom.id === to)!.y);
+		for (let index = 0; index < 6; index++) expect(sideOf(idList[index]!, idList[(index + 1) % 6]!)).toBeCloseTo(1);
+		const long = addBond(graph, addAtom(graph, 10, 0).id, addAtom(graph, 11.4, 0).id)!;
+		const ring = addRing(graph, 6, false, { kind: 'Bond', id: long.id });
+		for (let index = 0; index < 6; index++) expect(sideOf(ring[index]!, ring[(index + 1) % 6]!)).toBeCloseTo(1.4);
+	});
+
 	it('keeps separate fragments where they were drawn with invisible bonds', () => {
 		const graph = emptyGraph();
 		const a = addAtom(graph, 0, 0, 'O', { charge: -1, lonePair: 3 });

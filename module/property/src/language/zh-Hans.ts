@@ -11,7 +11,8 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Property name": "属性名称",
 	"Remove this property": "移除此属性",
 	"Type: {type}": "类型：{type}",
-	"{type}: click to change the type, drag to move": "{type}：点击更改类型，拖动以移动",
+	"Property": "属性",
+	"{type}: click to change the type; Shift + click picks more; Alt + drag moves": "{type}：点击更改类型；Shift + 点击多选；Alt + 拖动以移动",
 	"Number": "数字",
 	"Checkbox": "复选框",
 	"Date & time": "日期和时间",
@@ -20,6 +21,7 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Click to edit, drag to move": "点击编辑，拖动移动",
 	"Remove {0}": "移除 {0}",
 	"Edit {0}": "编辑 {0}",
+	"“{0}” is in another Property block of this note: it is changed there.": "“{0}”已在本笔记的另一个属性块中：请在那里修改。",
 };
 
 export default dictionary;

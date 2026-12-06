@@ -3,15 +3,16 @@
 // chemistry never fetches it; the page fetches it when idle anyway.
 
 import type { PropertyMap } from '@octaether/core-format';
-import { type BoardEditor, type BoardItem, type ColorPicker, type HotkeyLookup, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, colorPickerExtension, escapeHtml, hotkeyExtension, t } from '@octaether/core-sdk';
+import { type ColorPicker, type HostContext, type HotkeyLookup, type InlineContext, type PopupMenu, type RenderContext, type RenderHandle, type ResolvedBlock, colorPickerExtension, escapeHtml, hotkeyExtension, menuExtension, t } from '@octaether/core-sdk';
+import { openBoardTool } from '@octaether/module-board';
 import { chemfigToBoard } from './convert';
-import { isOneStructure, loadBoard, writeBoard } from './drawing';
+import { isOneStructure, loadBoard, oneStructureItem, writeBoard } from './drawing';
 import { isStructureText } from './path';
 import type { StructureEditorOption } from './editor';
 import { type Scene, type SceneOption, buildScene, defaultBondLength, sceneAnchor } from './scene';
 import { type RenderOption, renderScene } from './svg';
 
-/** Chem's drawing on Boards: the Board editor and chemfig schemes as Boards. It needs the Board module. */
+/** Chem's drawing on Boards: its tools on the bar, and chemfig schemes as Boards. It needs the Board module. */
 export const boardFeature = 'Chem.Board';
 
 /** Opens the drawing tool (its code loads the first time). */
@@ -21,27 +22,20 @@ function openStructureEditor(option: StructureEditorOption): void {
 
 const bondLengthMap: Readonly<Record<string, number>> = { Short: 1.9, Normal: defaultBondLength, Long: 2.9 };
 
-/** How a Chem block is laid out: the bond length (the setting, times the block's Scale) and labels. */
+/** How a structure on a Board is laid out: as any; the Board scales it (`Scale`), letters and lines too. */
+export const placedSceneOption = (host: Pick<HostContext, 'setting'>): SceneOption => sceneOptionOf(host, undefined);
+
+/** How a Chem block is laid out: the bond length (the setting, times the block's Scale in a document) and labels. */
 function sceneOptionOf(context: Pick<RenderContext, 'setting'>, property: PropertyMap | undefined): SceneOption {
-	const scale = property?.get('Scale');
+	const scale = property?.has('X') || property?.has('Y') ? undefined : property?.get('Scale');
 	const lengthChoice = context.setting('Chem.BondLength');
 	const base = bondLengthMap[typeof lengthChoice === 'string' ? lengthChoice : 'Normal'] ?? defaultBondLength;
 	return { bondLength: base * (typeof scale === 'number' && scale > 0 && scale < 10 ? scale : 1), avoid: context.setting('Chem.LabelAvoid') !== false, charge: context.setting('Chem.Charge') === 'Circled' ? 'Circled' : 'Plain' };
 }
 
-/** A block on a Board, drawn in the editor as the note draws it. */
-function renderBlockOf(context: RenderContext): (type: string, body: string, property: PropertyMap) => string | undefined {
-	return (type, body, property) => context.renderInline(type, body, property, 0);
-}
-
 /** 1em in px where a block is drawn. */
 function emPxOf(element: Element): number {
 	return Number.parseFloat(getComputedStyle(element).fontSize) || 16;
-}
-
-/** Whether a Board holds chemistry (a Chem block at any depth). */
-function holdsChem(itemList: readonly BoardItem[]): boolean {
-	return itemList.some((item) => item.type === 'Chem' || holdsChem(item.childList));
 }
 
 /** The Palette plugin's color picker, when it is on, and your keys for the tools. */
@@ -53,37 +47,31 @@ function colorPickerOf(context: RenderContext): { colorPicker?: ColorPicker; hot
 
 /**
  * Opens the drawing tool on a Chem block: one structure is edited as it is. A chemfig block with more
- * in it (schemes, arrows, labels) turns into a Board, every item pinned where it is; Undo returns it.
+ * in it (schemes, arrows, labels) turns into a Board, every item pinned where it is, with the tools on it; Ctrl+Z
+ * returns it.
  */
 function openDrawing(frame: HTMLElement, block: ResolvedBlock, context: RenderContext): void {
 	const scene = sceneOptionOf(context, block.property);
 	if (isOneStructure(block.body, scene)) {
+		// the window has every tool: while there is one structure the block stays a Chem block, with more it is a Board
+		const more = context.feature(boardFeature) && !block.property.has('X') && !block.property.has('Y');
 		openStructureEditor({
-			body: block.body,
+			...(more ? { board: { property: new Map(), itemList: oneStructureItem(block.body, new Map()) }, one: true, emPx: emPxOf(frame) } : { body: block.body }),
 			scene,
 			resolveColor: context.resolveColor,
 			...colorPickerOf(context),
 			onDone(body) {
-				if (body !== block.body) context.setBody(body);
+				if (more && /^Board\b/.test(body)) context.replaceWith(body);
+				else if (body !== block.body) context.setBody(body);
 			},
 		});
 		return;
 	}
 	const emPx = emPxOf(frame);
-	openStructureEditor({
-		board: {
-			property: new Map(),
-			itemList: chemfigToBoard(block.body, scene, emPx),
-			notice: 'This chemfig block is now a Board: each structure, arrow, and label is a block you can move. Cancel leaves it as it was.',
-			changed: true,
-		},
-		emPx,
-		scene: sceneOptionOf(context, undefined),
-		renderBlock: renderBlockOf(context),
-		resolveColor: context.resolveColor,
-		...colorPickerOf(context),
-		onDone: (source) => context.replaceWith(source),
-	});
+	const metric = { emPx, option: sceneOptionOf(context, undefined) };
+	context.replaceWith(writeBoard(loadBoard(new Map(), chemfigToBoard(block.body, scene, emPx), metric)));
+	context.extension<PopupMenu>(menuExtension)?.notify?.(t('This chemfig is a Board now: each structure, arrow, and label is a block you can move. Ctrl+Z makes it chemfig again.'));
+	requestAnimationFrame(() => openBoardTool('Select'));
 }
 
 /** Draws the block; returns its scene (for named points) or undefined when it is empty. */
@@ -96,8 +84,8 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 	};
 	if (block.body.trim() === '') {
 		frame.innerHTML =
-			'<div class="oi-chem oi-chem-empty"><p data-oi-s="0">Empty chemistry block: write a structure, a formula, or chemfig' +
-			`${editable ? `, or draw it.</p><button type="button" class="oi-chem-draw-new" data-oi-interactive>${t('Draw a structure')}</button>` : '.</p>'}</div>`;
+			`<div class="oi-chem oi-chem-empty"><p data-oi-s="0">${t('Write a structure, a formula, or chemfig.')}</p>` +
+			`${editable ? `<button type="button" class="oi-chem-draw-new" data-oi-interactive>${t('Draw a structure')}</button>` : ''}</div>`;
 		frame.querySelector('.oi-chem-draw-new')?.addEventListener('click', () => openDrawing(frame, block, context));
 		return undefined;
 	}
@@ -116,8 +104,9 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 	edit.type = 'button';
 	edit.className = 'oi-chem-edit';
 	edit.dataset.oiInteractive = '';
-	edit.title = isOneStructure(block.body, sceneOption) ? t('Edit this structure in the drawing tool') : t('Turn this drawing into a Board, where every structure, arrow, and label can be moved');
-	edit.textContent = t('Edit drawing');
+	const one = isOneStructure(block.body, sceneOption);
+	edit.title = one ? t('Edit this structure in the drawing tool') : t('Turn this chemfig into a Board, where every structure, arrow, and label can be moved');
+	edit.textContent = one ? t('Edit') : t('Convert to Board');
 	edit.addEventListener('click', () => openDrawing(frame, block, context));
 	frame.querySelector('.oi-chem')?.append(edit);
 	return scene;
@@ -171,10 +160,3 @@ export function inlineChemfig(content: string, context: InlineContext, offset: n
 	// in line, inside a paragraph: spans, not divs (a div would end the paragraph and drop below it)
 	return `<span class="oi-chem-inline">${shifted.replace(/<div\b/g, '<span').replace(/<\/div>/g, '</span>')}</span>`;
 }
-
-/** The Board's editor: the drawing tool with the chemistry tools (only where there is chemistry). */
-export const chemBoardEditor: BoardEditor = {
-	open({ property, itemList, emPx, context, onDone }) {
-		openStructureEditor({ board: { property, itemList }, chemistry: holdsChem(itemList), emPx, scene: sceneOptionOf(context, undefined), renderBlock: renderBlockOf(context), resolveColor: context.resolveColor, ...colorPickerOf(context), onDone });
-	},
-};

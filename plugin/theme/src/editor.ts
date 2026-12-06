@@ -7,7 +7,7 @@
 // (each kind of block's own tokens, on a small picture of it: point at a part to see its color, click
 // it to change it). Loaded only when it opens.
 
-import { type ColorPicker, type DragGhost, type GradientPicker, type HostContext, type ThemeDefinition, type ThemeEditOption, type ThemeMode, type ThemeOption, type VaultFile, colorPickerExtension, escapeHtml, gradientCssText, gradientListOfCss, gradientPickerExtension, installStyle, lastingVault, normalizeHex, readGradient, startDragGhost, t, themeLayoutChoice, themeRadiusList, vaultFileExtension } from '@octaether/core-sdk';
+import { type ColorPicker, type DragGhost, type GradientPicker, type HostContext, type PaletteAccess, type ThemeDefinition, type ThemeEditOption, type ThemeMode, type ThemeOption, type VaultFile, colorPickerExtension, escapeHtml, gradientCssText, gradientListOfCss, gradientPickerExtension, installStyle, barPaletteKey, lastingVault, normalizeHex, paintOn, paletteChangeEvent, paletteExtension, readGradient, readStoredJson, startDragGhost, storageOf, t, tr, themeLayoutChoice, themePaletteMark, themeRadiusList, vaultFileExtension } from '@octaether/core-sdk';
 import { accentToken, backgroundToken } from '@octaether/core-sdk/color';
 import { tokenVariable } from '@octaether/core-render';
 import { type Library, wallpaperGradient } from './index';
@@ -180,7 +180,7 @@ const colorGroupList: readonly { title: string; explain?: string; list: readonly
 	},
 ];
 
-const layoutTitle: Readonly<Record<string, string>> = { Ribbon: 'Ribbon', Sidebar: 'Sidebar', Tab: 'Tabs', Tree: 'File tree', Page: 'Page', Start: 'Start screen' };
+const layoutTitle: Readonly<Record<string, string>> = { Ribbon: 'Ribbon', Sidebar: 'Sidebar', Tab: 'Tabs', Tree: 'File tree', Page: 'Page', Start: 'Start screen', Bar: 'Board tools', DockSide: 'Dock side', NewPaper: 'New paper' };
 
 const shadowList: readonly { title: string; css: string }[] = [
 	{ title: 'None', css: 'none' },
@@ -213,8 +213,11 @@ const cornerPresetList: readonly { title: string; list: readonly number[] }[] = 
 const themeGroupSet = new Set(['Color', 'Font', 'Size', 'Radius', 'Heading', 'Shadow', 'Space', 'Glass', 'Wallpaper', 'Hover']);
 
 type Part = 'Layout' | 'Surface' | 'Color' | 'Type' | 'Shape' | 'Block' | 'ThisTheme';
-/** The rows of chips in the Layout part. */
-type ListKind = 'Status' | 'Ribbon' | 'Header';
+/** The rows of chips in the Layout part, and Ink's two palettes in the Block part. */
+type BarKind = 'Status' | 'Ribbon' | 'Header';
+type PaletteKind = 'Pen' | 'Highlighter';
+type ListKind = BarKind | PaletteKind;
+const isPalette = (kind: ListKind): kind is PaletteKind => kind === 'Pen' || kind === 'Highlighter';
 /** The Code colors a language can have of its own (`Code.Python.Keyword`). */
 const codeLookSet = new Set(['Keyword', 'String', 'Comment', 'Number', 'Function', 'Type', 'Operator', 'Punctuation', 'Text', 'Background', 'Border', 'Label']);
 /** A Code rule's other parts: the names it covers, its fonts. */
@@ -233,7 +236,7 @@ function codeRuleIdOf(name: string): string {
 	const id = word.charAt(0).toUpperCase() + word.slice(1);
 	return /^[A-Z]/.test(id) ? id : `Language${id}`;
 }
-const listKindOf = (value: string | undefined): ListKind => (value === 'Ribbon' || value === 'Header' ? value : 'Status');
+const listKindOf = (value: string | undefined): ListKind => (value === 'Ribbon' || value === 'Header' || value === 'Pen' || value === 'Highlighter' ? value : 'Status');
 const partList: readonly Part[] = ['Layout', 'Surface', 'Color', 'Type', 'Shape', 'Block', 'ThisTheme'];
 /** A part's name on its tab. */
 const partTitle = (item: Part): string => (item === 'ThisTheme' ? t('This theme') : t(item));
@@ -323,6 +326,14 @@ const editorStyle = `
 .theme-status-remove { flex: none; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: none; border-radius: 50%; corner-shape: round; background: none; color: inherit; opacity: 0.6; cursor: pointer; }
 .theme-status-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
 .theme-status-remove svg { display: block; }
+/* a palette's color: what it draws, its code, and × well apart from it */
+.theme-palette-chip { height: 34px; padding: 0 6px 0 4px; gap: 8px; background: var(--oi-color-background); color: var(--oi-color-text); box-shadow: inset 0 0 0 1px var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); }
+.theme-palette-color { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 4px; border: 0; border-radius: max(0px, var(--oi-radius-control, 6px) - 2px); background: none; color: inherit; font: 12px var(--oi-font-code); cursor: pointer; }
+.theme-palette-color:hover { background: var(--oi-color-surface2); }
+.theme-palette-color svg { display: block; }
+.theme-palette-chip .theme-status-remove { width: 22px; height: 22px; }
+.theme-palette-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; font-size: 12.5px; }
+.theme-palette-add { width: auto; padding: 0 10px; border-radius: var(--oi-radius-control, 6px); font: 12px var(--oi-font-code); }
 .theme-status-drop { display: inline-block; width: 2px; height: 22px; border-radius: 1px; background: var(--oi-color-accent); }
 .theme-status-empty { color: var(--oi-color-text-muted); font-size: 12.5px; }
 .theme-status-add-holder { position: relative; display: inline-flex; }
@@ -807,11 +818,12 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 	const layoutNow = (key: string): string => theme.layout?.[key] ?? context.themeList().find((item) => item.name === theme.base)?.layout?.[key] ?? themeLayoutChoice[key]![0]!;
 	const tokenNow = (token: string): string => theme.token[token] ?? shown(token);
 	/** The items each chip row can hold: the status bar's, the ribbon's buttons, the view header's. */
-	const itemListOf = (kind: ListKind): readonly { id: string; title: string; on: boolean }[] =>
+	const itemListOf = (kind: BarKind): readonly { id: string; title: string; on: boolean }[] =>
 		(kind === 'Status' ? option.statusItemList : kind === 'Ribbon' ? option.ribbonItemList : option.headerItemList) ?? [];
-	const fieldOf = (kind: ListKind): 'status' | 'ribbon' | 'header' => (kind === 'Status' ? 'status' : kind === 'Ribbon' ? 'ribbon' : 'header');
+	const fieldOf = (kind: BarKind): 'status' | 'ribbon' | 'header' => (kind === 'Status' ? 'status' : kind === 'Ribbon' ? 'ribbon' : 'header');
 	/** A row's items in this theme, in order: its list (or a theme's it builds on), else the app's own. */
 	const listNow = (kind: ListKind): string[] => {
+		if (isPalette(kind)) return [...new Set((theme.token[`Ink.${kind}`] ?? shown(`Ink.${kind}`)).split(',').map((item) => item.trim()).filter(Boolean))];
 		const field = fieldOf(kind);
 		const themeMap = new Map(context.themeList().map((each) => [each.name, each]));
 		const seen = new Set<ThemeDefinition>();
@@ -824,9 +836,11 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 			.map((item) => item.id);
 	};
 	/** A row's list changed: one step of Ctrl+Z. */
-	const setList = (kind: ListKind, key: string, list: readonly string[]): void => change(`${fieldOf(kind)}:${key}`, { ...theme, [fieldOf(kind)]: [...list] });
+	const setList = (kind: ListKind, key: string, list: readonly string[]): void =>
+		// (the last color taken away: the base theme's are back)
+		isPalette(kind) ? change(`${kind}:${key}`, withToken(`Ink.${kind}`, [...new Set(list)].join(', ') || undefined, false)) : change(`${fieldOf(kind)}:${key}`, { ...theme, [fieldOf(kind)]: [...list] });
 	/** The words of each row. */
-	const listWord = (kind: ListKind, name = ''): { title: string; explain: string; empty: string; add: string; remove: string } =>
+	const listWord = (kind: BarKind, name = ''): { title: string; explain: string; empty: string; add: string; remove: string } =>
 		kind === 'Status'
 			? {
 					title: t('Status bar'),
@@ -854,7 +868,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 	 * A row of chips, as tags are added: what it shows, a chip each (× takes one off; drag one to move it),
 	 * then + for the rest. An item whose module is off stays in the list, unseen.
 	 */
-	const listHtml = (kind: ListKind): string => {
+	const listHtml = (kind: BarKind): string => {
 		const list = itemListOf(kind);
 		if (list.length === 0) return '';
 		const word = listWord(kind);
@@ -878,6 +892,68 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 					'</span>'
 				: '') +
 			'</div>'
+		);
+	};
+	/** The palettes of yours the bar has in this theme instead of its own colors. */
+	const barUsed = (): Partial<Record<PaletteKind, string>> => {
+		const each = readStoredJson<Record<string, Partial<Record<PaletteKind, string>> | undefined>>(storageOf(context), barPaletteKey, {})[theme.name];
+		return each && typeof each === 'object' ? each : {};
+	};
+	/** Ink's palettes in the Palette's own panel, in place: one element each, kept from one drawing to the next (what is picked stays). */
+	const panelMap = new Map<PaletteKind, { element: HTMLElement; panel: { refresh(): void; destroy(): void } }>();
+	/** (each change made there its own step of Ctrl+Z: a key of its own, never joined to the one before) */
+	let panelStep = 0;
+	const placePanel = (): void => {
+		for (const slot of container.querySelectorAll<HTMLElement>('[data-palette-panel]')) {
+			const kind = slot.dataset.palettePanel === 'Highlighter' ? 'Highlighter' : 'Pen';
+			let held = panelMap.get(kind);
+			const mount = context.extension<ColorPicker>(colorPickerExtension)?.mount;
+			if (held) held.panel.refresh();
+			else if (mount) {
+				const element = document.createElement('div');
+				element.dataset.paletteFor = kind;
+				held = { element, panel: mount(element, { get name() { return kind === 'Pen' ? theme.name : tr`${theme.name} highlighter`; }, token: `Ink.${kind}`, colorList: () => listNow(kind), write: (list) => setList(kind, `panel:${++panelStep}`, list) }) };
+				panelMap.set(kind, held);
+			}
+			if (held) slot.replaceWith(held.element);
+		}
+	};
+	/**
+	 * One of Ink's palettes: the Palette's panel (a click has the field change a color, Edit takes them away, a palette of yours
+	 * gives its colors); without it, each color as it draws (click to change it, × to take it away), then + for another.
+	 */
+	const paletteHtml = (kind: PaletteKind, title: string, explain: string): string => {
+		const list = listNow(kind);
+		const inPanel = context.extension<ColorPicker>(colorPickerExtension)?.mount !== undefined;
+		const picture = (color: string): string => {
+			const css = paintOn(color) ?? `var(${tokenVariable(`Color.${color}`)})`;
+			return kind === 'Pen'
+				? `<svg width="30" height="20" viewBox="0 0 30 20" fill="none" stroke="${escapeHtml(css)}" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 14C7 3 11 3 11 9s4 6 7 0 6-5 9-2"/></svg>`
+				: `<svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M5 10h20" stroke="${escapeHtml(css)}" stroke-width="13" stroke-linecap="round"/><text x="15" y="14.500" text-anchor="middle" style="font:600 12px var(--oi-font-body)" fill="#1f1d1a">${'Aa'}</text></svg>`;
+		};
+		const own = theme.token[`Ink.${kind}`] !== undefined;
+		// whether the bar has a palette of yours instead of these, in this theme
+		const used = barUsed()[kind];
+		// (another theme's, `Theme:Desk`, or one of yours)
+		const barHas = used === undefined ? undefined : used.startsWith(themePaletteMark) ? (context.themeList().some((item) => themePaletteMark + item.name === used) ? used.slice(themePaletteMark.length) : undefined) : context.extension<PaletteAccess>(paletteExtension)?.list().some((item) => item.name === used) ? used : undefined;
+		return (
+			`<h5 class="theme-editor-group">${escapeHtml(title)}</h5><p class="theme-editor-explain">${escapeHtml(explain)}</p>` +
+			(inPanel ? `<div data-palette-panel="${kind}"></div><div class="theme-palette-row">` : `<div class="theme-status-row" role="list" data-list="${kind}">`) +
+			(inPanel ? '' : list
+				.map(
+					(color) =>
+						`<span class="theme-status-chip theme-palette-chip" role="listitem" data-list="${kind}" data-status-id="${escapeHtml(color)}">` +
+						`<button type="button" class="theme-palette-color" data-list="${kind}" data-palette="${escapeHtml(color)}" title="${escapeHtml(t('Click to change it, drag to move it'))}">${picture(color)}<span data-oi-literal>${escapeHtml(color)}</span></button>` +
+						`<button type="button" class="theme-status-remove" data-list="${kind}" data-status-remove="${escapeHtml(color)}" title="${escapeHtml(t('Take this color away'))}" aria-label="${escapeHtml(t('Take this color away'))}">${crossMark}</button></span>`,
+				)
+				.join('') +
+				`<button type="button" class="theme-status-add" data-list="${kind}" data-palette-add title="${escapeHtml(t('Add a color'))}" aria-label="${escapeHtml(t('Add a color'))}">${plusMark}</button>`) +
+			// the text's own color, when it was taken away (it is no hex code to pick)
+			(kind === 'Pen' && !list.includes('Text') ? `<button type="button" class="theme-status-add theme-palette-add" data-palette-text title="${escapeHtml(t('The text’s own color'))}" data-oi-literal>${'Text'}</button>` : '') +
+			(inPanel ? '' : '</div><div class="theme-palette-row">') +
+			(own ? `<button type="button" class="theme-editor-link" data-palette-reset="${kind}">${escapeHtml(t('Back to the base theme’s'))}</button>` : '') +
+			'</div>' +
+			(barHas ? `<p class="theme-editor-explain">${escapeHtml(tr`In this theme the bar has “${barHas}” instead of these.`)} <button type="button" class="theme-editor-link" data-palette-bar="${kind}">${escapeHtml(t('Use the theme’s'))}</button></p>` : '')
 		);
 	};
 	const statusHtml = (): string => listHtml('Status') + listHtml('Ribbon') + listHtml('Header');
@@ -929,6 +1005,10 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 		drag.chip.removeAttribute('data-dragging');
 		container.querySelector('.theme-status-drop')?.remove();
 		if (!drag.moving || event.type === 'pointercancel') return;
+		// (let go on itself: the press was a drag, not a click on the color in it)
+		const stopClick = (click: Event): void => click.stopPropagation();
+		container.addEventListener('click', stopClick, true);
+		setTimeout(() => container.removeEventListener('click', stopClick, true));
 		const list = listNow(drag.kind).filter((id) => id !== drag.id);
 		const at = drag.before === null ? -1 : list.indexOf(drag.before);
 		list.splice(at < 0 ? list.length : at, 0, drag.id);
@@ -1510,6 +1590,16 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 		if (groupList.length === 0) return `<p class="theme-editor-note">${escapeHtml(t('No module that is on has colors of its own.'))}</p>${offHtml}`;
 		const group = groupList.find((item) => item.module === blockModule) ?? groupList[0]!;
 		blockModule = group.module;
+		const chipHtml = `<div class="theme-editor-chip-row" role="tablist">${groupList.map((item) => `<button type="button" class="theme-editor-chip" role="tab" data-block="${escapeHtml(item.module)}" aria-pressed="${item === group}" data-oi-literal>${escapeHtml(item.module)}</button>`).join('')}</div>`;
+		// Ink: no colors with a place of their own, but the ones its tools offer, in order
+		if (group.module === 'Ink')
+			return (
+				modeSwitch() +
+				chipHtml +
+				paletteHtml('Pen', t('Pens'), t('What the pens, shapes, arrows, and text on a Board offer, in this order (1 to 6 pick the first six). In dark mode each is drawn lighter, its hue the same.')) +
+				paletteHtml('Highlighter', t('Highlighter'), t('What the highlighter offers, in this order.')) +
+				offHtml
+			);
 		// Code: one rule's colors and fonts, each falling to every language's while it has none of its own
 		if (codeRule && !codeRuleList().some((each) => each.id === codeRule)) codeRule = undefined;
 		const language = group.module === 'Code' ? codeRule : undefined;
@@ -1529,7 +1619,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 		const languageHtml = group.module === 'Code' ? codeRuleHtml(language) : '';
 		return (
 			modeSwitch() +
-			`<div class="theme-editor-chip-row" role="tablist">${groupList.map((item) => `<button type="button" class="theme-editor-chip" role="tab" data-block="${escapeHtml(item.module)}" aria-pressed="${item === group}" data-oi-literal>${escapeHtml(item.module)}</button>`).join('')}</div>` +
+			chipHtml +
 			languageHtml +
 			// a module that draws no picture of its block: its list alone
 			`<div class="theme-block${group.sample ? '' : ' plain'}">` +
@@ -1814,6 +1904,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 			'<div class="theme-editor-problem" role="alert"></div>' +
 			'</div>';
 		fillSlot();
+		placePanel();
 		// the list of status items to add opens leftward when there is no room on the right
 		const menu = container.querySelector<HTMLElement>('.theme-status-menu');
 		if (menu && menu.getBoundingClientRect().right > container.getBoundingClientRect().right - 4) menu.classList.add('end');
@@ -1835,7 +1926,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 		change(`seed:${seed}`, next);
 	};
 	/** A color asked for at a place: from the Palette's menu (a theme color as its hex now), else the browser's own. */
-	const askColor = (x: number, y: number, current: string | undefined, title: string, set: (value: string | undefined) => void): void => {
+	const askColor = (x: number, y: number, current: string | undefined, title: string, set: (value: string | undefined) => void, none = true): void => {
 		const picker = context.extension<ColorPicker>(colorPickerExtension);
 		if (picker) {
 			picker.open({
@@ -1843,6 +1934,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 				y,
 				...(current ? { current } : {}),
 				title,
+				none,
 				onPick: (color) => {
 					if (!color) return set(undefined);
 					set(normalizeHex(color) ?? hexOf(`var(${tokenVariable(color.includes('.') ? color : `Color.${color}`)})`));
@@ -1992,6 +2084,21 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 			const rect = target.getBoundingClientRect();
 			askColor(rect.left, rect.bottom + 4, hexOf(shown(seed === 'Background' ? 'Color.Page' : 'Color.Accent')), t(seed), (value) => value && seedColor(seed, value));
 		}
+		else if (data.palette || 'paletteAdd' in data) {
+			const kind = listKindOf(data.list);
+			const rect = target.getBoundingClientRect();
+			const old = data.palette;
+			const word = old && !old.startsWith('#') ? hexOf(`var(${tokenVariable(`Color.${old}`)})`) : old;
+			askColor(rect.left, rect.bottom + 4, word, old ? t('Change this color') : t('Add a color'), (value) => value && setList(kind, old ? `color:${old}` : 'add', old ? listNow(kind).map((item) => (item === old ? value : item)) : [...listNow(kind), value]), false);
+		} else if ('paletteText' in data) setList('Pen', 'text', ['Text', ...listNow('Pen')]);
+		else if (data.paletteReset) change(`${data.paletteReset}:reset`, withToken(`Ink.${data.paletteReset}`, undefined, false));
+		else if (data.paletteBar) {
+			const store = storageOf(context);
+			const all = readStoredJson<Record<string, Record<string, string | undefined>>>(store, barPaletteKey, {});
+			store.write(barPaletteKey, JSON.stringify({ ...all, [theme.name]: { ...barUsed(), [data.paletteBar]: undefined } }));
+			document.dispatchEvent(new CustomEvent(paletteChangeEvent));
+			render();
+		}
 		else if (data.statusRemove) setList(listKindOf(data.list), 'remove', listNow(listKindOf(data.list)).filter((id) => id !== data.statusRemove));
 		else if ('statusAdd' in data) {
 			addOpen = addOpen === listKindOf(data.list) ? undefined : listKindOf(data.list);
@@ -1999,7 +2106,17 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 		} else if (data.statusPick) {
 			addOpen = undefined;
 			setList(listKindOf(data.list), 'add', [...listNow(listKindOf(data.list)).filter((id) => id !== data.statusPick), data.statusPick]);
-		} else if (data.layout && data.value) change(`layout:${data.layout}`, { ...theme, layout: { ...(theme.layout ?? {}), [data.layout]: data.value } });
+		} else if (data.layout && data.value) {
+			change(`layout:${data.layout}`, { ...theme, layout: { ...(theme.layout ?? {}), [data.layout]: data.value } });
+			// a place you dragged it to gives way to the one just chosen here
+			if (data.layout === 'Bar') context.setSetting?.('Board.Bar', undefined);
+			if (data.layout === 'DockSide') {
+				const store = storageOf(context);
+				const place = { ...readStoredJson<Record<string, string>>(store, 'OctaetherInk.DockPlace', {}) };
+				delete place[theme.name];
+				store.write('OctaetherInk.DockPlace', JSON.stringify(place));
+			}
+		}
 		else if (data.token && data.value !== undefined) change(`token:${data.token}`, withToken(data.token, data.value || undefined, false));
 		else if ('wallpaper' in data && data.value) chooseWallpaper(data.value);
 		else if ('wallpaperRemove' in data) removePicture();
@@ -2228,6 +2345,7 @@ export function mountThemeEditor(container: HTMLElement, option: ThemeEditorOpti
 	// an editor opened again in the same place: the last one's keys go
 	stopMap.get(container)?.();
 	stopMap.set(container, () => {
+		for (const held of panelMap.values()) held.panel.destroy();
 		document.removeEventListener('pointerdown', onPress, true);
 		document.removeEventListener('keydown', onKey, true);
 	});

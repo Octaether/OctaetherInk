@@ -113,7 +113,7 @@ describe('AI in the app', () => {
 
 	it('learns every block type from its module, and every example in a guide is valid OI text', async () => {
 		const list = await app.registry.extension<BlockGuide>(blockGuideExtension)!.list();
-		expect(list.map((entry) => entry.type).sort()).toEqual(['Arrow', 'Board', 'Calendar', 'Callout', 'Chem', 'Code', 'Column', 'Event', 'Grid', 'HTML', 'Image', 'Markdown', 'Math', 'Plot', 'Property', 'Table', 'Text', 'TikZ', 'Video']);
+		expect(list.map((entry) => entry.type).sort()).toEqual(['Arrow', 'Board', 'Calendar', 'Callout', 'Chem', 'Code', 'Column', 'Event', 'Grid', 'HTML', 'Image', 'Ink', 'Markdown', 'Math', 'Plot', 'Property', 'Shape', 'Table', 'Text', 'TikZ', 'Video']);
 		for (const entry of list) {
 			// a new module without a guide fails here: its blocks would be unknown to the AI
 			expect(entry.guide, `${entry.type} has no guide`).toBeTruthy();

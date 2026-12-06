@@ -179,6 +179,8 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 
 const mathBlockType: BlockTypeDefinition = {
 	name: 'Math',
+	textBody: true,
+	emptyName: true,
 	// a theme can color equations apart from the text around them
 	token: { 'Math.Text': { Light: 'inherit', Dark: 'inherit', title: 'Equation' } },
 	tokenSample: () => `<div data-token="Math.Text" style="font:italic 22px var(--oi-font-math);text-align:center;padding:14px;color:var(--oi-math-text, var(--oi-color-text))">e<sup style="font-size:0.6em">iπ</sup> + 1 = 0</div>`,

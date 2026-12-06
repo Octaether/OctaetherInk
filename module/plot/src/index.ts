@@ -87,6 +87,12 @@ function barSample(): string {
 
 const plotType: BlockTypeDefinition = {
 	name: 'Plot',
+	// a Math block let go on it (or a line dragged out of another plot): its equation is a line of this one
+	join: (body, dropped) => {
+		if (dropped.type !== 'Math') return undefined;
+		const lineList = dropped.body.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+		return lineList.length === 0 ? undefined : [...(body.trim() === '' ? [] : [body.trimEnd()]), ...lineList].join('\n');
+	},
 	// its parts a theme's CSS may name (Hook 1)
 	hookList: [
 		{ selector: '.oi-plot-frame', explain: 'The plot’s drawing' },

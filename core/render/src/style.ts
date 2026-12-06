@@ -1,7 +1,7 @@
 // Envelope (reserved block properties) → CSS. Every value is validated; unknown values are ignored.
 
 import type { PropertyMap, PropertyValue } from '@octaether/core-format';
-import { themeRadiusList } from '@octaether/core-sdk';
+import { paintOn, themeRadiusList } from '@octaether/core-sdk';
 import { fontScriptList, isLengthText, tokenVariable } from './theme';
 
 export function resolveLength(value: PropertyValue | undefined): string | undefined {
@@ -50,7 +50,8 @@ export function envelopeStyle(property: PropertyMap, option: EnvelopeOption): En
 	};
 	const color = (key: string, css: string): void => {
 		const value = text(key);
-		const resolved = value === undefined ? undefined : option.resolveColor(value);
+		// (what is drawn on a Board is read in dark mode too, text as ink is)
+		const resolved = value === undefined ? undefined : ((option.parentCoordinate === 'Fixed' && css === 'color' ? paintOn(value) : undefined) ?? option.resolveColor(value));
 		if (resolved) frame.set(css, resolved);
 	};
 	const length = (key: string, css: string, target = frame): void => {
@@ -133,8 +134,7 @@ export function envelopeStyle(property: PropertyMap, option: EnvelopeOption): En
 		}
 		const layer = property.get('Layer');
 		if (typeof layer === 'number' && Number.isInteger(layer)) frame.set('z-index', String(layer));
-		const rotate = property.get('Rotate');
-		if (typeof rotate === 'number' && Number.isFinite(rotate)) frame.set('transform', `rotate(${rotate}deg)`);
+		// Rotate and Scale are the container's to apply (a Board turns a block around its middle and makes room for it)
 	}
 	const preset = property.get('Preset');
 	const presetList = (Array.isArray(preset) ? preset : [preset]).filter(

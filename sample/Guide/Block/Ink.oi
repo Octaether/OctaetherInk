@@ -1,0 +1,90 @@
+---
+Created: 2026-12-02 12:00 -04:00
+Format: Oi 1
+---
+
+Property:
+	Tag: [Guide, Module]
+	Module: Ink
+
+The **Ink** module is handwriting: a pen, a pencil, and a highlighter with pressure, and an eraser, on the same bar of tools as everything on a [[Board]]. What you write is kept as text, one line per stroke, so a note with ink is still a plain file.
+
+## Try it
+
+1. **Turn the pen on:** the pen button in the ribbon, or `Ctrl+Alt+P`. The bar of tools comes up at the bottom; the row above it has the colors (the theme's, or a palette of yours; the palette button after them opens the rest) and the widths, `1` to `9` on the keyboard.
+2. **Write in the writing area below** with the mouse, a pen, or a finger. Each stroke is one step of `Ctrl+Z`.
+3. **Write in the space under this note's last block:** a writing area appears there and grows as you write near its bottom.
+4. **Underline a word of this paragraph:** the line stays under its word as you type before it. ^ink1
+
+Ink {On: ^ink1, At: 0, X: 0, Y: 22}:
+	Pen Red 2: 0 0, 30 1, 40 -1
+
+5. **Erase:** the eraser (`E`) takes only what it passes over (*Partial*), or whole strokes (*Stroke*); the highlighter button erases highlighter only. A pen's eraser end erases whatever the tool, and so does a pen touching with its side button held (an S Pen, a Surface pen).
+6. **Pick strokes:** with Select (`V`), click one, or drag a box around several; with the lasso (`L`), draw around them. Then drag them, turn them by the round handle, scale them by a corner, recolor, delete, or *Convert* them into text, math, or chemistry with the AI connected in Setting → AI (with a model of its own, a small one will do; the card names it, and changes it).
+
+Board {Paper: Roll, Height: 160, Lines: Lined}:
+	Ink {X: 20, Y: 24}:
+		Pen Text 2.5: 2 2, 0 50
+		Pen Text 2.5: 32 2, 0 50
+		Pen Text 2.5: 2 27, 30 0
+		Pen Text 2.5: 50 22, 0 30
+		Pen Text 2.5: 50 10, .5 .5
+		Highlighter Yellow 14: 0 62, 64 0
+		Pen Red 2 {Head: End}: 84 30, 44 -12
+
+## Where the pen writes
+
+| It lands | The ink |
+|:--|:--|
+| On a Board, or a writing area | Joins the Ink block it starts near, or starts one at its `X` and `Y` |
+| On a paragraph, a list, code, a table | Follows the character under it (`At`), through typing and rewrapping |
+| On a picture, a plot, a structure | Scales with the block (`Width` is how wide it was) |
+| In the margin beside a block | Stays beside that block, wherever it goes; lines of one drawing stay together |
+| Between blocks, or below them | A writing area (`Board {Paper: Roll}`) appears there |
+
+Ink bound to a block is right under it in the file (`Ink {On: ^id, …}`), wherever that block is moved, and the block gets an ID for it, in the same step. A paragraph split with `Enter`, or joined to the one before, takes its ink along.
+
+## PDFs and slides
+
+- **Import:** a note's ⋯ menu → *Import a PDF or slides* (the [[Board]] module's, so it works with the pens off too). The file is kept in the vault and a note opens whose pages are the file's, to write on.
+- A PDF or a `.pptx` opened from the sidebar shows its pages, with *Write on it*; dropped on a note, it becomes pages there.
+- **Export:** *Export as PDF with ink* gives the original pages with your strokes on them as lines (its text still selectable), or the blank pages, the roll, or the picture you wrote on; *Export as slides with ink* gives the deck with each stroke a shape PowerPoint can move or delete.
+- Ink on a page is in the page's px, 96 to the inch (`Ink {Page: 2, X: 120, Y: 300}`), so it stays on its words at any width.
+
+Board {Paper: Page, Page: [720, 260], Lines: Dotted, PageCount: 1}:
+	Ink {X: 40, Y: 40}:
+		Pencil Blue 2: 0 40 .3 20, 30 -30 .5 30, 30 30 .7 30, 30 -30 .6 25, 30 30 .4 20
+
+## Page and canvas
+
+A note's ⋯ menu → *Page layout*: **Page** is paper, page after page (*Add page* for another) or one long roll; **Canvas** goes on in every direction. A new note offers both under its name. *Page setup*, at the bottom right, sets the paper's size and lines, and puts a template under it: a picture, a PDF, or slides; beside it are the zoom and the list of pages. [[Board]] has the rest.
+
+## The text
+
+Each line is a stroke: the tool, its color, and its width, then its points: where it starts, then each step from the one before. A third number is the pen's pressure, a fourth the pencil's tilt.
+
+```
+Ink {X: 40, Y: 120}:
+	Pen Text 2: 120 40, 3 1, 4 2, 5 0
+	Highlighter Yellow 12: 80 96, 40 0
+	Pencil #555 1.5: 60 20 .4 35, 1 1 .5 35
+	Pen Red 2 {Head: End, Dash: Dashed}: 10 10, 90 0
+```
+
+## Colors
+
+A stroke keeps its color as a hex code, as it is on light paper; in dark mode it is drawn lighter, its hue the same. `Text` is the text's own color, and `Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, and `Pink` can be written by name. Which colors the bar offers is the theme's: *Setting → Appearance → Block → Ink* has a list for the pens (shapes, arrows, and text on a [[Board]] have it too) and one for the highlighter, to add to, change, take from, and drag into order.
+
+The palette button on the bar opens the color panel, the same one as everywhere else: the theme's colors and your own palettes, for the pens and for the highlighter, and any color in its square, ring, or wheel. The palette you choose is kept for each theme, so another theme brings its own colors. A click uses a color and the panel stays: its code below (and the square, ring, or wheel under ▾) then changes that color. **+** adds the one below, a drag moves one, and **✎** (Edit; or a right click, or holding a color on a touch screen) puts **×** on each to take it away. The theme's, changed there, become a palette of yours for that theme; the theme keeps its own. *Setting → Plugin → Palette* has all your palettes too, where several colors are picked and changed at once.
+
+Ink is bound to its block: take the block away and its ink goes with it (`Ctrl+Z` has both back); drag the ink away with the lasso first to keep it. With the pen on, `/` lists every block: the one you pick goes where you then click or tap (`Esc`: nowhere). `Esc` with nothing picked puts the tools away.
+
+## Settings
+
+| Setting | What it does |
+|:--|:--|
+| *Smoothing* | How much a stroke is steadied as you write |
+| *Prediction* | Draws a little ahead of a real pen while it goes straight on, so the line keeps up |
+| *Finger* | *Auto*: a finger writes until a real pen is used, then scrolls; *Draw*; *Scroll* |
+| `Paper` on a Board | `Roll` (a writing area), `Page`, `Infinite` (a canvas) |
+| `Page`, `PageCount`, `Lines`, `Background` | A page's size (`A4`, `Letter`, `[w, h]`), how many, its lines (`Lined`, `Grid`, `Dotted`), a picture, a PDF, or slides behind them |

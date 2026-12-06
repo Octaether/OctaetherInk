@@ -179,6 +179,9 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Delete {name}": "删除 {name}",
 	"Block": "块",
 	"Start screen": "开始界面",
+	"Board tools": "画板工具栏",
+	"Dock side": "程序坞的位置",
+	"New paper": "新纸张",
 	"Selection": "选中",
 	"Office": "办公（Calibri）",
 	// ------------------------------------------------------------ colors by what they are for, each block's picture (1.2)
@@ -334,6 +337,19 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Points": "点",
 	"How dates show": "日期的显示方式",
 	"Dates": "日期",
+	'Click to change it, drag to move it': '点击更改，拖动移动',
+	'Take this color away': '去掉这个颜色',
+	'Add a color': '添加颜色',
+	'Back to the base theme’s': '恢复为基础主题的',
+	'Pens': '笔',
+	'What the pens, shapes, arrows, and text on a Board offer, in this order (1 to 6 pick the first six). In dark mode each is drawn lighter, its hue the same.': '画板上的笔、形状、箭头和文字提供的颜色，按此顺序（按 1 到 6 选前六个）。深色模式下会画得更亮，色相不变。',
+	'Highlighter': '荧光笔',
+	'What the highlighter offers, in this order.': '荧光笔提供的颜色，按此顺序。',
+	'Change this color': '更改这个颜色',
+	'The text’s own color': '文字本身的颜色',
+	'Use the theme’s': '使用主题的',
+	'{0} highlighter': '{0} 荧光笔',
+	'In this theme the bar has “{0}” instead of these.': '在这个主题里，工具栏用的是“{0}”，而不是这些。',
 };
 
 export default dictionary;

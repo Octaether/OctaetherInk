@@ -197,6 +197,20 @@ export function renameKey(body: string, from: string, to: string): string {
 	return writeSection(section);
 }
 
+/** Properties of another block put into this one: its names this one has keep their own value. */
+export function mergeBody(into: string, from: string): string {
+	let body = into;
+	for (const [key, value] of entryList(from)) if (!hasKey(body, key)) body = setValue(body, key, value);
+	return body;
+}
+
+/** Some properties alone, as the body of a block of their own. */
+export function pickBody(body: string, keyList: readonly string[]): string {
+	return entryList(body)
+		.filter(([key]) => keyList.includes(key))
+		.reduce((made, [key, value]) => setValue(made, key, value), '');
+}
+
 /** Moves a property to position `index` among the properties. */
 export function moveKey(body: string, key: string, index: number): string {
 	const section = readSection(body);

@@ -145,7 +145,7 @@ export const defaultAliasList: readonly BlockAlias[] = [
 ];
 
 export const defaultItemTypeSet: ReadonlySet<string> = new Set([
-	'Text', 'Flow', 'Grid', 'Column', 'Group', 'Page', 'Board', 'Arrow', 'Deck', 'Slide', 'Event', 'Calendar', 'Callout', 'Toggle',
+	'Text', 'Flow', 'Grid', 'Column', 'Group', 'Page', 'Board', 'Arrow', 'Deck', 'Slide', 'Event', 'Calendar', 'Callout', 'Toggle', 'Shape',
 ]);
 
 export const defaultKnownTypeSet: ReadonlySet<string> = new Set([
@@ -713,6 +713,39 @@ class NoteParser {
 	}
 }
 
+/**
+ * A block drawn over another one, wherever that is (`On: ^a1b2`): ink written on it, a Board over the page. In the file it
+ * is right under that block; in a note being edited it is after all the others, so the blocks on either side of it are
+ * neighbours as they look.
+ */
+export const isBound = (node: BlockNode): boolean => (node.type === 'Ink' || node.type === 'Board') && typeof node.property.get('On') === 'string';
+
+/** The block at the top level that each ID is in. */
+function holderMap(itemList: readonly BlockNode[]): Map<string, BlockNode> {
+	const map = new Map<string, BlockNode>();
+	for (const item of itemList) if (!isBound(item)) walkNode([item], (node) => void (node.id && !map.has(node.id) && map.set(node.id, item)));
+	return map;
+}
+
+/** As read: what is bound goes after all the others. (A line right after it, with none between, would read as one with the block above it.) */
+function gatherBound(itemList: BlockNode[]): BlockNode[] {
+	const boundList = itemList.filter(isBound);
+	if (boundList.length === 0) return itemList;
+	itemList.forEach((node, index) => {
+		if (index > 0 && isBound(itemList[index - 1]!) && !isBound(node) && node.gapLineList?.length === 0) node.gapLineList = undefined;
+	});
+	return [...itemList.filter((node) => !isBound(node)), ...boundList];
+}
+
+/** As written: each block, then what is bound to it (what is bound to none, last). */
+function writtenList(itemList: readonly BlockNode[]): readonly BlockNode[] {
+	const boundList = itemList.filter(isBound);
+	if (boundList.length === 0) return itemList;
+	const map = holderMap(itemList);
+	const boundTo = (holder: BlockNode | undefined): BlockNode[] => boundList.filter((node) => map.get(String(node.property.get('On')).slice(1)) === holder);
+	return [...itemList.filter((node) => !isBound(node)).flatMap((node) => [node, ...boundTo(node)]), ...boundTo(undefined)];
+}
+
 export function parseNote(source: string, option: FormatOption = {}): NoteDocument {
 	const split = splitSource(source);
 	const problemList: Problem[] = [];
@@ -731,7 +764,7 @@ export function parseNote(source: string, option: FormatOption = {}): NoteDocume
 	}
 	const parser = new NoteParser(lineList, resolveOption(option), problemList);
 	const { itemList, tailLineList } = parser.itemList(start, lineList.length, 0);
-	return { kind: 'Note', front, itemList, tailLineList, bom: split.bom, newline: split.newline, finalNewline: split.finalNewline, problemList };
+	return { kind: 'Note', front, itemList: gatherBound(itemList), tailLineList, bom: split.bom, newline: split.newline, finalNewline: split.finalNewline, problemList };
 }
 
 /** A file whose first line is `Kind: ...` is a property document (meta file); anything else is a note. */
@@ -807,7 +840,8 @@ function blockHeadLineList(node: BlockNode, option: ResolvedOption): string[] {
 		return [...headOf(split.property, split.argument === undefined ? ':' : `: ${split.argument}`), ...bodyLineList()];
 	}
 	const body = raw ? node.body : node.body.replace(/\n/g, ' ');
-	const inlineBody = body !== '' && !body.includes('\n') && body.length <= 80 && (!raw || option.inlineBody(node.type));
+	// (a block that holds blocks has no lines of its own under its header: its text is always after the colon, however long)
+	const inlineBody = body !== '' && (!raw || (!body.includes('\n') && body.length <= 80 && option.inlineBody(node.type)));
 	const headLineList = headOf(node.property, inlineBody ? `: ${body}` : ':');
 	if (!raw || inlineBody || body === '') return headLineList;
 	return [...headLineList, ...bodyLineList()];
@@ -902,8 +936,8 @@ export function serializeNode(node: BlockNode, option: FormatOption = {}): strin
 function noteLineList(document: NoteDocument, option: ResolvedOption): string[] {
 	const out: string[] = [];
 	if (document.front) out.push('---', ...serializeSection(document.front), '---');
-	document.itemList.forEach((node, index) => {
-		const gap = node.gapLineList ?? (index === 0 ? (document.front ? [''] : []) : defaultGap(document.itemList[index - 1], node));
+	writtenList(document.itemList).forEach((node, index, list) => {
+		const gap = node.gapLineList ?? (index === 0 ? (document.front ? [''] : []) : defaultGap(list[index - 1], node));
 		out.push(...gap, ...serializeLineList(node, option));
 	});
 	out.push(...document.tailLineList);
@@ -963,6 +997,9 @@ export function createBlockNode(
 		rawLineList: undefined,
 	};
 }
+
+/** The empty paragraphs' room above a block: blank lines before it, two for each besides the one between blocks. */
+export const blankSpaceOf = (node: BlockNode): number => Math.max(0, Math.floor(((node.gapLineList?.length ?? 1) - 1) / 2));
 
 export function walkNode(itemList: readonly BlockNode[], visit: (node: BlockNode, parent: BlockNode | undefined) => void, parent?: BlockNode): void {
 	for (const node of itemList) {

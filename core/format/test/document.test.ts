@@ -12,6 +12,7 @@ import {
 	createTextNode,
 	editorOffset,
 	ensureNoteProperty,
+	isBound,
 	markChanged,
 	markChildChanged,
 	ownSourceText,
@@ -54,7 +55,7 @@ function typeTree(nodeList: readonly BlockNode[]): unknown[] {
 describe('parseNote', () => {
 	it('reads every guide note with no problem and writes it back byte for byte', () => {
 		// the guide is notes people edit, so this checks what they show, not where
-		expect([...guideMap.keys()].sort()).toEqual(['AI', 'Board', 'Budget', 'Calendar', 'Chemistry', 'Code', 'HTML', 'Image', 'Lab', 'Layout', 'Lecture', 'Markdown', 'Math', 'Organize', 'Planner', 'Plot', 'Property', 'Table', 'Text', 'Theme', 'TikZ', 'Tracker', 'Video', 'Welcome', 'Write']);
+		expect([...guideMap.keys()].sort()).toEqual(['AI', 'Board', 'Budget', 'Calendar', 'Chemistry', 'Code', 'HTML', 'Image', 'Ink', 'Lab', 'Layout', 'Lecture', 'Markdown', 'Math', 'Organize', 'Planner', 'Plot', 'Property', 'Table', 'Text', 'Theme', 'TikZ', 'Tracker', 'Video', 'Welcome', 'Write']);
 		// the Chinese guide: the same notes at the same paths, read and written back the same
 		expect([...languageGuideMap.keys()].map((path) => path.split('/').pop()!.slice(0, -3)).sort()).toEqual([...guideMap.keys()].sort());
 		for (const [path, text] of languageGuideMap) {
@@ -74,7 +75,7 @@ describe('parseNote', () => {
 			expect(property?.body, name).toMatch(/^Tag: \[Guide/);
 			walkNode(document.itemList, (node) => typeSet.add(node.type));
 		}
-		expect(typeSet).toEqual(new Set(['Property', 'Text', 'Math', 'Callout', 'Code', 'Chem', 'Board', 'Arrow', 'Grid', 'Column', 'TikZ', 'Image', 'Video', 'Markdown', 'HTML', 'Table', 'Plot', 'Calendar', 'Event']));
+		expect(typeSet).toEqual(new Set(['Property', 'Text', 'Math', 'Callout', 'Code', 'Chem', 'Board', 'Arrow', 'Shape', 'Ink', 'Grid', 'Column', 'TikZ', 'Image', 'Video', 'Markdown', 'HTML', 'Table', 'Plot', 'Calendar', 'Event']));
 		// the file after `Image:` and `Video:` is a property, the caption is the body
 		const image = parseNote(guideMap.get('Image')!).itemList.find((node) => node.type === 'Image')!;
 		expect(Object.fromEntries(image.property)).toEqual({ Source: 'Octahedron.svg', Width: 220 });
@@ -401,6 +402,17 @@ describe('block source (the block editor)', () => {
 	});
 });
 
+describe('a block with its type written, changed', () => {
+	it('keeps its text, however long', async () => {
+		const { markChanged, serializeDocument } = await import('../src');
+		const words = 'word '.repeat(60).trim();
+		const note = parseNote(`Text: ${words}`);
+		note.itemList[0]!.property.set('X', 10);
+		markChanged(note, note.itemList[0]!);
+		expect(serializeDocument(note)).toBe(`Text {X: 10}: ${words}`);
+	});
+});
+
 describe('a block whose properties do not read', () => {
 	it('keeps them as typed, through parse and serialize', async () => {
 		const text = 'Table {Source: tag:Guide, Basic}:\n';
@@ -419,5 +431,23 @@ describe('a block whose properties do not read', () => {
 		expect(repairPropertyText('{Source: tag:Guide, Basic}')).toBe('{Source: [tag:Guide, Basic]}');
 		expect(repairPropertyText('{Source: tag:Guide, Basic, Kind: Note}')).toBe('{Source: [tag:Guide, Basic], Kind: Note}');
 		expect(repairPropertyText('{Source tag:Guide}')).toBeUndefined();
+	});
+});
+
+describe('blocks bound to another (On: ^id)', () => {
+	const order = (text: string): string[] => parseNote(text).itemList.map((node) => (isBound(node) ? `${node.type} ${String(node.property.get('On'))}` : node.body || node.type));
+	const ink = 'Ink {On: ^aa11, At: 0, X: 0, Y: 0}:\n\tPen Text 2: 0 0, 5 5';
+
+	it('are held after all the others, and written right under their block', () => {
+		const text = `One ^aa11\n\n${ink}\n\nBoard {On: ^aa11}:\n\tText {X: 1, Y: 1}: over\n\nTwo\n\nGrid:\n\tColumn:\n\t\tIn ^bb22\n\nInk {On: ^bb22, X: 1, Y: 1}:\n\tPen Text 2: 0 0\n\nLast\n`;
+		expect(order(text)).toEqual(['One', 'Two', 'Grid', 'Last', 'Ink ^aa11', 'Board ^aa11', 'Ink ^bb22']);
+		expect(serializeDocument(parseNote(text))).toBe(text);
+	});
+
+	it('go there when they were written elsewhere; bound to none, they are last', () => {
+		const written = (text: string): string => serializeDocument(parseNote(text));
+		expect(written(`One ^aa11\n\nTwo\n\n${ink}\n`)).toBe(`One ^aa11\n\n${ink}\n\nTwo\n`);
+		expect(written(`One ^aa11\n\n${ink}\nTwo\n`)).toBe(`One ^aa11\n\n${ink}\n\nTwo\n`);
+		expect(written(`One\n\n${ink}\n\nTwo\n`)).toBe(`One\n\nTwo\n\n${ink}\n`);
 	});
 });

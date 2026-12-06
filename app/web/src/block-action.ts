@@ -1,6 +1,6 @@
 // What you do to blocks: insert, turn into, format, the block menu, the page layout and theme.
 
-import { type BlockNode, formatPairLineList, serializeNode } from '@octaether/core-format';
+import { type BlockNode, formatPairLineList, isBound, parseNote, relevel, serializeNode } from '@octaether/core-format';
 import {
 	type FormatKind,
 	addColumn,
@@ -13,16 +13,20 @@ import {
 	toggleFormat,
 	turnInto,
 } from '@octaether/core-edit';
-import { type TemplateEntry, readLayout } from '@octaether/core-render';
-import { t, type ThemeLibrary, themeLibraryExtension } from '@octaether/core-sdk';
+import type { TemplateEntry } from '@octaether/core-render';
+import { lazyCode, t, type ThemeLibrary, themeLibraryExtension } from '@octaether/core-sdk';
+import { boardPropertyOf, insertOnBoard, isBoardNote } from '@octaether/module-board';
 import { openPropertyForm } from '@octaether/module-property';
 import { icon } from './icon';
 import { headerKeyList, propertyBlockOf, systemKeySet } from './note-head';
 import { Menu, type MenuItem, toast } from './ui';
 import type { AppContext } from './app-context';
 
-/** A note's page layout: blocks one under another, cards in columns, or a free board. */
-export type PageLayout = 'Flow' | 'Masonry' | 'Board';
+/** A note's page layout: blocks one under another, cards in columns, or a free board (a canvas, pages). */
+export type PageLayout = 'Flow' | 'Masonry' | 'Board' | 'Page' | 'Canvas';
+
+/** What changes a page layout (it moves the note's blocks to where they go); loaded with the first change. */
+const relayoutCode = lazyCode(() => import('@octaether/module-board/tool'));
 
 /** What this file gives the rest of the app (app-context.ts). */
 export interface BlockActionApi {
@@ -44,8 +48,8 @@ export interface BlockActionApi {
 	pageLayoutOf(note: import('@octaether/core-model').NoteModel | undefined): PageLayout;
 	pageThemeItemList(): MenuItem[];
 	/** Sets the note's page layout (one undo step); Flow takes the header away. */
-	setPageLayout(layout: 'Flow' | 'Masonry'): void;
-	templateItemList(run: (template: TemplateEntry) => void): MenuItem[];
+	setPageLayout(layout: Exclude<PageLayout, 'Board'>): void;
+	templateItemList(run: (template: TemplateEntry) => void, only?: (template: TemplateEntry) => boolean): MenuItem[];
 }
 
 export function installBlockAction(app: AppContext): BlockActionApi {
@@ -54,9 +58,11 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 	app.pageElement.addEventListener('click', (event) => {
 		const note = app.model();
 		if (!note || app.viewMode !== 'Edit' || (event.target as Element).closest('.oi-frame, .note-head, #sourceHost')) return;
-		const lastFrame = app.noteElement.lastElementChild as HTMLElement | null;
+		// on a canvas or pages a press is the tools' (a double-click there is text)
+		if (isBoardNote(note)) return;
+		const last = note.document.itemList.findLast((node) => !isBound(node));
+		const lastFrame = last && app.session.host.frameOf(last.key);
 		if (lastFrame && event.clientY < lastFrame.getBoundingClientRect().bottom) return;
-		const last = note.document.itemList.at(-1);
 		if (last && last.type === 'Text' && last.body.trim() === '' && last.childList.length === 0) {
 			app.session.edit(last.key);
 			return;
@@ -92,6 +98,11 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 		const note = app.model();
 		if (!note) return;
 		if (app.viewMode !== 'Edit') app.setView('Edit');
+		// a note that is a Board: where you are looking, not at its top left
+		if (place.parentKey === null && isBoardNote(note)) {
+			insertOnBoard(source);
+			return;
+		}
 		editFirst(insertTemplate(note, place.parentKey, place.afterKey, source));
 	}
 
@@ -118,6 +129,21 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 			openPropertyForm(app.host.frameOf(existing.key));
 			return;
 		}
+		if (isBoardNote(note)) {
+			const sheet = app.noteElement.querySelector<HTMLElement>(':scope > .oi-board-pages > .oi-board-page')?.getBoundingClientRect();
+			const head = app.pageElement.querySelector<HTMLElement>('.note-head')?.getBoundingClientRect();
+			const at = sheet ? { x: sheet.left + 48, y: Math.max(sheet.top, head?.bottom ?? 0) + 40 } : { x: (head?.left ?? 40) + 4, y: (head?.bottom ?? 120) + 24 };
+			insertOnBoard('Property:', at);
+			// its form, once it is drawn
+			const open = (left: number): void => {
+				const block = propertyBlockOf(note);
+				const frame = block && app.host.frameOf(block.key);
+				if (frame) openPropertyForm(frame);
+				else if (left > 0) requestAnimationFrame(() => open(left - 1));
+			};
+			requestAnimationFrame(() => open(30));
+			return;
+		}
 		const [key] = insertTemplate(note, null, null, 'Property:');
 		if (key) app.session.edit(key);
 	}
@@ -136,14 +162,35 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 		toast(headerKeyList(note).length === 0 ? t('Moved them into a Property block. Ctrl+Z puts them back.') : t('Moved what could be moved into a Property block. Ctrl+Z puts them back.'));
 	}
 
-	function templateItemList(run: (template: TemplateEntry) => void): MenuItem[] {
-		return registry.templateList().map((template) => ({
+	/**
+	 * A template without its example (Setting → Editor → Blocks start empty): each block keeps its type, its properties, and
+	 * the blocks that shape it (a grid's columns), but no text and nothing put in it.
+	 */
+	function emptyOf(source: string): string {
+		const option = registry.formatOption();
+		const empty = (node: BlockNode, top: boolean): BlockNode | undefined => {
+			// a paragraph is the example, unless it is the template itself (a heading, a list's first item)
+			if (node.type === 'Text' && node.implicit) return top ? node : undefined;
+			node.body = node.content === 'Raw' || node.type !== 'Text' ? '' : node.body;
+			node.childList = node.childList.map((child) => empty(child, false)).filter((child) => child !== undefined);
+			node.rawLineList = undefined;
+			node.headLineList = undefined;
+			return node;
+		};
+		const list = parseNote(source, option).itemList.map((node) => empty(node, true)).filter((node) => node !== undefined);
+		for (const node of list) relevel(node, 0);
+		return list.length === 0 ? source : list.flatMap((node) => serializeNode(node, option)).join('\n');
+	}
+
+	function templateItemList(run: (template: TemplateEntry) => void, only?: (template: TemplateEntry) => boolean): MenuItem[] {
+		const blank = app.setting.get('Editor.EmptyBlock') === true;
+		return registry.templateList().filter((template) => !only || only(template)).map((template) => ({
 			title: template.title,
 			icon: template.icon,
 			...(template.explain ? { explain: template.explain } : {}),
 			keywordList: [...(template.keywordList ?? []), template.type, template.module],
 			group: template.module,
-			run: () => run(template),
+			run: () => run(blank ? { ...template, source: emptyOf(template.source) } : template),
 		}));
 	}
 
@@ -197,14 +244,18 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 		const container = registry.blockType(node.type)?.layout !== undefined;
 		const itemList: MenuItem[] = [];
 		if (hasText) itemList.push({ title: 'Format', itemList: formatItemList() }, ...(app.colorPicker() ? [{ title: 'Color', run: () => openTextColor(lastPress.x, lastPress.y + 8) }] : []));
-		if (!container) {
+		// text into another block of text (a paragraph into an equation, code into a paragraph): nothing else carries over
+		if (!container && registry.blockType(node.type)?.textBody) {
 			itemList.push({
 				title: 'Turn into',
 				separatorBefore: hasText,
-				itemList: templateItemList((template) => {
-					app.session.close();
-					editFirst([turnInto(note, key, template.source)]);
-				}),
+				itemList: templateItemList(
+					(template) => {
+						app.session.close();
+						editFirst([turnInto(note, key, template.source)]);
+					},
+					(template) => registry.blockType(template.type)?.textBody === true && app.model()?.parseFragment(template.source).length === 1,
+				),
 			});
 		}
 		if (commandRegistry.get('AI.Ask')) {
@@ -250,6 +301,9 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 			const column = columnKey;
 			itemList.push({ title: 'Add column to the left', run: () => insertColumn(column, 'Left') }, { title: 'Add column to the right', run: () => insertColumn(column, 'Right') });
 		}
+		// on a Board of its own: to draw on it, put arrows and text around it (a block with a place is on one already)
+		if (!node.property.has('X') && node.type !== 'Board' && node.type !== 'Column' && !(note.parentOf(key) ? note.parentOf(key)!.type === 'Arrow' || note.parentOf(key)!.type === 'Board' : pageLayoutOf(note) !== 'Flow'))
+			itemList.push({ title: 'Put on a board', explain: 'To draw on it, and place text and arrows around it', run: () => void relayoutCode.load().then((code) => app.session.select(code.wrapInBoard(note, key, app.host.frameOf(key)?.offsetWidth))) });
 		itemList.push({ title: 'Theme', itemList: blockThemeItemList(note, key) });
 		itemList.push(
 			{ title: 'Save as picture', run: () => void app.exportPicture(key) },
@@ -285,9 +339,11 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 
 	/** The note's page layout (its `Layout:` header): Flow, or a Masonry Board, which uses the whole width. */
 	function pageLayoutOf(note: import('@octaether/core-model').NoteModel | undefined): PageLayout {
-		const layout = readLayout(note?.noteProperty('Layout'));
-		if (layout.type !== 'Board') return 'Flow';
-		return layout.property.get('Arrange') === 'Masonry' ? 'Masonry' : 'Board';
+		const value = note?.noteProperty('Layout');
+		if (!note || typeof value !== 'string' || !/^\s*Board\b/.test(value)) return 'Flow';
+		if (!isBoardNote(note)) return 'Masonry';
+		const paper = boardPropertyOf(note, null).get('Paper');
+		return paper === 'Page' ? 'Page' : paper === 'Infinite' ? 'Canvas' : 'Board';
 	}
 
 	/** A note that is just a Table or a Calendar (a Property block aside): it gets the window's width too. */
@@ -296,16 +352,52 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 		return list.length === 1 && registry.blockType(list[0]!.type)?.fillPage === true;
 	}
 
+	let layoutShown: PageLayout = 'Flow';
 	function applyPageLayout(): void {
-		app.pageElement.classList.toggle('wide', pageLayoutOf(app.model()) === 'Masonry' || fillsPage(app.model()));
+		const layout = pageLayoutOf(app.model());
+		// (paper stays as wide as it is, whatever is on it)
+		app.pageElement.classList.toggle('wide', layout === 'Masonry' || (layout === 'Flow' && fillsPage(app.model())));
+		if (layout === layoutShown) return;
+		layoutShown = layout;
+		// the Board's tools come and go with it
+		app.pageChanged();
 	}
 
 	/** Sets the note's page layout (one undo step); Flow takes the header away. */
-	function setPageLayout(layout: 'Flow' | 'Masonry'): void {
+	function setPageLayout(layout: Exclude<PageLayout, 'Board'>): void {
 		const note = app.model();
 		if (!note || app.viewMode === 'Read') return;
-		note.setNoteProperty('Layout', layout === 'Flow' ? undefined : 'Board {Arrange: Masonry}');
-		applyPageLayout();
+		app.session.close();
+		app.session.select(undefined);
+		// (once what is drawn over blocks, ink on a word, is back in its place: it is placed a frame after the editor closes)
+		void relayoutCode.load().then((code) => new Promise<typeof code>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(code))))).then((code) => {
+			if (app.model() !== note) return;
+			// from where each block is now, as it is drawn
+			const origin = app.noteElement.getBoundingClientRect();
+			code.setPageKind(note, layout, (key) => {
+				const frame = app.host.frameOf(key);
+				if (!frame) return undefined;
+				const rect = frame.getBoundingClientRect();
+				const free = isBoardNote(note);
+				// a picture narrower than the column is as wide as it is drawn
+				const picture = frame.querySelector<HTMLElement>(':scope > .oi-content img, :scope > .oi-content video');
+				const own = frame.dataset.oiType === 'Image' || frame.dataset.oiType === 'Video' ? picture?.getBoundingClientRect().width : undefined;
+				return {
+					x: rect.left - origin.left,
+					y: rect.top - origin.top,
+					width: free ? frame.offsetWidth : own || rect.width,
+					height: free ? frame.offsetHeight : rect.height,
+					heightAt: (width) => {
+						const before = frame.style.width;
+						frame.style.width = `${width}px`;
+						const height = frame.offsetHeight;
+						frame.style.width = before;
+						return height;
+					},
+				};
+			});
+			applyPageLayout();
+		});
 	}
 
 	function pageLayoutItemList(): MenuItem[] {
@@ -314,6 +406,8 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 		return [
 			{ title: 'Flow', explain: 'Blocks one under another, as in a document', icon: mark('Flow'), run: () => setPageLayout('Flow') },
 			{ title: 'Masonry', explain: 'Cards in columns, Pinterest style', icon: mark('Masonry'), run: () => setPageLayout('Masonry') },
+			{ title: 'Page', explain: 'Paper, page after page or one long roll, to write and draw on', icon: mark('Page'), run: () => setPageLayout('Page') },
+			{ title: 'Canvas', explain: 'A board that goes on in every direction: text, shapes, the pen, any block', icon: mark('Canvas'), run: () => setPageLayout('Canvas') },
 		];
 	}
 

@@ -40,6 +40,7 @@ test('Find marks its matches in the live Source view', async ({ page }) => {
 	await openNote(page, 'Welcome.oi');
 	await openSource(page);
 	await page.keyboard.press('Control+f');
+	await expect(page.getByLabel('Find in note')).toBeFocused();
 	await page.keyboard.type('Callout');
 	await page.waitForTimeout(500);
 	expect(await page.locator('#sourceHost mark.s-find').count()).toBeGreaterThan(0);

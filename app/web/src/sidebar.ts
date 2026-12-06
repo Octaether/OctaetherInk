@@ -20,6 +20,8 @@ export interface SidebarOption {
 	openNote(path: string, how: OpenHow): void;
 	/** Shows a picture, a video, or a sound of the vault in a tab (a new one when asked). */
 	openFile(path: string, how: OpenHow): void;
+	/** Whether a module shows this kind of file on its own (a PDF's pages, with Ink on). */
+	moduleOpens?(path: string): boolean;
 	newNote(folder: string): void;
 	notify(message: string): void;
 	/** A search result was chosen: open the note and find the query there. */
@@ -344,12 +346,12 @@ export class Sidebar {
 
 	/** Notes, and the files the app can show on their own. */
 	private canOpen(path: string): boolean {
-		return extensionOf(path) === 'oi' || mediaKindOf(path) !== undefined || isDataFile(path);
+		return extensionOf(path) === 'oi' || mediaKindOf(path) !== undefined || isDataFile(path) || this.option.moduleOpens?.(path) === true;
 	}
 
 	private open(path: string, how: OpenHow): void {
 		if (extensionOf(path) === 'oi') this.option.openNote(path, how);
-		else if (mediaKindOf(path) || isDataFile(path)) this.option.openFile(path, how);
+		else if (mediaKindOf(path) || isDataFile(path) || this.option.moduleOpens?.(path)) this.option.openFile(path, how);
 		else this.option.notify(tr`No module opens .${extensionOf(path)} files yet.`);
 	}
 

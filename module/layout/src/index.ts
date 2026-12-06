@@ -107,6 +107,7 @@ const flowType: BlockTypeDefinition = { name: 'Flow', content: 'Item', render: t
 
 const columnType: BlockTypeDefinition = {
 	name: 'Column',
+	emptyName: true,
 	content: 'Item',
 	guide: () => import('./guide').then((module) => module.columnGuide),
 	render: titleRenderer(),
@@ -177,6 +178,7 @@ const calloutType: BlockTypeDefinition = {
 /** Side by side. Each column's `Width` sets its share (`60%` → proportional, `240px` → fixed). */
 const gridType: BlockTypeDefinition = {
 	name: 'Grid',
+	emptyName: true,
 	content: 'Item',
 	guide: () => import('./guide').then((module) => module.gridGuide),
 	style: layoutStyle,

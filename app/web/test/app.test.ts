@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemoryFileSystem } from '@octaether/core-vault';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const apple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
@@ -239,8 +239,10 @@ describe('web app', () => {
 		expect(app.viewMode).toBe('Edit');
 	});
 
-	it('finds text in the note with Ctrl+F', () => {
+	it('finds text in the note with Ctrl+F', async () => {
 		press('f', document, { ...mod, code: 'KeyF' });
+		// (its code comes with the first Ctrl+F)
+		await vi.waitFor(() => expect(document.querySelector('.find-bar')).not.toBeNull());
 		const bar = document.querySelector<HTMLElement>('.find-bar')!;
 		expect(bar.hidden).toBe(false);
 		const input = bar.querySelector<HTMLInputElement>('.find-input')!;

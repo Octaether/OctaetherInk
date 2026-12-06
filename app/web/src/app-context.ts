@@ -55,7 +55,7 @@ export interface AppCore {
 	readonly tabBar: TabBar;
 	readonly noteHead: NoteHead;
 	readonly statusBar: StatusBar;
-	readonly findBar: FindBar;
+	readonly findBar: Pick<FindBar, 'open' | 'close' | 'isOpen' | 'refresh'>;
 	readonly graphView: { show(): void; hide(): void; rebuild(): void; label(): void };
 	/** Source, Edit, or Read, in the pane with the focus. */
 	readonly viewMode: ViewMode;

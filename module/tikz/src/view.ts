@@ -1,7 +1,7 @@
 // What draws a TikZ block: the TikZ subset parsed and drawn as SVG, labels with $math$. Loaded the first
 // time a TikZ block is drawn (index.ts: lazyCode), or when the page is idle.
 
-import { type RenderContext, type RenderHandle, type ResolvedBlock, escapeHtml } from '@octaether/core-sdk';
+import { type RenderContext, type RenderHandle, type ResolvedBlock, escapeHtml, t } from '@octaether/core-sdk';
 import { renderDiagram } from './render';
 import { parseTikz } from './tikz';
 
@@ -35,7 +35,7 @@ function renderLabel(content: string, offset: number, context: RenderContext): s
 
 function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext): void {
 	if (block.body.trim() === '') {
-		frame.innerHTML = '<p data-oi-s="0" style="margin:0;color:var(--oi-color-text-muted)">Empty diagram: write TikZ, e.g. \\draw[->] (0,0) -- (2,1);</p>';
+		frame.innerHTML = `<p data-oi-s="0" style="margin:0;color:var(--oi-color-text-muted)">${t('Write TikZ, such as')} <code>\\draw[->] (0,0) -- (2,1);</code></p>`;
 		return;
 	}
 	const diagram = parseTikz(block.body);

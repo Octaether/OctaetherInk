@@ -299,8 +299,14 @@ describe('AI panel', () => {
 				commandMap.set(command.id, command.run);
 				return () => commandMap.delete(command.id);
 			},
+			registerExtension: (name: string, value: unknown) => {
+				extensionMap.set(name, value);
+				return () => extensionMap.delete(name);
+			},
 			extension: (name: string) => extensionMap.get(name),
 			setting: (id: string) => option.setting?.[id],
+			// (the Ink module on: the form has what reads handwriting)
+			feature: (id: string) => id === 'Ink',
 		} as unknown as HostContext;
 		return { context, appliedList, commandMap, ranList };
 	}
@@ -323,6 +329,8 @@ describe('AI panel', () => {
 		const status = (): string => element.querySelector('.oi-ai-status')!.textContent ?? '';
 		const action = (name: string): HTMLButtonElement => element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
 		expect(element.textContent).toContain('kept in this browser only');
+		// with Ink on, what reads handwriting: the provider's small one until chosen
+		expect(element.querySelector<HTMLInputElement>('#oi-ai-read')!.value).toContain('claude-haiku');
 		const key = element.querySelector<HTMLInputElement>('#oi-ai-key')!;
 		expect(key.type).toBe('password');
 		// saving without a key says what is missing

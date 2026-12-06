@@ -43,6 +43,8 @@ function draw(frame: HTMLElement, body: string, context: RenderContext): void {
 
 const htmlBlockType: BlockTypeDefinition = {
 	name: 'HTML',
+	textBody: true,
+	emptyName: true,
 	content: 'Raw',
 	guide: () => import('./guide').then((module) => module.htmlGuide),
 	render: {

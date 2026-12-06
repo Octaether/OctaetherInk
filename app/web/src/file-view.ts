@@ -1,9 +1,12 @@
-// A file of the vault on its own: a picture, a video, a sound, or a data file as a table.
+// A file of the vault on its own: a picture, a video, a sound, a data file as a table, or a document's pages (a PDF,
+// slides, when a module reads them), with Write on it to make a note of its pages for the pen.
 
 import { RenderHost } from '@octaether/core-render';
-import { t } from '@octaether/core-sdk';
+import { formatInline } from '@octaether/core-format';
+import { type PageBackground, type VaultFile, pageBackgroundExtension, t, vaultFileExtension } from '@octaether/core-sdk';
 import { baseName, isDataFile, mediaKindOf } from '@octaether/core-vault';
 import { NoteModel } from '@octaether/core-model';
+import { openPageNote } from '@octaether/module-board';
 import { escapeHtml } from './ui';
 import { type AppContext, element } from './app-context';
 
@@ -38,6 +41,19 @@ export function installFileView(app: AppContext): FileViewApi {
 			view.innerHTML = '<div class="file-view-data"><div class="file-view-data-note"></div></div>';
 			dataHost = new RenderHost(view.querySelector<HTMLElement>('.file-view-data-note')!, registry, themeRegistry);
 			dataHost.mount(NoteModel.fromText(`Table {File: "${path.replace(/"/g, '')}"}:\n`, registry.formatOption()));
+			return;
+		}
+		// a PDF or slides: its pages, as a Board in pages draws them, and a way to write on them
+		if (registry.extension<PageBackground>(pageBackgroundExtension)?.reads(path)) {
+			const layout = `Board ${formatInline(new Map([['Paper', 'Page'], ['Background', path]]), true)}`;
+			view.innerHTML = `<div class="file-view-data file-view-pages"><div class="file-view-pages-bar"><span class="file-view-name">${escapeHtml(baseName(path))}</span><button type="button" class="file-view-write">${escapeHtml(t('Write on it'))}</button></div><div class="file-view-data-note"></div></div>`;
+			dataHost = new RenderHost(view.querySelector<HTMLElement>('.file-view-data-note')!, registry, themeRegistry);
+			dataHost.setReadOnly(true);
+			dataHost.mount(NoteModel.fromText(`${layout}:\n`, registry.formatOption()));
+			view.querySelector('.file-view-write')!.addEventListener('click', () => {
+				const vault = registry.extension<VaultFile>(vaultFileExtension);
+				if (vault) void openPageNote(vault, path);
+			});
 			return;
 		}
 		const kind = mediaKindOf(path);

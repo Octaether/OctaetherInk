@@ -160,6 +160,12 @@ export const themeLayoutChoice: Readonly<Record<string, readonly string[]>> = {
 	Tree: ['Plain', 'Index', 'Notebook'],
 	Page: ['Flat', 'Sheet'],
 	Start: ['Plain', 'Index', 'Sheet', 'Tile', 'Notebook'],
+	/** The side of the page the Board's tools are at, until you choose one. */
+	Bar: ['Bottom', 'Top', 'Left', 'Right'],
+	/** The paper new pages and writing areas start with. */
+	NewPaper: ['Blank', 'Lined', 'Grid', 'Dotted', 'Triangle', 'TriangleDot', 'Hexagon', 'Cube', 'Octahedron'],
+	/** The side of the window a ribbon that is a dock (`Ribbon: Dock`) floats at, until you choose one. */
+	DockSide: ['Bottom', 'Top', 'Left', 'Right'],
 };
 
 /**
@@ -509,12 +515,31 @@ export interface LayoutContext {
 	resolveColor(value: string): string | undefined;
 	/** A setting's value (or its default), e.g. `Layout.StackWidth`. */
 	setting(id: string): PropertyValue | undefined;
+	/** The note being laid out (a button of the layout's own changes it: one more page). */
+	note: NoteModel;
+	/** True in the Read view. */
+	readOnly: boolean;
 }
+
+/**
+ * Sent on a note's own area when its page layout stops (another layout, another note, none): a layout that put
+ * something around the blocks (pages under them, the page as a canvas's window) takes it away.
+ */
+export const layoutResetEvent = 'oi-layout-reset';
 
 export interface LayoutProtocol {
 	coordinate: 'Flow' | 'Fixed';
 	/** Placement properties this container reads from its children. */
 	childPropertyList: readonly string[];
+	/**
+	 * Its blocks are placed freely, each by itself (a Board, an arrow's text): typing in one never joins it with, or goes
+	 * on into, the block before or after it in the file; Enter is a new line.
+	 */
+	free?(property: PropertyMap): boolean;
+	/** Whether an empty container of this kind still gets its child area, laid out (a Board that is a writing area keeps its size). */
+	emptyArea?(property: PropertyMap): boolean;
+	/** A note's own layout changed only in its properties (one more page): it is arranged again as it stands, nothing drawn anew. */
+	sameRoot?(before: PropertyMap, after: PropertyMap): boolean;
 	/** Places the child frames inside `area` (the block's child area). */
 	arrange(area: HTMLElement, container: ResolvedBlock, childList: readonly ChildFrame[], context: LayoutContext): void;
 }
@@ -539,6 +564,10 @@ export interface Editor {
 	 * (lines may be `<div>`s, a number on each). The drawn block's first element's style (its variables) goes along.
 	 */
 	colorSource?(text: string, drawn: HTMLElement, whole: boolean): string;
+	/** Its text alone is typed, where it is drawn (a shape's label): not its header, and the drawing around it stays. */
+	label?: boolean;
+	/** False: a click picks the block and doesn't open its source (ink, whose text is numbers); Enter or Ctrl+/ still does. */
+	click?: boolean;
 }
 
 /**
@@ -703,6 +732,11 @@ export interface HookEntry {
 }
 
 export interface BlockTypeDefinition {
+	/**
+	 * Its body is text as you write it (a paragraph, an equation, code, a structure written out): *Turn into* carries it to
+	 * another block like it, and offers only those (a table, a plot, a picture are no text to carry).
+	 */
+	textBody?: boolean;
 	/** PascalCase block type, e.g. `Math`. */
 	name: string;
 	/** Raw: the body is the block's own syntax. Item: the block holds child blocks. */
@@ -724,6 +758,11 @@ export interface BlockTypeDefinition {
 	render: Renderer;
 	edit?: Editor;
 	layout?: LayoutProtocol;
+	/**
+	 * A block let go onto one of this type joins it: its body with the dropped block in it (a Property block takes
+	 * another's rows, a plot an equation), or undefined when it doesn't take that kind of block.
+	 */
+	join?(body: string, dropped: { type: string; body: string }): string | undefined;
 	/** How the type renders inline inside text: `{Math: x^2}`, `{Chem: H_2O}`. */
 	inline?: InlineRenderer;
 	token?: ModuleToken;
@@ -758,6 +797,8 @@ export interface BlockTypeDefinition {
 	plainText?(block: ResolvedBlock): string;
 	/** The page uses the window's whole width when this is the note's only block (a Property block aside): a Table, a Calendar. */
 	fillPage?: boolean;
+	/** Left empty it would hardly be seen: in the Edit view the page shows its name then (`Math:`), in a dashed box. `Fixed`: only where blocks are placed freely. */
+	emptyName?: true | 'Fixed';
 }
 
 /**
@@ -863,7 +904,7 @@ export interface HostContext {
 	registerTheme(theme: ThemeDefinition): () => void;
 	/** An extension; with `feature`, it is there only while that feature is on. */
 	registerExtension<T>(name: string, value: T, feature?: string): () => void;
-	/** True when a feature is on and every module it needs is on. */
+	/** True when a feature is on and every module it needs is on; for a module's or plugin's name, when it is on. */
 	feature(id: string): boolean;
 	extension<T>(name: string): T | undefined;
 	setting(id: string): PropertyValue | undefined;
@@ -952,6 +993,20 @@ export function normalizeHex(text: string): string | undefined {
 	return `#${hex.length === 3 ? [...hex].map((digit) => digit + digit).join('') : hex}`;
 }
 
+/** Plain colors a note can name (`Color: Red`), as they are on light paper. */
+export const paintName: Readonly<Record<string, string>> = { Red: '#d93025', Orange: '#e8710a', Yellow: '#f9d71c', Green: '#188038', Blue: '#1a5fd0', Purple: '#8430ce', Pink: '#e52592' };
+
+/**
+ * A color something is drawn in (a `#hex` as it is on light paper, or a plain one's name), as CSS for the paper it is on:
+ * on a dark page at least so light that it is seen, its hue the same (`--oi-paint-light`, the Dark mode's). Undefined for
+ * anything else.
+ */
+export function paintOn(color: string): string | undefined {
+	const hex = Object.hasOwn(paintName, color) ? paintName[color] : (color.startsWith('#') ? normalizeHex(color) : undefined);
+	if (!hex || typeof CSS === 'undefined' || !CSS.supports?.('color', 'oklch(from red l c h)')) return hex;
+	return `oklch(from ${hex} max(l, var(--oi-paint-light, 0)) calc(c * var(--oi-paint-chroma, 1)) h)`;
+}
+
 // ---------------------------------------------------------------- choosing a color
 
 /** The name of the extension that lets you choose a color (the Palette plugin gives one). */
@@ -971,10 +1026,84 @@ export interface ColorPicker {
 		none?: boolean;
 		/** A button that leaves one color for a gradient (a bar line's colors by value): the picker closes and this opens. */
 		gradient?: { title?: string; open(): void };
+		/** Hex codes only: no theme color by its name (a setting's color, which is the same in every theme). */
+		plain?: boolean;
+		/**
+		 * For what uses one list of colors at a time (the pens): `used` is which ('' the theme's, `theme()`, read again when the theme changes;
+		 * `Theme:Desk` another theme's, each theme offering its list in `token`, `Ink.Pen`; else one of yours); `onUse` gets another chosen there. The theme's, changed there, become a palette of yours, and that one is used. The panel stays open:
+		 * a color clicked is used at once (`onPick`, again for each), and the field changes it.
+		 */
+		palette?: { theme(): ColorPalette; token: string; used: string; onUse(name: string): void };
+		/** Opens editing the list, the field changing this color of it (a right click on a color somewhere else). */
+		edit?: string;
 		onPick(color: string | undefined): void;
 	}): void;
 	close(): void;
+	/** The panel inside `element` for a list of colors something keeps itself (a theme's pens); `refresh` draws it again. */
+	mount?(element: HTMLElement, list: ColorListOption): { refresh(): void; destroy(): void };
 }
+
+/** A list of colors kept by something else, changed in the panel: a palette of yours chosen there gives it its colors. */
+export interface ColorListOption {
+	/** What it is called, and its name kept as a palette. */
+	readonly name: string;
+	/** The token each theme has such a list in (`Ink.Pen`): the themes' are offered, one chosen giving its colors. */
+	readonly token?: string;
+	colorList(): string[];
+	/** Changed there (a color changed, added, moved, or taken away): one step of its owner's Ctrl+Z. */
+	write(next: string[]): void;
+}
+
+/** A list of colors with a name, in order: hex codes, and the theme's own by name (`Text`). */
+export interface ColorPalette {
+	name: string;
+	colorList: string[];
+}
+
+/** The name of the extension the Palette plugin registers for your palettes: `context.extension<PaletteAccess>(paletteExtension)`. */
+export const paletteExtension = 'Palette';
+/** Sent on the document when they changed; its `detail`, when one was named anew: `{ from, to }`. */
+export const paletteChangeEvent = 'oi-palette-change';
+
+export interface PaletteAccess {
+	list(): readonly ColorPalette[];
+	/** A new one; gives the name it got (another when that one was taken). */
+	add(name: string, colorList: readonly string[]): string;
+	set(name: string, colorList: readonly string[]): void;
+}
+
+/**
+ * What a palette chosen from the themes is called where a palette's name goes (`Theme:Desk`: Desk's own colors), so it is
+ * never one of yours.
+ */
+export const themePaletteMark = 'Theme:';
+
+/** A theme's token, or its base theme's where it has none (`Ink.Pen`, `Color.Gradient`): undefined, none has it. */
+export function themeTokenOf(themeList: readonly ThemeDefinition[], name: string, token: string): string | undefined {
+	const seen = new Set<string>();
+	for (let at = themeList.find((item) => item.name === name); at && !seen.has(at.name); at = at.base ? themeList.find((item) => item.name === at!.base) : undefined) {
+		seen.add(at.name);
+		const value = at.token[token] ?? at.color?.Light?.[token];
+		if (value) return value;
+	}
+	return undefined;
+}
+
+/**
+ * Every theme's own colors for a list (`Ink.Pen`, `Ink.Highlighter`), each as a palette named `Theme:Name`: a theme with
+ * none of its own, or the same as its base's, is left out.
+ */
+export function themePaletteList(themeList: readonly ThemeDefinition[], token: string): ColorPalette[] {
+	return themeList.flatMap((theme) => {
+		const value = themeTokenOf(themeList, theme.name, token);
+		if (!value || (theme.base && themeTokenOf(themeList, theme.base, token) === value)) return [];
+		const colorList = value.split(',').map((item) => item.trim()).filter(Boolean);
+		return colorList.length > 0 ? [{ name: themePaletteMark + theme.name, colorList }] : [];
+	});
+}
+
+/** Which palettes the Board's bar uses instead of the theme's, for each theme by its name (`{ Folio: { Pen, Highlighter } }`, each a palette's name). */
+export const barPaletteKey = 'OctaetherInk.Board.Palette';
 
 // ---------------------------------------------------------------- tags across the vault
 
@@ -1082,6 +1211,8 @@ export interface GradientPicker {
 		highTitle?: string;
 		/** The None button's words; left out when `color` is given (then that button switches instead). */
 		noneTitle?: string;
+		/** False: no None button (a gradient must be had, as one of yours being changed). */
+		none?: boolean;
 		/** A button that leaves the gradient for one color: the picker closes and this opens (the color picker, in its place). */
 		color?: { title?: string; open(): void };
 		/** Each change as it is made, to show it at once; Esc gives back `current` (undefined: none). */
@@ -1089,28 +1220,6 @@ export interface GradientPicker {
 		onPick(stopList: string[] | undefined): void;
 	}): void;
 	close(): void;
-}
-
-// ---------------------------------------------------------------- the Board editor
-
-/** The name of the extension that edits a Board in a panel (the Chem module gives one, with its drawing tools). */
-export const boardEditorExtension = 'Board.Editor';
-
-/** A block on a Board, as the Board editor reads and writes it. */
-export interface BoardItem {
-	type: string;
-	property: PropertyMap;
-	body: string;
-	id?: string;
-	childList: BoardItem[];
-}
-
-export interface BoardEditor {
-	/**
-	 * Opens the editor on a Board's blocks (`property` is the Board's own). `emPx` is the size of 1em
-	 * where the Board is drawn, so drawings keep their size. Done gives the Board's new OI text.
-	 */
-	open(option: { property: PropertyMap; itemList: BoardItem[]; emPx: number; context: RenderContext; onDone(source: string): void }): void;
 }
 
 // ---------------------------------------------------------------- files a note shows (images, videos)
@@ -1125,6 +1234,22 @@ export interface AssetResolver {
 	 * when it can't be found.
 	 */
 	url(source: string): Promise<string | undefined>;
+	/** The file's bytes, found as `url` finds it (a PDF to draw, a slide deck); undefined when it can't be found. */
+	blob?(source: string): Promise<Blob | undefined>;
+}
+
+// ---------------------------------------------------------------- pages a Board shows behind its blocks (a PDF, slides)
+
+/** The name of the extension that draws a document's pages behind a Board in pages (`Board {Paper: Page, Background: Lecture.pdf}`). */
+export const pageBackgroundExtension = 'Board.Page';
+
+export interface PageBackground {
+	/** Whether it draws this kind of file (by its name). */
+	reads(source: string): boolean;
+	/** The pages of a file, each one's size in points (1/72 in); undefined when it can't be read. */
+	pageList(source: string): Promise<readonly { width: number; height: number }[] | undefined>;
+	/** Draws page `index` (from 0) into `element`, `scale` CSS px per point; replaces what was drawn there. */
+	draw(source: string, index: number, element: HTMLElement, scale: number): Promise<void>;
 }
 
 /** Web addresses and inline data load as they are; anything else is a file in the vault. */
@@ -1587,6 +1712,8 @@ export interface PopupMenu {
 	prompt(message: string, value?: string, action?: string): Promise<string | undefined>;
 	/** Asks yes or no in the app's own dialog (`danger`: the yes button warns). */
 	confirm?(message: string, action?: string, danger?: boolean): Promise<boolean>;
+	/** Says something for a moment, as the app's own notes do (a file made, what went wrong). */
+	notify?(message: string): void;
 }
 
 export interface ComboItem {
@@ -1723,6 +1850,67 @@ export interface NoteEditor {
 	preview(element: HTMLElement): { update(source: string): void; destroy(): void };
 }
 
+export * from './caret';
+
+// ---------------------------------------------------------------- the AI reading a picture, for a module (Ink's Convert)
+
+/** The name of the extension the AI plugin registers to read pictures: `context.extension<AiReader>(aiReaderExtension)`. */
+export const aiReaderExtension = 'AI.Read';
+
+export interface AiReader {
+	/** Whether an AI is connected (Setting → AI). */
+	connected(): boolean;
+	/** What reads it, as shown to you: the provider and the model chosen for it (`Anthropic (Claude) · claude-haiku-5-5`); undefined when none is connected. */
+	model?(): string | undefined;
+	/** A menu at a point on screen to choose that model (apart from the chat's); `done` once another is chosen. */
+	chooseModel?(at: { x: number; y: number }, done: () => void): void;
+	/**
+	 * Sends a picture (PNG) with a request to the AI you connected, and gives its answer as OI text, written as the
+	 * blocks it knows are (the guides of the modules that are on). Throws when it can't (no AI, a refused key).
+	 */
+	read(picture: Blob, request: string, signal?: AbortSignal): Promise<string>;
+}
+
+// ---------------------------------------------------------------- the page itself, for a tool that works across blocks (Ink's pen)
+
+/** The name of the extension the app registers for the page on screen: `context.extension<PageAccess>(pageExtension)`. */
+export const pageExtension = 'Page';
+
+/** The note on screen in the Edit view, for a tool that writes across its blocks and in the space around them. */
+export interface PageView {
+	/** The note's blocks (`.oi-note`, the RenderHost's root). */
+	readonly noteElement: HTMLElement;
+	/** The page around them: the note's head, its blocks, the space below; what scrolls is its scroll parent. */
+	readonly pageElement: HTMLElement;
+	readonly note: NoteModel;
+	/** Lets go of what is being typed or picked (the pen starts writing). */
+	release(): void;
+	/** Picks a block, as a click on it does. */
+	select(key: string): void;
+	/**
+	 * Types in a block where it is (its editor opens), the caret at a point on screen when given. False: it has no text of
+	 * its own to open (a table's cells, the blocks in a column), so its own controls are to be used instead.
+	 */
+	edit(key: string, at?: { x: number; y: number }): boolean;
+	/** Puts new blocks in the note after the one picked or typed in, or at its end. */
+	insert(source: string): void;
+	/** The block being typed in, if any. */
+	editing(): string | undefined;
+	/** Every template (what `/` offers) in a menu at a point on screen: `run` gets the source of the one picked. */
+	pickTemplate(at: { x: number; y: number }, run: (source: string) => void): void;
+	/** The block's own menu (right-click). */
+	menu(key: string, at: { x: number; y: number }): void;
+}
+
+export interface PageAccess {
+	/** The note on screen in the Edit view of the pane with the focus; undefined in the Source or Read view, or with no note. */
+	current(): PageView | undefined;
+	/** The note shown in the pane with the focus, in any view (what an export writes out); undefined with none. */
+	shown(): { note: NoteModel; name: string; path: string | undefined } | undefined;
+	/** Called when the page on screen changes (another note, view, or pane); returns the way to stop. */
+	onChange(listener: () => void): () => void;
+}
+
 // ---------------------------------------------------------------- the vault's files, for a plugin that changes them (the AI)
 
 /** The name of the extension the app registers for the open vault's files: `context.extension<VaultFile>(vaultFileExtension)`. */
@@ -1763,6 +1951,8 @@ export interface VaultFile {
 	read(path: string): Promise<string | undefined>;
 	/** Creates or replaces a text file. Missing folders are made. */
 	write(path: string, text: string): Promise<VaultChange>;
+	/** Saves a file of any kind (a PDF imported) in `folder` under a name not taken yet; gives the path it got. */
+	addFile?(folder: string, name: string, data: Blob): Promise<string>;
 	makeFolder(path: string): Promise<VaultChange>;
 	/** Moves or renames a file or folder (the target is the new full path); `[[links]]` to it follow. */
 	move(path: string, target: string): Promise<VaultChange>;

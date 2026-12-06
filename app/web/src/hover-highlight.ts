@@ -97,6 +97,11 @@ export function setupHoverHighlight(option: HoverHighlightOption): { hide(): voi
 			return;
 		}
 		const target = document.elementFromPoint(point.x, point.y);
+		// on a Board with its tools out, a click picks the block: no character waits for it
+		if (document.documentElement.dataset.oiTool && target?.closest('.oi-board-area, .oi-draw-here, .oi-frame[data-oi-type="Board"]') && !target.closest('[data-oi-entered]')) {
+			hide();
+			return;
+		}
 		// math lights its own pieces as Character; as Caret, the bar goes where a click puts the cursor, as in text
 		if (style === 'Caret' && target?.closest('math') && showMathCaret(target)) return;
 		// text and code pieces that copy their source one to one; math and drawings have their own highlight.

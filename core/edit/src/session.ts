@@ -6,11 +6,11 @@
 // that still reads as one block is written as you go; text that reads as something else (a
 // paragraph, several blocks, nothing) becomes that when the editor closes.
 
-import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, editorOffset, readSource, serializeNode, stripIndent, walkNode } from '@octaether/core-format';
+import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, editorOffset, isBound, readSource, serializeNode, stripIndent, walkNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
-import { type Registry, type RenderHost, kebab } from '@octaether/core-render';
+import { type Registry, type RenderHost, kebab, readLayout } from '@octaether/core-render';
 import { type EditorKind, type TextField, type TextFieldEngine, loadAssetImage } from '@octaether/core-sdk';
-import { blockAcrossBackward, indentBlock, insertTemplate, mergeBackward, mergeForward, neighbourKey, outdentBlock, splitMarker, splitText } from './action';
+import { blockAcrossBackward, indentBlock, insertTemplate, mergeBackward, mergeForward, neighbourKey, nextMarker, outdentBlock, placeKeyList, splitMarker, splitText, wrapColumn } from './action';
 import { sourceOffsetAtPoint, sourceRangeOfSelection } from './caret';
 import { isApplePlatform } from './hotkey';
 import { plainFieldEngine } from './plain-field';
@@ -72,6 +72,10 @@ interface OpenEditor {
 	parentFrame: HTMLElement | undefined;
 	/** Opened as text (Ctrl+/): its source, plainly, whatever the block's own way of editing. */
 	asText: boolean;
+	/** It holds empty lines, as many as there are between its neighbours. */
+	space?: boolean;
+	/** An input method is putting a word together. */
+	composing?: boolean;
 	/** A block colored where it is typed (Code): the box around the text, and the colored copy under it. */
 	color?: { box: HTMLElement; under: HTMLElement; drawn: HTMLElement; paint(text: string, drawn: HTMLElement, whole: boolean): string };
 }
@@ -99,6 +103,8 @@ export class EditSession {
 	private converted: { key: string; line: string; source: string } | undefined;
 	/** An editor asked for while the live editor loads: opened once it has, unless something else was asked since. */
 	private waiting: object | undefined;
+	/** Texts left with words in them: one of them emptied later stays where it is (on a Board). */
+	private readonly writtenSet = new Set<string>();
 	private readonly disposeList: (() => void)[] = [];
 
 	constructor(
@@ -237,7 +243,7 @@ export class EditSession {
 			return true;
 		}
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-			const keyList = this.host.orderedKeyList();
+			const keyList = this.flowKeyList();
 			if (keyList.length === 0) return false;
 			const index = this.selectedKey ? keyList.indexOf(this.selectedKey) : -1;
 			const next = event.key === 'ArrowDown' ? Math.min(index + 1, keyList.length - 1) : Math.max(index - 1, 0);
@@ -253,7 +259,7 @@ export class EditSession {
 	 * Opens the editor for a block with the caret (or a selection) at a body position. A block typed where it is
 	 * drawn (Code) opens on its body; `whole` opens its whole source, header line first.
 	 */
-	edit(key: string, range?: { start: number; end: number }, option: { whole?: boolean; asText?: boolean } = {}): void {
+	edit(key: string, range?: { start: number; end: number }, option: { whole?: boolean; asText?: boolean; line?: number } = {}): void {
 		const model = this.model();
 		const node = model?.get(key);
 		if (!model || !node || this.option.readOnly?.()) return;
@@ -284,7 +290,10 @@ export class EditSession {
 		// its own colored copy under a textarea
 		const paint = kind === 'SourcePreview' ? definition?.edit?.colorSource : undefined;
 		const inPlace = paint !== undefined && option.whole !== true && !asText;
-		const preview = kind === 'InlineText' && node.implicit && !asText;
+		// a shape's label, or text on a Board written with its header (`Text {X: 0, Y: 0}: …`): the text alone
+		const label = !asText && definition?.edit?.label === true;
+		const bodyOnly = label || (!asText && node.type === 'Text' && !node.implicit && this.freeKeyOf(key) === key);
+		const preview = kind === 'InlineText' && (node.implicit || bodyOnly) && !asText;
 		const live = kind !== 'Structured' && !paint ? this.option.liveEngine?.() : undefined;
 		if (live instanceof Promise) {
 			const token = {};
@@ -317,7 +326,7 @@ export class EditSession {
 		if (tree) {
 			text = treeText(node, model);
 			full = { lineStartList: [], written: text, pending: false, tree: true };
-		} else if (!node.implicit && !inPlace) {
+		} else if (!node.implicit && !inPlace && !bodyOnly) {
 			const source = blockSource(node, model.option);
 			text = source.text;
 			full = { lineStartList: source.lineStartList, written: source.text, pending: false };
@@ -345,7 +354,15 @@ export class EditSession {
 				: {}),
 			onChange: (change) => {
 				this.repaint();
-				this.writeBack(!change?.apart);
+				if (this.open?.space) {
+					this.writeSpace();
+					if (this.open?.space) return;
+				} else {
+					this.writeBack(!change?.apart);
+					// its words deleted: one with the empty lines around it again
+					const left = this.open && !this.open.full && !this.open.asText ? this.model()?.get(this.open.key) : undefined;
+					if (left && this.isSpace(left)) this.holdSpace(this.model()!.spaceOf(left.key));
+				}
 				if (this.typedHeader()) return;
 				this.checkSlash();
 			},
@@ -359,6 +376,14 @@ export class EditSession {
 			},
 		});
 		const textarea = field.element;
+		textarea.addEventListener('compositionstart', () => this.open?.field === field && (this.open.composing = true));
+		textarea.addEventListener('compositionend', () =>
+			setTimeout(() => {
+				if (this.open?.field !== field) return;
+				delete this.open.composing;
+				if (this.open.space) this.writeSpace();
+			}),
+		);
 		// (before the editor's own paste, which takes everything as text)
 		field.element.addEventListener('paste', (event) => this.onPaste(event, field), true);
 		if (kind === 'InlineText' && !full && !live) {
@@ -389,7 +414,7 @@ export class EditSession {
 				this.editHeader(key);
 			});
 		} else frame.insertBefore(textarea, content);
-		const hiddenContent = (kind === 'InlineText' && !tree) || color ? content : undefined;
+		const hiddenContent = (kind === 'InlineText' && !tree && !label) || color ? content : undefined;
 		if (hiddenContent) hiddenContent.hidden = true;
 		// the block around this one (a callout, a column, a list item) is outlined too; one just as big
 		// as this block (a column holding only it) would draw a second line right beside the first, so
@@ -412,6 +437,7 @@ export class EditSession {
 		const start = this.toText(open, node.body, range ? range.start : node.body.length);
 		const end = range ? this.toText(open, node.body, range.end) : start;
 		field.setSelectionRange(start, end);
+		if (!full && !asText && this.isSpace(node)) this.holdSpace(option.line ?? model.spaceOf(key));
 		this.emit();
 	}
 
@@ -428,12 +454,12 @@ export class EditSession {
 		// in a paragraph the caret stays where it is
 		const range = open && paragraph ? { start: open.field.selectionStart, end: open.field.selectionEnd } : undefined;
 		if (open?.asText) {
-			this.close();
+			this.close(paragraph);
 			if (paragraph && model.get(key)) this.edit(key, range);
 			else this.select(model.get(key) ? key : undefined);
 			return;
 		}
-		if (open) this.close();
+		if (open) this.close(true);
 		if (model.get(key)) this.edit(key, range, { asText: true });
 	}
 
@@ -442,7 +468,16 @@ export class EditSession {
 		const model = this.model();
 		const open = this.open;
 		if (!model) return false;
+		if (open?.space) {
+			// going into empty lines is no step: out of them first, then the step before, the caret staying near
+			const above = this.besideKey(open.key, -1);
+			this.close();
+			const done = kind === 'Undo' ? model.undo() : model.redo();
+			if (above && model.get(above) && !this.takesFocus(above)) this.edit(above);
+			return done;
+		}
 		if (!open) return kind === 'Undo' ? model.undo() : model.redo();
+		const line = model.spaceOf(open.key);
 		const before = new Map(model.keyList().map((key) => [key, model.bodyOf(key)] as const));
 		let changed: Change | undefined;
 		const stop = model.subscribe((change) => {
@@ -452,7 +487,7 @@ export class EditSession {
 		stop();
 		if (!done || !changed) return done;
 		const change = changed as Change;
-		const target = model.get(open.key) && (change.changedKeySet.has(open.key) || !change.structure) ? open.key : [...change.changedKeySet].find((key) => model.get(key));
+		const target = model.get(open.key) && (change.changedKeySet.has(open.key) || !change.structure) ? open.key : textChanged(model, change, before);
 		if (!target) {
 			// only structure changed (an insert or a move was undone): leave the editor
 			if (!model.get(open.key)) this.close();
@@ -480,10 +515,12 @@ export class EditSession {
 		}
 		const caret = changeEnd(previous, text);
 		open.field.setSelectionRange(caret, caret);
+		if (!open.full && !open.asText && this.isSpace(node)) this.holdSpace(line);
 		return true;
 	}
 
-	close(): void {
+	/** `going`: the same block opens again right after (it only just became one, and is empty yet). */
+	close(going = false): void {
 		const open = this.open;
 		if (!open) return;
 		this.open = undefined;
@@ -495,6 +532,7 @@ export class EditSession {
 		open.parentFrame?.removeAttribute('data-oi-editing-parent');
 		const frame = this.host.frameOf(open.key);
 		frame?.removeAttribute('data-oi-editing');
+		frame?.removeAttribute('data-oi-space-open');
 		const model = this.model();
 		if (model && open.full?.pending) this.commitSource(model, open.key, text, open.full.tree);
 		// a paragraph that is just a block's header line (`Table {Source: tag:Book}:`) becomes that block
@@ -505,7 +543,7 @@ export class EditSession {
 			const opener = this.openerSource(model, text, true);
 			if (opener !== undefined) {
 				try {
-					model.setSource(open.key, opener);
+					model.setSource(open.key, this.inPlace(model, open.key, opener));
 					this.converted = { key: open.key, line: text, source: model.sourceOf(open.key) };
 				} catch {
 					// it holds blocks that one can't: it stays a paragraph
@@ -513,20 +551,184 @@ export class EditSession {
 			}
 		}
 		const node = model?.get(open.key);
-		if (model && node?.type === 'Text' && node.implicit && !open.full) {
-			if (node.body.trim() === '' && node.childList.length === 0) {
-				// an empty paragraph is not worth keeping
-				model.delete(open.key);
-			} else if (/\n[ \t]*\n/.test(node.body)) {
+		if (model && node && !going && node.type === 'Text' && node.body.trim() === '' && node.childList.length === 0 && node.propertyText === undefined) {
+			this.converted = undefined;
+			const parent = model.parentOf(open.key);
+			// between two blocks an empty paragraph is space above the second (blank lines in the file), not a block of its own
+			if (this.host.coordinateOf(parent?.key ?? null) === 'Flow') model.discard(open.key, this.belowKey(open.key));
+			// on a Board it stays where it was put, as any block declared and left empty does (the page names it); a stray
+			// double-click leaves none
+			else if (parent?.type === 'Arrow' || (model.isNew(open.key) && !this.writtenSet.has(open.key))) model.discard(open.key);
+		} else if (model && node?.type === 'Text' && node.implicit && !open.full) {
+			if (/\n[ \t]*\n/.test(node.body)) {
+				// on a Board the paragraphs stay together, in a box at its place
+				if (this.freeKeyOf(open.key) === open.key) wrapColumn(model, open.key);
 				this.splitParagraph(model, open.key);
 			}
 		}
+		if (node?.type === 'Text' && node.body.trim() !== '') this.writtenSet.add(open.key);
 		if (this.selectedKey && !model?.get(this.selectedKey)) this.selectedKey = undefined;
 		if (this.selectedKey) this.host.frameOf(this.selectedKey)?.setAttribute('data-oi-selected', '');
 		this.emit();
 	}
 
 	// ------------------------------------------------------------ internals
+
+	/** One line of space more (1) or less (-1) above a block in the flow; false when there is none to take, or it is placed by itself. */
+	private widen(key: string, by: 1 | -1): boolean {
+		const model = this.model()!;
+		const space = model.spaceOf(key) + by;
+		if (space < 0 || this.host.coordinateOf(model.placeOf(key).parentKey) !== 'Flow') return false;
+		model.setSpace(key, space);
+		this.host.frameOf(this.open?.key ?? key)?.scrollIntoView({ block: 'nearest' });
+		return true;
+	}
+
+	/** A block that is empty lines in the flow, between blocks: as many as there are, they are one box to type in. */
+	private isSpace(node: BlockNode): boolean {
+		return node.type === 'Text' && node.implicit && node.body.trim() === '' && node.childList.length === 0 && node.propertyText === undefined && this.host.coordinateOf(this.model()!.placeOf(node.key).parentKey) === 'Flow';
+	}
+
+	private belowKey(key: string): string | undefined {
+		const { list, index } = this.model()!.placeOf(key);
+		const below = list[index + 1];
+		return below && !isBound(below) ? below.key : undefined;
+	}
+
+	/** The blocks drawn, in reading order, without what is drawn over them (ink on a block). */
+	private flowKeyList(): string[] {
+		const model = this.model();
+		return this.host.orderedKeyList().filter((key) => {
+			let node = model?.get(key);
+			while (node && model!.parentOf(node.key)) node = model!.parentOf(node.key)!;
+			return node !== undefined && !isBound(node);
+		});
+	}
+
+	/** The open block, empty: every empty line around it is in its editor (the file has them as blank lines). `line`: the caret's, from 0. */
+	private holdSpace(line: number): void {
+		const open = this.open!;
+		const model = this.model()!;
+		const below = this.belowKey(open.key);
+		const more = below ? model.spaceOf(below) : 0;
+		if (below && more > 0)
+			model.transact(() => {
+				model.setSpace(open.key, model.spaceOf(open.key) + more);
+				model.setSpace(below, 0);
+			});
+		const last = model.spaceOf(open.key);
+		open.space = true;
+		this.host.frameOf(open.key)?.setAttribute('data-oi-space-open', '');
+		open.field.setValue('\n'.repeat(last));
+		this.repaint();
+		open.field.setSelectionRange(Math.min(line, last), Math.min(line, last));
+	}
+
+	/** What was typed in a box of empty lines: lines more or fewer, or words, which are a block between the lines above and below them. */
+	private writeSpace(): void {
+		const open = this.open!;
+		const model = this.model()!;
+		const lineList = open.field.value.split('\n');
+		if (open.field.value.trim() === '') {
+			model.setSpace(open.key, lineList.length - 1);
+			return;
+		}
+		// (a word still being put together by an input method stays where it is until it is done)
+		if (open.composing) return;
+		const first = lineList.findIndex((line) => line.trim() !== '');
+		const last = lineList.findLastIndex((line) => line.trim() !== '');
+		const text = lineList.slice(first, last + 1).join('\n');
+		const caret = open.field.selectionStart - first;
+		const below = this.belowKey(open.key);
+		delete open.space;
+		this.host.frameOf(open.key)?.removeAttribute('data-oi-space-open');
+		model.transact(
+			() => {
+				model.setSpace(open.key, first);
+				if (below) model.setSpace(below, lineList.length - 1 - last);
+				model.setBody(open.key, text);
+			},
+			{ coalesceKey: `Type:${open.key}` },
+		);
+		if (open.field.value === text) return;
+		open.field.setValue(text);
+		this.repaint();
+		open.field.setSelectionRange(Math.max(0, Math.min(text.length, caret)), Math.max(0, Math.min(text.length, caret)));
+	}
+
+	/** Into the empty lines above a block, the caret on one of them (from 0; -1: the last). */
+	private editSpace(key: string, line: number): boolean {
+		this.close();
+		const model = this.model()!;
+		const space = model.get(key) ? model.spaceOf(key) : 0;
+		const { parentKey, list, index } = space > 0 ? model.placeOf(key) : { parentKey: null, list: [], index: 0 };
+		if (space === 0 || this.host.coordinateOf(parentKey) !== 'Flow') return false;
+		let made = '';
+		model.transact(() => {
+			made = insertTemplate(model, parentKey, list[index - 1]?.key ?? null, '')[0]!;
+			model.setSpace(made, space - 1);
+			model.setSpace(key, 0);
+		});
+		this.edit(made, { start: 0, end: 0 }, { line: line < 0 ? space - 1 : Math.min(space - 1, line) });
+		return true;
+	}
+
+	/** One of the empty lines at the edge of their box goes, and the caret with it, to the block on that side. */
+	private leaveSpace(step: -1 | 1): boolean {
+		const open = this.open!;
+		const model = this.model()!;
+		const to = this.besideKey(open.key, step);
+		if (to === undefined) return false;
+		const below = this.belowKey(open.key);
+		this.close();
+		if (below && model.get(below)) model.setSpace(below, model.spaceOf(below) - 1);
+		if (step < 0 || this.takesFocus(to)) this.arriveAt(to);
+		else this.edit(to, { start: 0, end: 0 });
+		return true;
+	}
+
+	/** A click in the space above a block opens it where it was pressed. */
+	private clickSpace(event: MouseEvent, area: Element): boolean {
+		for (const frame of area.querySelectorAll<HTMLElement>(':scope > .oi-frame[data-oi-space]')) {
+			const height = Number.parseFloat(getComputedStyle(frame).marginTop);
+			const down = (event.clientY - frame.getBoundingClientRect().top + height) / height;
+			if (down < 0 || down >= 1) continue;
+			const key = frame.dataset.oiKey!;
+			return this.editSpace(key, Math.floor(down * (this.model()?.spaceOf(key) ?? 1)));
+		}
+		return false;
+	}
+
+	/** A block's new source with what belongs to where it is (its X and Y on a Board, its ID) kept. */
+	private inPlace(model: NoteModel, key: string, source: string): string {
+		const node = model.get(key)!;
+		const kept = [...node.property].filter(([name]) => placeKeyList.includes(name));
+		if (kept.length === 0 && !node.id) return source;
+		const read = readSource(source, model.option).itemList[0];
+		if (!read) return source;
+		read.property = new Map([...kept, ...read.property]);
+		read.id ??= node.id;
+		return serializeNode(settle(read), model.option).join('\n');
+	}
+
+	/** The block around (or at) this one that is placed freely, by itself: a block on a Board, text along an arrow. */
+	private freeKeyOf(key: string): string | undefined {
+		const model = this.model();
+		for (let node = model?.get(key); model && node; ) {
+			const parent = model.parentOf(node.key);
+			const around = parent ?? readLayout(model.noteProperty('Layout'));
+			if (this.registry.blockType(around.type)?.layout?.free?.(around.property) === true) return node.key;
+			node = parent ?? undefined;
+		}
+		return undefined;
+	}
+
+	/** The block before or after one that typing may go on into: never out of a block placed freely. */
+	private besideKey(key: string, step: -1 | 1): string | undefined {
+		const model = this.model();
+		const next = model ? neighbourKey(model, key, step, (node) => !this.registry.blockType(node.type)?.layout) : undefined;
+		return next !== undefined && this.freeKeyOf(next) === this.freeKeyOf(key) ? next : undefined;
+	}
 
 	/** Body offset → offset in the open editor's text. */
 	private toText(open: OpenEditor, body: string, offset: number): number {
@@ -542,6 +744,12 @@ export class EditSession {
 		const option = coalesce ? { coalesceKey: `Type:${open.key}` } : {};
 		const full = open.full;
 		if (!full) {
+			const node = model.get(open.key)!;
+			if (node.type === 'Text' && !node.implicit && open.field.value.includes('\n')) {
+				// `Text {…}: one line` holds one line: more than one, and it is written as a paragraph with its place after it
+				model.setSource(open.key, serializeNode(createTextNode(open.field.value, { property: new Map(node.property), ...(node.id ? { id: node.id } : {}) }), model.option).join('\n'), option);
+				return;
+			}
 			model.setBody(open.key, open.field.value, option);
 			return;
 		}
@@ -617,13 +825,13 @@ export class EditSession {
 		const opener = model ? this.openerSource(model, line) : undefined;
 		if (!model || opener === undefined) return false;
 		try {
-			model.setSource(key, opener);
+			model.setSource(key, this.inPlace(model, key, opener));
 		} catch {
 			// the paragraph holds blocks that one can't: it stays text
 			return false;
 		}
 		this.converted = { key, line, source: model.sourceOf(key) };
-		this.close();
+		this.close(true);
 		if (this.takesFocus(key)) this.select(key);
 		else this.edit(key);
 		return true;
@@ -684,8 +892,15 @@ export class EditSession {
 		try {
 			model.transact(() => {
 				const place = model.placeOf(key);
+				// on a Board they go where the text was: one takes its place, more are together in a box there
+				const kept = this.freeKeyOf(key) === key ? [...node!.property].filter(([name]) => placeKeyList.includes(name)) : [];
+				const itemList = kept.length > 0 && read.itemList.length > 1 ? [createBlockNode('Column', { childList: read.itemList })] : read.itemList;
+				if (kept.length > 0) {
+					itemList[0]!.property = new Map([...kept, ...itemList[0]!.property]);
+					settle(itemList[0]!);
+				}
 				let afterKey = key;
-				for (const item of read.itemList) afterKey = lastKey = model.insert(place.parentKey, afterKey, item);
+				for (const item of itemList) afterKey = lastKey = model.insert(place.parentKey, afterKey, item);
 				model.delete(key);
 			});
 		} catch {
@@ -708,7 +923,7 @@ export class EditSession {
 
 	/** A block typed where it is drawn, opened on its whole source with the caret at the end of its header line. */
 	private editHeader(key: string): void {
-		this.close();
+		this.close(true);
 		this.edit(key, undefined, { whole: true });
 		const open = this.open;
 		if (open?.key !== key) return;
@@ -783,10 +998,39 @@ export class EditSession {
 		}
 		const text = open.kind === 'InlineText';
 		const plainText = !open.full && model.get(open.key)?.type === 'Text';
+		if (open.space && !event.altKey && (event.key === 'Enter' || event.key === 'Tab' || (collapsed && ((event.key === 'Backspace' && selectionStart === 0) || (event.key === 'Delete' && selectionEnd === value.length))))) {
+			event.preventDefault();
+			if (event.key === 'Enter') {
+				field.setRangeText('\n', selectionStart, selectionEnd, 'end');
+				this.repaint();
+				this.writeSpace();
+				this.host.frameOf(open.key)?.scrollIntoView({ block: 'nearest' });
+			} else if (event.key === 'Tab') {
+				if (value === '' && (event.shiftKey ? outdentBlock(model, open.key) : indentBlock(model, open.key))) field.focus({ preventScroll: true });
+			} else if (!this.leaveSpace(event.key === 'Backspace' ? -1 : 1) && event.key === 'Backspace' && value !== '') {
+				field.setRangeText('', 0, 1);
+				this.repaint();
+				this.writeSpace();
+			}
+			return;
+		}
 		if (event.key === 'Enter' && !event.shiftKey && !event.altKey && plainText) {
 			event.preventDefault();
 			// `Math:` or ``` typed alone in a paragraph turns it into that block
 			if (selectionEnd === value.length && !value.includes('\n') && this.openAsBlock(open.key, value)) return;
+			if (this.freeKeyOf(open.key) === open.key) {
+				// on a Board: a new line; a list or a heading goes on as blocks, in a box at its place
+				const { marker, text: words } = splitMarker(value);
+				if (marker === '' || words.trim() === '') {
+					field.setRangeText(marker === '' ? '\n' : '', marker === '' ? selectionStart : 0, marker === '' ? selectionEnd : value.length, 'end');
+					this.repaint();
+					this.writeBack();
+					return;
+				}
+				wrapColumn(model, open.key);
+			}
+			// before the first word: one more empty line above
+			if (selectionEnd === 0 && value !== '' && nextMarker(splitMarker(value).marker) === '' && this.widen(open.key, 1)) return;
 			const next = splitText(model, open.key, selectionEnd);
 			this.edit(next.key, { start: next.caret, end: next.caret });
 			return;
@@ -795,6 +1039,13 @@ export class EditSession {
 			// the title of a container (a callout): Enter continues inside it
 			event.preventDefault();
 			const key = open.key;
+			if (open.kind === 'InlineText' && model.get(key)?.content !== 'Item') {
+				// a shape's label: a new line
+				field.setRangeText('\n', selectionStart, selectionEnd, 'end');
+				this.repaint();
+				this.writeBack();
+				return;
+			}
 			this.close();
 			const node = model.get(key);
 			if (!node || node.content !== 'Item') return;
@@ -828,7 +1079,21 @@ export class EditSession {
 			this.editHeader(open.key);
 			return;
 		}
+		const free = this.freeKeyOf(open.key);
 		if (event.key === 'Backspace' && collapsed && selectionStart === 0) {
+			if (!open.full && free !== undefined && splitMarker(value).marker === '') {
+				// on a Board: an empty text goes; one with words stays by itself (inside a box, its lines join)
+				const previous = this.besideKey(open.key, -1);
+				if (free === open.key || previous === undefined) {
+					event.preventDefault();
+					if (value === '' && open.kind === 'InlineText' && plainText) this.close();
+					return;
+				}
+			}
+			if (plainText && splitMarker(value).marker === '' && this.widen(open.key, -1)) {
+				event.preventDefault();
+				return;
+			}
 			if (plainText) {
 				// a block above that isn't text (a table) is selected first, never skipped
 				const across = splitMarker(value).marker === '' ? blockAcrossBackward(model, open.key) : undefined;
@@ -871,6 +1136,12 @@ export class EditSession {
 		}
 		if (event.key === 'Delete' && collapsed && selectionEnd === value.length && plainText) {
 			// the next paragraph joins this one; a block that isn't text is selected
+			if (free !== undefined && this.besideKey(open.key, 1) === undefined) return;
+			const below = this.belowKey(open.key);
+			if (below && model.get(open.key)!.childList.length === 0 && this.widen(below, -1)) {
+				event.preventDefault();
+				return;
+			}
 			const result = mergeForward(model, open.key);
 			if (result) {
 				event.preventDefault();
@@ -884,6 +1155,7 @@ export class EditSession {
 		}
 		if (event.key === 'Tab') {
 			event.preventDefault();
+			if (free === open.key && text) return;
 			if (text) {
 				// in a paragraph or a title, Tab nests the block under the one above
 				const moved = event.shiftKey ? outdentBlock(model, open.key) : indentBlock(model, open.key);
@@ -903,17 +1175,18 @@ export class EditSession {
 		const atFirstLine = field.atEdge(-1);
 		const atLastLine = field.atEdge(1);
 		if (event.key === 'ArrowUp' && collapsed && (text ? atFirstLine : selectionStart === 0)) {
-			const previous = neighbourKey(model, open.key, -1, (node) => !this.registry.blockType(node.type)?.layout);
-			if (previous) {
-				event.preventDefault();
-				this.arriveAt(previous);
-			}
+			const previous = this.besideKey(open.key, -1);
+			if (previous || model.spaceOf(open.key) > 0) event.preventDefault();
+			// the empty lines on the way, one after another
+			if (!open.space && model.spaceOf(open.key) > 0 && this.editSpace(open.key, -1)) return;
+			if (previous) this.arriveAt(previous);
 			return;
 		}
 		if (event.key === 'ArrowDown' && collapsed && (text ? atLastLine : selectionEnd === value.length)) {
-			const next = neighbourKey(model, open.key, 1, (node) => !this.registry.blockType(node.type)?.layout);
+			const next = this.besideKey(open.key, 1);
 			if (next) {
 				event.preventDefault();
+				if (!open.space && model.spaceOf(next) > 0 && this.editSpace(next, 0)) return;
 				if (this.takesFocus(next)) this.arriveAt(next);
 				else this.edit(next, { start: 0, end: 0 });
 			}
@@ -924,7 +1197,8 @@ export class EditSession {
 		const target = event.target as Element | null;
 		if (!target || event.button !== 0 || this.option.readOnly?.()) return;
 		if (this.open?.field.element.contains(target)) return;
-		if (target.closest('[data-oi-interactive], input, select, button')) return;
+		// (a fold's arrow, a checkbox, a player in an HTML block): the rest of the block opens its text
+		if (target.closest('[data-oi-interactive], input, select, button, textarea, summary, label, audio, video[controls]')) return;
 		// a link: followed (the app does it), or, in the Edit view without Ctrl, edited where it was clicked
 		if (target.closest('a[href], [data-oi-link]') && !this.option.linkEdits?.(event)) return;
 		if (kind === 'Click' && this.hasViewSelection()) {
@@ -932,6 +1206,7 @@ export class EditSession {
 			if (!this.open) this.select(undefined);
 			return;
 		}
+		if (kind === 'Click' && target.matches('.oi-note, .oi-child') && this.clickSpace(event, target)) return;
 		const key = this.host.keyAt(target);
 		const model = this.model();
 		if (!key || !model?.get(key)) {
@@ -939,7 +1214,7 @@ export class EditSession {
 			this.select(undefined);
 			return;
 		}
-		const mode = this.option.clickToEdit();
+		const mode = this.registry.blockType(model.get(key)!.type)?.edit?.click === false ? 'HotkeyOnly' : this.option.clickToEdit();
 		const wantEdit = (mode === 'SingleClick' && kind === 'Click') || (mode === 'DoubleClick' && kind === 'DoubleClick');
 		if (!wantEdit) {
 			if (kind === 'Click' && this.open?.key !== key) {
@@ -982,10 +1257,7 @@ export class EditSession {
 			}
 		}
 		const model = this.model();
-		const keyList = this.host.orderedKeyList().filter((key) => {
-			const node = model?.get(key);
-			return node !== undefined && !this.registry.blockType(node.type)?.layout;
-		});
+		const keyList = this.flowKeyList().filter((key) => !this.registry.blockType(model!.get(key)!.type)?.layout);
 		const key = event.key === 'Home' ? keyList[0] : keyList.at(-1);
 		if (!key) return false;
 		event.preventDefault();
@@ -1054,6 +1326,12 @@ function treeText(node: BlockNode, model: NoteModel): string {
 	return serializeNode(node, model.option)
 		.map((line) => stripIndent(line, node.level))
 		.join('\n');
+}
+
+/** The block a step changed the text of (what is bound to one, ink on a word, only went along with it). */
+function textChanged(model: NoteModel, change: Change, before: ReadonlyMap<string, string>): string | undefined {
+	const list = [...change.changedKeySet].filter((key) => model.get(key) && !model.get(key)!.property.has('On'));
+	return list.find((key) => before.get(key) !== model.bodyOf(key)) ?? list[0];
 }
 
 /** Where a change ends in the new text (for the caret after an undo). */

@@ -179,6 +179,22 @@
 			0 12px 36px rgba(0, 0, 0, 0.14);
 	}
 
+	/* the Board's bars, as the dock is: see-through pills with round buttons */
+	:root[data-oi-ribbon='Dock']:not([data-oi-wallpaper]) :is(.oi-tool-row, .oi-tool-option, .oi-view-bar) {
+		border-color: color-mix(in srgb, var(--oi-color-border) 80%, transparent);
+		background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) 82%, transparent);
+		-webkit-backdrop-filter: blur(14px) saturate(1.3);
+		backdrop-filter: blur(14px) saturate(1.3);
+	}
+
+	:root[data-oi-ribbon='Dock'] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar) {
+		border-radius: 24px; corner-shape: round;
+	}
+
+	:root[data-oi-ribbon='Dock'] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar) button {
+		border-radius: 999px; corner-shape: round;
+	}
+
 	:root[data-oi-ribbon='Dock'] .ribbon-space {
 		flex: none;
 		width: 1px;
@@ -203,6 +219,94 @@
 
 	:root[data-oi-ribbon='Dock'] .status-bar {
 		display: none;
+	}
+
+	/* at any side of the window (Dock side, or where you dragged it) */
+	:root[data-oi-ribbon='Dock'][data-oi-dockside='Top'] .ribbon {
+		top: 12px;
+		bottom: auto;
+	}
+
+	:root[data-oi-ribbon='Dock']:is([data-oi-dockside='Left'], [data-oi-dockside='Right']) .ribbon {
+		top: 50%;
+		bottom: auto;
+		translate: 0 -50%;
+		flex-direction: column;
+		padding: 7px 5px;
+	}
+
+	:root[data-oi-ribbon='Dock'][data-oi-dockside='Left'] .ribbon {
+		left: 14px;
+	}
+
+	:root[data-oi-ribbon='Dock'][data-oi-dockside='Right'] .ribbon {
+		left: auto;
+		right: 14px;
+	}
+
+	:root[data-oi-ribbon='Dock']:is([data-oi-dockside='Left'], [data-oi-dockside='Right']) .ribbon-space {
+		width: 20px;
+		height: 1px;
+		margin: 5px 0;
+	}
+
+	.ribbon-grip {
+		display: none;
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon-grip {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 14px;
+		height: 32px;
+		color: var(--oi-color-text-muted);
+		opacity: 0.7;
+		cursor: grab;
+		touch-action: none;
+	}
+
+	:root[data-oi-ribbon='Dock']:is([data-oi-dockside='Left'], [data-oi-dockside='Right']) .ribbon-grip {
+		width: 32px;
+		height: 14px;
+	}
+
+	/* its six dots, two by three (three by two at a side) */
+	:root[data-oi-ribbon='Dock'] .ribbon-grip::before {
+		content: '';
+		width: 8px;
+		height: 12px;
+		background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 4px 4px;
+	}
+
+	:root[data-oi-ribbon='Dock']:is([data-oi-dockside='Left'], [data-oi-dockside='Right']) .ribbon-grip::before {
+		width: 12px;
+		height: 8px;
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon[data-oi-held] {
+		opacity: 0.92;
+		transition: none;
+	}
+
+	:root[data-oi-ribbon='Dock'] .ribbon[data-oi-held] .ribbon-grip {
+		cursor: grabbing;
+	}
+
+	.ribbon-place {
+		position: fixed;
+		z-index: 45;
+		box-sizing: border-box;
+		border-radius: 999px; corner-shape: round;
+		border: 1.5px dashed color-mix(in srgb, var(--oi-color-accent) 45%, transparent);
+		background: color-mix(in srgb, var(--oi-color-accent) 5%, transparent);
+		pointer-events: none;
+	}
+
+	.ribbon-place[data-now] {
+		border-color: var(--oi-color-accent);
+		background: color-mix(in srgb, var(--oi-color-accent) 18%, transparent);
 	}
 
 	/* ---------------------------------------------------- Sidebar: Float (a card on the desk) */
@@ -288,12 +392,12 @@
 	}
 
 	/* a Full width block on a sheet: the sheet grows to hold it, the text keeps its readable column */
-	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) {
+	:root[data-oi-page='Sheet'] .page.readable.has-wide:not(.wide) {
 		max-width: min(calc(1240px + 112px), calc(100cqw - 28px));
 	}
 
-	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) > .note-head,
-	:root[data-oi-page='Sheet'] .page.readable:not(.wide):has(> #note > .oi-frame.oi-wide) > #note > .oi-frame:not(.oi-wide) {
+	:root[data-oi-page='Sheet'] .page.readable.has-wide:not(.wide) > .note-head,
+	:root[data-oi-page='Sheet'] .page.readable.has-wide:not(.wide) > #note > .oi-frame:not(.oi-wide) {
 		width: 100%;
 		max-width: 720px;
 		margin-inline: auto;
@@ -573,6 +677,21 @@
 
 .theme-row {
 	border-bottom: none;
+}
+
+.theme-row .setting-control {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.theme-language {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--oi-color-text-muted);
+	font-size: 13px;
 }
 
 .theme-mode {
@@ -1355,6 +1474,12 @@
 	--oi-glass-own-blur: var(--oi-glass-frame-blur, 0px);
 }
 
+/* the Board's bars float over the page, where what is written shows through: a little more of both */
+:root[data-oi-wallpaper] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map) {
+	--oi-glass-own: max(var(--oi-glass-frame, 100%), 28%);
+	--oi-glass-own-blur: max(var(--oi-glass-frame-blur, 0px), 7px);
+}
+
 :root[data-oi-wallpaper] .sidebar {
 	--oi-glass-own: var(--oi-glass-sidebar, 100%);
 	--oi-glass-own-blur: var(--oi-glass-sidebar-blur, 0px);
@@ -1391,6 +1516,21 @@
 :root[data-oi-wallpaper][data-oi-tab='Pill'] .tab.active,
 :root[data-oi-wallpaper] .view-mode {
 	background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) var(--oi-glass-frame, 100%), transparent);
+}
+
+:root[data-oi-wallpaper] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map) {
+	border-color: transparent;
+	background: color-mix(in srgb, var(--oi-color-page, var(--oi-color-background)) var(--oi-glass-own), transparent);
+	/* a hairline around them: the page under them is as light as their rim */
+	box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--oi-color-text) 22%, transparent);
+}
+
+:root[data-oi-wallpaper] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar) button:hover {
+	background: color-mix(in srgb, var(--oi-color-text) 9%, transparent);
+}
+
+:root[data-oi-wallpaper] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar) button[aria-pressed='true'] {
+	background: color-mix(in srgb, var(--oi-color-accent) 20%, transparent);
 }
 
 /* a note on the page lets the page show through (the page is the one that is see-through) */
@@ -1452,14 +1592,14 @@
 	position: relative;
 }
 
-:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar),
+:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar, .oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map),
 :root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar,
 :root[data-oi-glass='Liquid'] .view-mode,
 :root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active {
 	isolation: isolate;
 }
 
-:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar)::after,
+:root[data-oi-wallpaper] :is(.ribbon, .sidebar, .status-bar, .oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map)::after,
 :root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar::after,
 :root[data-oi-glass='Liquid'] .view-mode::after,
 :root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active::after,
@@ -1483,6 +1623,7 @@
 
 /* frosted: what is behind blurred, its colors a little deeper */
 :root[data-oi-blur~='Frame'] :is(.ribbon, .status-bar)::after,
+:root[data-oi-wallpaper] :is(.oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map)::after,
 :root[data-oi-blur~='Frame']:not([data-oi-page='Sheet'], [data-oi-tab='Underline']) .tab-bar::after,
 :root[data-oi-blur~='Sidebar'] .sidebar::after,
 :root[data-oi-blur~='Page'][data-oi-page='Sheet'] .view-content .page::after,
@@ -1495,7 +1636,11 @@
 }
 
 /* frosted glass catches light at its edge: a bright line along the top, a faint one all round */
-:root[data-oi-wallpaper]:not([data-oi-glass='Liquid']) :is(.ribbon, .sidebar, .status-bar)::after {
+:root[data-oi-wallpaper]:not([data-oi-glass='Liquid']) :is(.oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map) {
+	box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--oi-color-text) 22%, transparent), 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+:root[data-oi-wallpaper]:not([data-oi-glass='Liquid']) :is(.ribbon, .sidebar, .status-bar, .oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map)::after {
 	box-shadow:
 		inset 0 1px 0 color-mix(in srgb, #ffffff calc((100% - var(--oi-glass-own, 100%)) * 0.9), transparent),
 		inset 0 0 0 1px color-mix(in srgb, #ffffff calc((100% - var(--oi-glass-own, 100%)) * 0.3), transparent);
@@ -1526,13 +1671,13 @@
 }
 
 /* the parts along the window's edge don't float: no shadow */
-:root[data-oi-glass='Liquid'] :is(.view-mode, .status-bar, .tab),
+:root[data-oi-glass='Liquid'] :is(.view-mode, .status-bar, .tab, .oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map),
 :root[data-oi-glass='Liquid'][data-oi-sidebar='Float'] .sidebar,
 :root[data-oi-glass='Liquid'][data-oi-ribbon='Dock'] .ribbon {
 	--oi-glass-own-lift: var(--oi-glass-lift, 40%);
 }
 
-:root[data-oi-glass='Liquid'] :is(.ribbon, .sidebar, .status-bar, .view-mode)::after,
+:root[data-oi-glass='Liquid'] :is(.ribbon, .sidebar, .status-bar, .view-mode, .oi-tool-row, .oi-tool-option, .oi-view-bar, .oi-canvas-map)::after,
 :root[data-oi-glass='Liquid'][data-oi-tab='Pill'] .tab.active::after {
 	-webkit-backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) var(--oi-lens, blur(0px)) saturate(165%) brightness(1.03);
 	backdrop-filter: blur(var(--oi-glass-own-blur, 0px)) var(--oi-lens, blur(0px)) saturate(165%) brightness(1.03);

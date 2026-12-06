@@ -107,7 +107,7 @@ describe('themes with light and dark', () => {
 		expect(dark.token['Color.Background']).toBe('#0e0e0e');
 		// from Classic, which Folio leaves alone
 		expect(dark.token['Color.Danger']).toBe('#f47067');
-		expect(dark.layout).toEqual({ Ribbon: 'Top', Sidebar: 'Left', Tab: 'Underline', Tree: 'Index', Page: 'Flat', Start: 'Index' });
+		expect(dark.layout).toEqual({ Ribbon: 'Top', Sidebar: 'Left', Tab: 'Underline', Tree: 'Index', Page: 'Flat', Start: 'Index', Bar: 'Bottom', DockSide: 'Bottom', NewPaper: 'Blank' });
 		registry.apply('Folio', 'Light');
 		expect(registry.current().token['Color.Background']).toBe('#fafaf8');
 		// every built-in theme has both modes now
@@ -194,6 +194,23 @@ describe('the AI’s guide to theme files', () => {
 		expect(theme?.color?.Light?.['Color.Page']).toBe('#fbfcf8');
 		expect(theme?.color?.Light?.['Color.Gradient']).toMatch(/^linear-gradient/);
 		for (const [token, value] of [...Object.entries(theme!.token), ...Object.entries(theme!.color?.Light ?? {})]) expect(sanitizeTokenValue(token, value), token).toBeDefined();
+	});
+});
+
+describe('Ink’s palettes', () => {
+	it('are lists of colors in order, kept through a theme file, different in each built-in theme', () => {
+		const list = { 'Ink.Pen': 'Text, #123456, #d1321d', 'Ink.Highlighter': '#ffe100' };
+		const { theme, problemList } = parseThemeDocument(formatThemeDocument({ name: 'MyInk', mode: 'Light', token: list }));
+		expect(problemList).toEqual([]);
+		expect(theme?.token).toMatchObject(list);
+		for (const value of Object.values(list)) expect(sanitizeTokenValue('Ink.Pen', value)).toBe(value);
+		expect(sanitizeTokenValue('Ink.Pen', '#123456, url(x)')).toBeUndefined();
+		const own = builtInThemeList;
+		for (const token of ['Ink.Pen', 'Ink.Highlighter']) {
+			const valueList = own.map((item) => item.token[token]!);
+			for (const value of valueList) expect(sanitizeTokenValue(token, value)).toBe(value);
+			expect(new Set(valueList).size).toBe(own.length);
+		}
 	});
 });
 

@@ -29,7 +29,7 @@ The buttons at the top right of a note switch them too. Two panes can show the s
 
 ## Writing
 
-- `Enter` at the end of a line starts a new block; `Backspace` at the start of one joins it to the block above.
+- `Enter` at the end of a line starts a new block; `Backspace` at the start of one joins it to the block above. `Enter` again adds empty lines. They are one box: the arrows go through it, and what you type on a line splits it there.
 - `Tab` puts a block inside the one above it, and `Shift+Tab` brings it back out:
 	- A block inside a block can be anything, such as an equation:
 		Math: e^{i\pi} + 1 = 0
@@ -39,7 +39,7 @@ The buttons at the top right of a note switch them too. Two panes can show the s
 - **`Ctrl+/` shows a block as text** where it is, its drawing kept beside it: try it on a table or a calendar (click an empty part of a table, such as its bar beside the search, to pick the table itself; `Delete` then removes it). `Ctrl+/` again goes back. In a paragraph it switches to the plain Markdown and back.
 - **Select text** for the format bar: bold, italic, strikethrough, highlight, code, math, link, and color.
 - **Any block fits in a sentence** as `{Type: …}`: water is {Chem: H_2O}, and {Math: \frac{d}{dx}x^2 = 2x}.
-- A header typed alone in a paragraph, such as `Code: Python`, then `Enter`, turns the paragraph into that block. So does a Markdown symbol: three backticks for code, `$$` for math. `Math: ` with its space is a Math block at once (as for Chem and others whose header line holds what they say; `Ctrl+Z` gives the text back), and a block's text pasted on an empty line is that block.
+- A header typed alone in a paragraph, such as `Code: Python`, then `Enter`, turns the paragraph into that block. So does a Markdown symbol: three backticks for code, `$$` for math. `Math: ` with its space is a Math block at once (as for Chem and others whose header line holds what they say; `Ctrl+Z` gives the text back), and a block's text pasted on an empty line is that block. A block with nothing in it yet stays, its name in a dashed box (`Math:`), to drag where it goes and fill later.
 
 ## Moving and selecting
 
@@ -56,7 +56,7 @@ Right-click a block (long-press on touch) for its menu:
 
 | Item | What it does |
 |:--|:--|
-| *Turn into* | Makes it another kind of block, keeping its text |
+| *Turn into* | Makes a block of text (a paragraph, a heading, math, code, chemistry) another of those, keeping its text |
 | *Edit as text* | Its own text in place, the drawing beside it (`Ctrl+/`) |
 | *Add block below* | The same list as `/` |
 | *Full width* | A block at the top of the note wider than the text (good for a calendar or a big table) |

@@ -74,6 +74,22 @@ describe('NoteModel', () => {
 		expect(model.serialize()).toBe(welcome);
 	});
 
+	it('makes steps again after the whole text was taken back and set again', () => {
+		const model = NoteModel.fromText('one');
+		model.setText('two\n\nthree');
+		const key = model.document.itemList[1]!.key;
+		model.setBody(key, 'four');
+		const time = model.undoTime()!;
+		model.undo();
+		model.undo();
+		expect(model.serialize()).toBe('one');
+		model.redo();
+		model.redo();
+		expect(model.serialize()).toBe('two\n\nfour');
+		// a step made again is as old as it was (Ctrl+Z goes by that beside Setting's steps)
+		expect(model.undoTime()).toBe(time);
+	});
+
 	it('refuses impossible moves and leaves the note untouched', () => {
 		const model = NoteModel.fromText(welcome);
 		const group = top(model)[5]!;
@@ -212,5 +228,60 @@ describe('a block whose properties do not read', () => {
 		expect(note.serialize()).toBe('Table {Source: [tag:Guide, Basic]}:\n');
 		note.undo();
 		expect(note.serialize()).toBe('Table {Source: tag:Guide, Basic}:\n');
+	});
+});
+
+describe('space between blocks', () => {
+	it('is blank lines in the file, two for each empty line besides the one between blocks', () => {
+		const model = NoteModel.fromText('One.\n\nTwo.\n');
+		const two = top(model)[1]!;
+		model.setSpace(two, 2);
+		expect(model.serialize()).toBe('One.\n\n\n\n\n\nTwo.\n');
+		const read = NoteModel.fromText(model.serialize());
+		expect(read.spaceOf(top(read)[1]!)).toBe(2);
+		model.undo();
+		expect(model.serialize()).toBe('One.\n\nTwo.\n');
+	});
+
+	it('takes the room of an empty line left between two blocks, as one step', () => {
+		const model = NoteModel.fromText('One.\n\nTwo.\n');
+		const [one, two] = top(model) as [string, string];
+		const empty = model.insert(null, one, createTextNode(''));
+		model.setSpace(empty, 1);
+		model.discard(empty, two);
+		expect(top(model)).toEqual([one, two]);
+		expect(model.spaceOf(two)).toBe(2);
+		model.undo();
+		expect(model.serialize()).toBe('One.\n\nTwo.\n');
+		expect(model.canUndo()).toBe(false);
+	});
+
+	it('keeps what is bound to a block out of the way of the others', () => {
+		const ink = 'Ink {On: ^aa11, X: 0, Y: 0}:\n\tPen Text 2: 0 0\n\tPen Text 2: 5 5';
+		const model = NoteModel.fromText(`One ^aa11\n\n${ink}\n\nTwo\n`);
+		const [one, two, bound] = model.document.itemList.map((node) => node.key) as [string, string, string];
+		expect(model.get(bound)!.type).toBe('Ink');
+		// put after the last thing there is, or moved there: after the last block
+		const three = model.insert(null, bound, createTextNode('Three'));
+		model.move(one, null, bound);
+		expect(top(model)).toEqual([two, three, one, bound]);
+		expect(model.serialize().trimStart()).toBe(`Two\n\nThree\n\nOne ^aa11\n\n${ink}\n`);
+		model.undo();
+		model.undo();
+		expect(model.serialize()).toBe(`One ^aa11\n\n${ink}\n\nTwo\n`);
+	});
+
+	it('takes what is bound to a block away with it, in the same step', () => {
+		const ink = 'Ink {On: ^bb22, X: 0, Y: 0}:\n\tPen Text 2: 0 0';
+		const text = `One\n\n- Two ^bb22\n\t- Inside ^cc33\n\n${ink}\n\nBoard {On: ^cc33}:\n\tShape {X: 0, Y: 0}: Note\n`;
+		const model = NoteModel.fromText(text);
+		const [, two] = model.document.itemList.map((node) => node.key) as [string, string];
+		model.delete(two);
+		expect(model.serialize()).toBe('One\n');
+		model.undo();
+		expect(model.serialize()).toBe(text);
+		// moved, it stays bound
+		model.move(two, null, null);
+		expect(model.document.itemList.filter((node) => node.property.has('On'))).toHaveLength(2);
 	});
 });

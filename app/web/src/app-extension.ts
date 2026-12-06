@@ -23,10 +23,14 @@ import {
 	type SettingAccess,
 	type SettingEntry,
 	settingExtension,
+	type PageAccess,
+	pageExtension,
+	sourceOffsetAtPoint,
 } from '@octaether/core-sdk';
 import { Vault, baseName, isNote, parentPath } from '@octaether/core-vault';
 import { createNoteIndex } from './note-index';
 import { NoteModel } from '@octaether/core-model';
+import { boardPageChanged, isBoardNote } from '@octaether/module-board';
 import { Menu, type MenuItem, closeAllMenu, confirmDialog, promptDialog, toast } from './ui';
 import { newNoteText } from './workspace';
 import { appSettingList, modeSetting, themeSetting } from './setting-definition';
@@ -37,6 +41,8 @@ import type { AppContext } from './app-context';
 export interface AppExtensionApi {
 	assetUrl(source: string): Promise<string | undefined>;
 	forgetAsset(): void;
+	/** Tells tools on the page (Ink's pen) that the page on screen changed: another view, note, or pane. */
+	pageChanged(): void;
 }
 
 export function installAppExtension(app: AppContext): AppExtensionApi {
@@ -70,7 +76,64 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 		return url;
 	}
 
-	registry.registerExtension(assetExtension, { url: assetUrl } satisfies AssetResolver);
+	registry.registerExtension(assetExtension, {
+		url: assetUrl,
+		blob: async (source) => {
+			const vault = app.workspace.vault;
+			const path = vault?.findFile(source, app.workspace.note?.path ?? '');
+			return vault && path ? vault.readBinary(path).catch(() => undefined) : undefined;
+		},
+	} satisfies AssetResolver);
+	// the note on screen in the Edit view, for a tool that writes across its blocks (Ink's pen)
+	const pageListenerSet = new Set<() => void>();
+	const pageChanged = (): void => {
+		// the Board's tools come with a note that is a Board, and go with the page (the Source or Read view, another note)
+		const note = app.workspace.note;
+		boardPageChanged(note !== undefined && app.viewMode === 'Edit' && !app.graphShown() && isBoardNote(note.model));
+		for (const listener of pageListenerSet) listener();
+	};
+	app.workspace.subscribe((event) => {
+		if (event === 'Note' || event === 'Tab') pageChanged();
+	});
+	registry.registerExtension(pageExtension, {
+		current() {
+			const note = app.workspace.note;
+			if (!note || app.viewMode !== 'Edit' || app.graphShown() || app.pageElement.hidden) return undefined;
+			return {
+				noteElement: app.noteElement,
+				pageElement: app.pageElement,
+				note: note.model,
+				release: () => {
+					app.session.close();
+					app.session.select(undefined);
+				},
+				select: (key) => app.session.select(key),
+				edit(key, at) {
+					const node = note.model.get(key);
+					const definition = node && registry.blockType(node.type);
+					// (a block that holds blocks has none of its own to type, unless it has words of its own: a shape's)
+					if (!node || (definition?.layout && definition.edit?.label !== true) || definition?.edit?.kind === 'Structured') return false;
+					const content = at ? app.host.contentOf(key) : undefined;
+					const offset = content && at ? sourceOffsetAtPoint(content, at.x, at.y, document.elementFromPoint(at.x, at.y)) : undefined;
+					app.session.edit(key, offset === undefined ? undefined : { start: offset, end: offset });
+					return app.session.editingKey() === key;
+				},
+				editing: () => app.session.editingKey(),
+				insert: (source) => app.insertBlock(source),
+				pickTemplate: (at, run) => void new Menu(app.templateItemList((template) => run(template.source)), { ...at, search: true }),
+				menu: (key, at) => app.blockMenu(key, at.x, at.y),
+			};
+		},
+		shown() {
+			const note = app.workspace.note;
+			if (!note || app.graphShown()) return undefined;
+			return { note: note.model, name: note.path.replace(/^.*\//, '').replace(/\.oi$/i, ''), path: note.external ? undefined : note.path };
+		},
+		onChange(listener) {
+			pageListenerSet.add(listener);
+			return () => pageListenerSet.delete(listener);
+		},
+	} satisfies PageAccess);
 	// how each block type that is on is written, in its module's own words (what the AI plugin reads)
 	registry.registerExtension(blockGuideExtension, { list: () => registry.guideList() } satisfies BlockGuide);
 	// the vault's notes, for calendars and tables of notes
@@ -113,6 +176,7 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 		close: () => closeAllMenu(),
 		prompt: (message, value, action) => promptDialog(message, value, action),
 		confirm: (message, action, danger) => confirmDialog(message, action, danger),
+		notify: (message) => toast(message),
 	} satisfies PopupMenu);
 	registry.registerExtension(commandExtension, {
 		list: () =>
@@ -214,6 +278,11 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 				if (before !== undefined) await vault.write(path, before);
 				else await app.workspace.trashQuietly(path);
 			});
+		},
+		async addFile(folder, name, data) {
+			const vault = app.workspace.vault;
+			if (!vault || app.workspace.kind !== 'Vault') throw new Error(t('No vault is open'));
+			return vault.addFile(folder, name, data);
 		},
 		async makeFolder(path) {
 			const vault = app.workspace.vault;
@@ -361,5 +430,5 @@ export function installAppExtension(app: AppContext): AppExtensionApi {
 			}
 		},
 	} satisfies SettingAccess);
-	return { assetUrl, forgetAsset };
+	return { assetUrl, forgetAsset, pageChanged };
 }

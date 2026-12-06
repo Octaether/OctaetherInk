@@ -1,7 +1,9 @@
 // Pictures and videos pasted or dropped on a note, and files dragged from the sidebar onto it.
 
 import { insertTemplate } from '@octaether/core-edit';
-import { t, textFieldOf, tr } from '@octaether/core-sdk';
+import { insertOnBoard, isBoardNote } from '@octaether/module-board';
+import { formatInline } from '@octaether/core-format';
+import { type PageBackground, pageBackgroundExtension, t, textFieldOf, tr } from '@octaether/core-sdk';
 import { joinPath, mediaKindOf, mediaTypeOf, parentPath, stemOf } from '@octaether/core-vault';
 import { vaultPathType } from './sidebar';
 import { toast } from './ui';
@@ -11,12 +13,36 @@ export function installMediaDrop(app: AppContext) {
 	const { setting } = app;
 	// ---------------------------------------------------------------- pictures and videos pasted or dropped on a note
 
+	/** A file a Board shows as pages (a PDF, slides: the Ink module reads them). */
+	function isPageFile(name: string): boolean {
+		return app.registry.extension<PageBackground>(pageBackgroundExtension)?.reads(name) === true;
+	}
+
+	/** The block a file of the vault drops as: a picture, a video, or a document's pages to write on. */
+	function blockSourceOf(path: string, type: string): string {
+		if (isPageFile(path)) return `Board ${formatInline(new Map([['Paper', 'Page'], ['Background', path]]))}:`;
+		return `${type.startsWith('video/') ? 'Video' : 'Image'}: ${path}`;
+	}
+
 	function isMediaFile(file: File): boolean {
+		if (isPageFile(file.name)) return true;
 		return /^(?:image|video)\//.test(file.type || mediaTypeOf(file.name));
 	}
 
-	/** Saves pictures and videos in the vault, and shows each in a block after `targetKey` (or where you are). */
-	async function addMediaFile(fileList: readonly File[], targetKey?: string): Promise<void> {
+	/** Where the pointer was last: a picture pasted on a canvas goes there. */
+	let pointer: { x: number; y: number } | undefined;
+	document.addEventListener('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { passive: true });
+
+	/** The point, when it is on a free Board (a block's, or a note that is one): what is put there goes at that place. */
+	function boardPoint(point: { x: number; y: number } | undefined): { x: number; y: number } | undefined {
+		const under = point && document.elementFromPoint(point.x, point.y);
+		if (!under || !app.pageElement.contains(under)) return undefined;
+		const note = app.model();
+		return under.closest('.oi-board-area') || (note && isBoardNote(note)) ? point : undefined;
+	}
+
+	/** Saves pictures and videos in the vault, and shows each in a block after `targetKey` (or where you are), or on a Board at `at`. */
+	async function addMediaFile(fileList: readonly File[], targetKey?: string, at?: { x: number; y: number }): Promise<void> {
 		const note = app.workspace.note;
 		const vault = app.workspace.vault;
 		if (!note) return;
@@ -44,11 +70,14 @@ export function installMediaDrop(app: AppContext) {
 				toast(tr`Couldn’t save “${name}”: ${error instanceof Error ? error.message : String(error)}`);
 				return;
 			}
-			const blockType = type.startsWith('video/') ? 'Video' : 'Image';
-			const [key] = insertTemplate(note.model, place?.parentKey ?? null, afterKey, `${blockType}: ${path}`);
+			if (at || isBoardNote(note.model)) {
+				insertOnBoard(blockSourceOf(path, type), at && { x: at.x + 24 * fileList.indexOf(file), y: at.y + 24 * fileList.indexOf(file) });
+				continue;
+			}
+			const [key] = insertTemplate(note.model, place?.parentKey ?? null, afterKey, blockSourceOf(path, type));
 			afterKey = key ?? afterKey;
 		}
-		if (afterKey) app.session.select(afterKey);
+		if (afterKey && !at && !isBoardNote(note.model)) app.session.select(afterKey);
 	}
 
 	document.addEventListener('paste', (event) => {
@@ -59,19 +88,24 @@ export function installMediaDrop(app: AppContext) {
 		const target = event.target as Element | null;
 		if (target && target !== document.body && (!app.pageElement.contains(target) || target.closest('.inline-title'))) return;
 		event.preventDefault();
-		void addMediaFile(fileList);
+		const note = app.model();
+		void addMediaFile(fileList, undefined, note && isBoardNote(note) ? boardPoint(pointer) : undefined);
 	});
 
 	/**
 	 * A file dragged out of the sidebar onto a note, as in Obsidian: a picture or a video gets its
 	 * block, anything else a link, after the block it was dropped on (or at the end).
 	 */
-	function insertVaultFile(path: string, targetKey: string | undefined): void {
+	function insertVaultFile(path: string, targetKey: string | undefined, at?: { x: number; y: number }): void {
 		const note = app.model();
 		if (!note) return;
 		const kind = mediaKindOf(path);
-		const source = kind === 'Image' || kind === 'Video' ? `${kind}: ${path}` : app.linkTextOf(path).replace(/^!/, '');
+		const source = isPageFile(path) ? blockSourceOf(path, '') : kind === 'Image' || kind === 'Video' ? `${kind}: ${path}` : app.linkTextOf(path).replace(/^!/, '');
 		app.session.close();
+		if (at) {
+			insertOnBoard(source, at);
+			return;
+		}
 		const place = targetKey && note.get(targetKey) ? note.placeOf(targetKey) : undefined;
 		const afterKey = targetKey && note.get(targetKey) ? targetKey : (note.document.itemList.at(-1)?.key ?? null);
 		const [key] = insertTemplate(note, place?.parentKey ?? null, afterKey, source);
@@ -96,12 +130,12 @@ export function installMediaDrop(app: AppContext) {
 		const vaultPath = event.dataTransfer?.getData(vaultPathType);
 		if (vaultPath && app.workspace.vault?.has(vaultPath)) {
 			event.preventDefault();
-			insertVaultFile(vaultPath, targetKey);
+			insertVaultFile(vaultPath, targetKey, boardPoint({ x: event.clientX, y: event.clientY }));
 			return;
 		}
 		const fileList = [...(event.dataTransfer?.files ?? [])].filter(isMediaFile);
 		if (fileList.length === 0) return;
 		event.preventDefault();
-		void addMediaFile(fileList, targetKey);
+		void addMediaFile(fileList, targetKey, boardPoint({ x: event.clientX, y: event.clientY }));
 	});
 }

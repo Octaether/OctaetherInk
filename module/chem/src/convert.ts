@@ -8,7 +8,7 @@
 // Positions are px from the drawing's top left (the Board moves everything so its top left is 0, 0).
 
 import { type PropertyMap, type PropertyValue, parseFlowMapText } from '@octaether/core-format';
-import type { BoardItem } from '@octaether/core-sdk';
+import type { BoardItem } from './drawing';
 import { isStructureText, parseStructure, writeStructure } from './path';
 import { type Point, type SceneOption, buildScene, defaultBondLength, structureScene } from './scene';
 import { fromMolecule } from './structure';

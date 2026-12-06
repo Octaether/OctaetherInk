@@ -7,14 +7,14 @@ Property:
 	Tag: [Guide, Module]
 	Module: Chemistry
 
-The **Chemistry** module draws molecules, reactions, and mechanisms with electron-pushing arrows. Hover a drawing and click *Edit drawing* (or *Edit board*) to change it in the drawing tool, like ChemDraw. Equations are in [[Math]].
+The **Chemistry** module draws molecules, reactions, and mechanisms with electron-pushing arrows. Hover a drawing and click *Edit* to change it with tools like ChemDraw's. On a [[Board]] you draw right on it: *Edit board*, then the chemistry button (`C`). Equations are in [[Math]].
 
 ## Try it
 
-1. **Draw a molecule:** on an empty line type `/chem` and `Enter`, then click *Edit drawing*. Click once for a carbon chain's first bond, and again on its end for the next; press `O` with the pointer on an atom to make it oxygen. `Enter` puts it in the note.
-2. **Change one:** hover 2-butanol below, *Edit drawing*, and press `2` with the pointer on a bond to make it double.
+1. **Draw a molecule:** on an empty line type `/chem` and `Enter`, then click *Draw a structure*. Click once for a carbon chain's first bond, and again on its end for the next; press `O` with the pointer on an atom to make it oxygen. `Enter` puts it in the note.
+2. **Change one:** hover 2-butanol below, *Edit*, and press `2` with the pointer on a bond to make it double.
 3. **Write a reaction in a sentence:** type `{Chem: 2H_2 + O_2 -> 2H_2O}`.
-4. **Push electrons:** open *Edit board* on the mechanism below, pick the curved arrow (`A`), and drag from a lone pair to an atom.
+4. **Push electrons:** on the mechanism below, click *Edit board*, press `C`, pick the curved arrow (`A`), and drag from a lone pair to an atom.
 
 ## One structure
 
@@ -63,36 +63,37 @@ Board:
 
 	transition state {X: 74.1, Y: 253.7, Size: 0.85em, TextAlign: Center, Color: Accent}
 
-- A **Board** places each block where its X and Y say. Alt + drag a block on it right here, or open *Edit board* and drag anything: click a bond to pick up a whole structure, or drag a box around a chunk. Click empty space to let go.
+- A **Board** places each block where its X and Y say. Alt + drag a block on it right here, or click *Edit board*: click a structure to move it, turn it by its round handle, or scale it by a corner (its letters stay upright). Click it again, or press `C`, to draw on it.
 - `O@o^-:3` is an oxygen named `o`, charged −1, with three lone pairs. `Arrow {From: o.lp, To: c}` starts at the lone pair facing the carbon named `c`; `cb` names the C–Br bond.
-- The text is ordinary text blocks: double-click one in *Edit board* to change it. Text inside an arrow sits above or below it.
-- Text on an arrow slides along it or to its other side when you drag it, and leaves the arrow when you drop it farther away; drop text on an arrow to put it there.
-- The Color button opens the Palette: the theme's colors, a palette (Element has the usual element colors; import your own), the colors you used lately, and any hex code. Pick one, then click what to color.
-- A Board with no Chem blocks opens with just arrows, text, and color: chemistry tools show where there is chemistry.
-- Keys pick tools: V select, E erase, 1 2 3 bonds, W wedge, R benzene, D lone pair, A curved arrow, T text, G color (hover a tool for its key). On an atom or a bond, element letters and 1 2 3 change it instead. Setting → Hotkey changes them (search "Drawing").
-- In *Edit board*, a right click undoes what the tool does (the lone pair tool takes a pair away) or opens a menu (an arrow's kind, head, and color); a right drag moves around. Hold a tool button for more tools of its kind. On a touch screen, hold your finger instead of right-clicking.
-- Drawing a curved arrow, what its end will land on lights up: point at the two dots for that lone pair, at the letter for the atom, or at a bond. The pointer shows the tool you have. *Other* on the top bar gives more elements and groups drawn as written (Ph, CO₂H), or type your own.
+- While the chemistry button is on, its tools are the row above the bar: bonds, rings, electrons and charges, arrows, the elements, and color. Everything goes right into the note, so `Ctrl+Z` is the note's.
+- **Draw a bond over a bond** to make it double, and again for a triple. Drag from an atom in any direction for a new bond (30° steps).
+- The text is ordinary text: click it with Select and type. Text inside an arrow sits above or below it.
+- Text on an arrow slides along it or to its other side when you drag it, and leaves the arrow when you drop it farther away; drop text near an arrow to put it there. The arrow's middle pulls; hold `Ctrl` to put it anywhere along it.
+- The Color button opens the Palette: the theme's colors, a palette (every theme's own colors, or your own, made or imported), the colors you used lately, and any color in its square, ring, or wheel, or by its hex code. Pick one, then click what to color.
+- Keys pick tools: V select, E erase, 1 2 3 bonds, W wedge, R benzene, D lone pair, A curved arrow, G color (hover a tool for its key). On an atom or a bond, element letters and 1 2 3 change it instead. Setting → Hotkey changes them (search "Drawing").
+- A right click undoes what the tool does (the lone pair tool takes a pair away) or opens a menu (an arrow's kind, head, and color). Hold a tool button for more tools of its kind. On a touch screen, hold your finger instead of right-clicking.
+- Drawing a curved arrow, what its end will land on lights up: point at the two dots for that lone pair, at the letter for the atom, or at a bond. The pointer shows the tool you have. *Other*, after the elements, gives more elements and groups drawn as written (Ph, CO₂H), or type your own.
 
 ## From LaTeX
 
 Chem:
 	\schemestart \chemfig{*6(=-=-=-)} \arrow{->[Br_2][FeBr_3]} \chemfig{*6(=-=(-Br)-=-)} \+ HBr \schemestop
 
-chemfig pasted from a LaTeX note draws as it is. *Edit drawing* turns it into a Board like the one above, with every structure, arrow, and label pinned where it is.
+chemfig pasted from a LaTeX note draws as it is. *Convert to Board* turns it into a Board like the one above, with every structure, arrow, and label where it was.
 
 ## Drawing tool keys
 
 | Key | Tool | Key | On an atom or bond |
 |:--|:--|:--|:--|
-| `V` | Select | `C` `H` `N` `O` `S` `P` `F` `I` | That element |
+| `V` | Select | `C` `H` `N` `O` `S` `P` `F` `I` | That element (`C` on a corner writes its carbon out, CH₃; again, a corner) |
 | `E` | Erase | `L`, `B` | Cl, Br |
 | `1` `2` `3` | Bonds | `1` `2` `3` | Bond order |
 | `W`, `Shift+W` | Wedge, hash | `+` `-` | Charge |
 | `R`, `6` `5` `4` | Benzene, rings | `Delete` | Remove it |
 | `D`, `Shift+D` | Lone pair, radical | | |
 | `A`, `Shift+A` | Curved arrow, fishhook | | |
-| `T`, `G` | Text, color | | |
+| `G` | Color | | |
 
-A right click does the opposite of the tool (the lone pair tool takes one away) or opens a menu; a right drag moves around. Setting → Hotkey changes the keys (search "Drawing"). Bond length and label spacing are in Setting → Module → Chemistry.
+A right click does the opposite of the tool (the lone pair tool takes one away) or opens a menu. Setting → Hotkey changes the keys (search "Drawing"). Bond length and label spacing are in Setting → Module → Chemistry.
 
 **Next:** [[Code]] · Back to [[Math]] · [[Welcome]]

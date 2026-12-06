@@ -3,6 +3,9 @@
 
 import type { SettingDefinition } from '@octaether/core-sdk';
 
+/** Where you moved the dock to, theme by theme (its dots dragged): `{Dock: Left}`. */
+export const dockPlaceKey = 'OctaetherInk.DockPlace';
+
 export const appSettingList: SettingDefinition[] = [
 	{
 		id: 'Editor.ClickToEdit',
@@ -21,6 +24,7 @@ export const appSettingList: SettingDefinition[] = [
 		default: 'Theme',
 		explain: 'How a date shows wherever one is shown (a table’s cells): Short Nov 4, 2026; Long November 4, 2026; DayMonth 4 Nov 2026; ISO 2026-11-04; US 11/04/2026; DayFirst 04/11/2026; Chinese, in Chinese characters. Theme follows the theme (Type → Dates in its editor). A table column’s own Format comes first. It is always written 2026-11-04.',
 	},
+	{ id: 'Editor.EmptyBlock', title: 'Blocks start empty', type: 'Toggle', default: false, explain: 'A block picked from / comes without its example: a table without rows, a board with nothing on it. Off: with a short example to change.' },
 	{ id: 'Editor.DefaultView', title: 'View for a note you open', type: 'Choice', choiceList: ['Edit', 'Read', 'Source'], default: 'Edit', explain: 'Edit: blocks turn into text where you click. Read: nothing changes by accident. Source: the whole note as text, like a code editor.' },
 	{ id: 'Editor.SyncScroll', title: 'Scroll panes together', type: 'Toggle', default: true, explain: 'When two panes show the same note (its source beside it, say), scrolling one scrolls the other to the same place.' },
 	{ id: 'Editor.ReadableWidth', title: 'Readable line length', type: 'Toggle', default: true, explain: 'Keeps lines about 750 px wide on a big screen. Off: text uses the whole window.' },

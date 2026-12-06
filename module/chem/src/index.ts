@@ -1,10 +1,11 @@
-import { type BlockTypeDefinition, type BoardEditor, type ModuleDefinition, boardEditorExtension, escapeHtml, lazyCode, lazyRenderer } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ModuleDefinition, type PageAccess, escapeHtml, lazyCode, lazyRenderer, pageExtension } from '@octaether/core-sdk';
+import { openBoardTool, registerBoardKit } from '@octaether/module-board';
 import { chooseDrawingTool, drawingCommandList } from './drawing-command';
 import { formulaHtml } from './formula';
 
 /** What draws (view.ts): loaded the first time a Chem block is drawn, or when the page is idle. */
 const view = lazyCode(() => import('./view'));
-/** Chem's drawing on Boards (view.ts has the same): the Board editor and chemfig schemes as Boards. It needs the Board module. */
+/** Chem's drawing on Boards (view.ts has the same): its tools on the Board's bar, and chemfig schemes as Boards. It needs the Board module. */
 const boardFeature = 'Chem.Board';
 
 /** Waits for what draws (view.ts): for tests, and whatever needs a Chem block drawn at once. */
@@ -12,7 +13,7 @@ export function chemReady(): Promise<unknown> {
 	return view.load();
 }
 
-/** A scheme's Board source for a template, once view.ts is here; until then, its chemfig (Edit drawing makes it a Board). */
+/** A scheme's Board source for a template, once view.ts is here; until then, its chemfig (Convert to Board makes it one). */
 function boardSource(chemfig: string): string {
 	return view.now()?.boardSource(chemfig) ?? `Chem:\n\t${chemfig.split('\n').join('\n\t')}`;
 }
@@ -51,6 +52,8 @@ const chemStyle = `
 .oi-chem-svg text { stroke: none; fill: currentColor; font-family: var(--oi-font-body); }
 .oi-chem-bond { color: var(--oi-chem-bond, inherit); }
 .oi-chem-plain { color: var(--oi-chem-atom, inherit); }
+/* turned on a Board: the drawing turns while the letters stay upright, as it is written when let go */
+.oi-frame[data-oi-turn] :is(text.oi-chem-atom, .oi-chem-label-text) { transform-box: fill-box; transform-origin: center; rotate: var(--oi-upright, 0deg); }
 .oi-chem-plain[data-element="O"] { color: var(--oi-chem-oxygen, var(--oi-chem-atom, inherit)); }
 .oi-chem-plain[data-element="N"] { color: var(--oi-chem-nitrogen, var(--oi-chem-atom, inherit)); }
 .oi-chem-plain[data-element="S"] { color: var(--oi-chem-sulfur, var(--oi-chem-atom, inherit)); }
@@ -114,6 +117,8 @@ export function mayBeStructure(content: string, kind: unknown): boolean {
 
 const chemBlockType: BlockTypeDefinition = {
 	name: 'Chem',
+	textBody: true,
+	emptyName: true,
 	// a theme can color bonds and atoms, and give some elements their usual colors (oxygen red, nitrogen blue)
 	token: {
 		'Chem.Bond': { Light: 'inherit', Dark: 'inherit', title: 'Bond' },
@@ -178,7 +183,7 @@ const chemBlockType: BlockTypeDefinition = {
 			icon: '∮',
 			source: 'Chem:\n\t\\chemfig{*6(=-=-=-)}',
 			keywordList: ['chemfig', 'latex', 'paste'],
-			explain: 'chemfig as in LaTeX, for pasting; Edit drawing turns a scheme into a Board',
+			explain: 'chemfig as in LaTeX, for pasting; Convert to Board makes a scheme a Board',
 		},
 	],
 	style: chemStyle,
@@ -206,12 +211,12 @@ export const chemModule: ModuleDefinition = {
 			id: boardFeature,
 			title: 'Drawing on Boards',
 			explain:
-				'Mechanisms and reaction schemes as Boards: the drawing tool edits a whole Board (structures, arrows, text), and Edit drawing turns a chemfig scheme into one. Off: structures, formulas, and chemfig still draw, and Boards still show.',
+				'Mechanisms and reaction schemes on Boards: chemistry tools on the bar of every Board (structures and electron-pushing arrows, drawn right where they are), and Convert to Board makes a chemfig scheme a Board. Off: structures, formulas, and chemfig still draw, and Boards still show.',
 			default: true,
 			use: ['Board'],
 		},
 	],
-	provide: ['Anchor', 'Board.Editor'],
+	provide: ['Anchor'],
 	// the Palette plugin's picker for colors of your own, when it is on
 	use: ['ColorPicker'],
 	activate(host) {
@@ -219,12 +224,24 @@ export const chemModule: ModuleDefinition = {
 		const commandCleanupList = drawingCommandList.map((command) =>
 			host.registerCommand({ id: `Drawing.${command.tool}`, title: `Drawing tool: ${command.title}`, key: command.key, when: 'Drawing', run: () => chooseDrawingTool(command.tool) }),
 		);
-		// the Board's editor: the drawing tool with the chemistry tools, on every block of the Board
-		const removeEditor = host.registerExtension<BoardEditor>(boardEditorExtension, { open: (option) => void view.load().then((module) => module.chemBoardEditor.open(option)) }, boardFeature);
+		// one button on the Board's bar; while it is picked, the tools are the bar's second row
+		const icon = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 2.2l5.9 3.4v6.8L9 15.8l-5.9-3.4V5.6z"/><path d="M5.4 7v4M9 13.2l3.4-2M9 4.8l3.4 2"/></svg>';
+		const removeKit = registerBoardKit({ name: 'Chem', order: 30, when: () => host.feature(boardFeature), editList: ['Chem'], toolList: [{ name: 'Chem', title: 'Chemistry', command: 'Chem.Tool.Chem', icon }],
+			// any Board with chemistry on it (a mechanism, a scheme): its chemistry in the drawing tool's window
+			window: {
+				title: 'Chemistry',
+				explain: 'Draw this board’s chemistry in a window of its own, its text beside it',
+				when: (childList) => childList.some((child) => child.type === 'Chem'),
+				open: (host, key) => {
+					const page = host.extension<PageAccess>(pageExtension)?.current();
+					if (page) void import('./kit').then((module) => module.openBoardWindow(host, page, key));
+				},
+			}, load: () => import('./kit').then((module) => module.chemKit) });
+		commandCleanupList.push(host.registerCommand({ id: 'Chem.Tool.Chem', title: 'Board: chemistry', key: ['C'], when: 'Board', run: () => openBoardTool('Chem') }));
 		// fetched when the page is idle, so a template or a drawing never waits for it
 		view.soon();
 		return () => {
-			removeEditor();
+			removeKit();
 			for (const cleanup of commandCleanupList) cleanup();
 		};
 	},

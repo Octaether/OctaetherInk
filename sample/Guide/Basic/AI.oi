@@ -30,6 +30,8 @@ The **AI** plugin lets a model you connect write and format notes as real blocks
 
 **Effort** (Default, Low, Medium, High, Extra high, Max) is how long the model thinks before it answers.
 
+**Model for Convert**, beside the effort while the [[Ink]] module is on, is the one that reads handwriting into text, math, or chemistry: a small, quick one is enough (Claude Haiku with an Anthropic key until you choose), and empty it is the chat's.
+
 ## Ask: about what you selected
 
 `Ctrl+J`, or *Ask AI* in a block's right-click menu. The request is about **what is selected**: highlighted text, a selected block, or, with nothing selected, the whole note.

@@ -1,5 +1,8 @@
-import type { PropertyMap } from '@octaether/core-format';
-import type { BoardItem } from '@octaether/core-sdk';
+// @vitest-environment happy-dom
+import type { PropertyMap, PropertyValue } from '@octaether/core-format';
+import { NoteModel } from '@octaether/core-model';
+import { type BoardItem, boardItemOf, transformStructure } from '../src/drawing';
+import { writeDrawing } from '../src/kit';
 import { describe, expect, it } from 'vitest';
 import {
 	type BoardDrawing,
@@ -207,5 +210,69 @@ describe('chemfig → Board', () => {
 			// the same atoms in some order: compare each one's nearest
 			for (const point of expected) expect(Math.min(...actual.map((other) => Math.hypot(other.x - point.x, other.y - point.y)))).toBeLessThan(0.15);
 		});
+	});
+});
+
+describe('structures on a Board, turned and scaled', () => {
+	const metric = { emPx: 16, option: {} };
+	const atomList = (drawing: ReturnType<typeof loadBoard>) => drawing.graph.atomList.map((atom) => [Math.round(atom.x * 100) / 100, Math.round(atom.y * 100) / 100]);
+
+	it('draws a scaled structure at its size and writes its text as if it were not', () => {
+		const plain = loadBoard(new Map(), [item('Chem', { X: 0, Y: 0 }, 'N -30 -330 O')], metric);
+		const big = loadBoard(new Map(), [item('Chem', { X: 0, Y: 0, Scale: 2 }, 'N -30 -330 O')], metric);
+		const length = (drawing: typeof plain): number => Math.hypot(drawing.graph.atomList[1]!.x - drawing.graph.atomList[0]!.x, drawing.graph.atomList[1]!.y - drawing.graph.atomList[0]!.y);
+		expect(length(big)).toBeCloseTo(2 * length(plain), 3);
+		const [block] = syncBoard(big, metric).blockList;
+		expect([block!.body, block!.property.get('X'), block!.property.get('Scale')]).toEqual(['N -30 -330 O', 0, 2]);
+	});
+
+	it('turns by its angles, where it stands, and scales by its Scale', () => {
+		const chem = item('Chem', { X: 10, Y: 20 }, 'N -30 O');
+		const quarter = transformStructure(chem, { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }, metric)!;
+		// a quarter turn clockwise on screen: 30° becomes −60°
+		expect(quarter.body).toBe('N -300 O');
+		const before = atomList(loadBoard(new Map(), [chem], metric));
+		const after = atomList(loadBoard(new Map(), [{ ...chem, ...quarter }], metric));
+		expect(after[0]![0]).toBeCloseTo(before[0]![1]!, 1);
+		expect(after[0]![1]).toBeCloseTo(-before[0]![0]!, 1);
+		expect(transformStructure(chem, { a: 1.5, b: 0, c: 0, d: 1.5, e: 0, f: 0 }, metric)!.property.get('Scale')).toBe(1.5);
+	});
+
+	it('reads a structure turned by its header, and writes it turned by its angles', () => {
+		const drawing = loadBoard(new Map(), [item('Chem', { X: 0, Y: 0, Rotate: 90 }, 'N -30 O')], metric);
+		const [block] = syncBoard(drawing, metric).blockList;
+		expect([block!.body, block!.property.has('Rotate')]).toEqual(['N -300 O', false]);
+	});
+});
+
+describe('the tool’s changes written into the note', () => {
+	it('changes what changed, adds and takes out blocks, and leaves the rest of the Board alone', () => {
+		const note = NoteModel.fromText('Board:\n\tChem {X: 0, Y: 0}: C@a -30 O\n\tText {X: 5, Y: 90}: mine\n\tArrow {From: a, To: [90, 0]}:\n\t\tlabel {Side: Above}\n');
+		const metric = { emPx: 16, option: {} };
+		const board = note.document.itemList[0]!;
+		const read = () => {
+			const drawing = loadBoard(new Map(), note.childListOf(board.key).map(boardItemOf), metric);
+			for (const block of drawing.blockList) if (block.type === 'Text') block.fixed = true;
+			return drawing;
+		};
+		const own = new Set(board.childList.filter((node) => node.type !== 'Text').flatMap((node) => [node.key, ...node.childList.map((child) => child.key)]));
+		const drawing = read();
+		drawing.graph.atomList[1]!.element = 'N';
+		drawing.blockList.push({ id: drawing.nextId++, type: 'Arrow', property: new Map<string, PropertyValue>([['X', 0], ['Y', 40], ['Length', 50]]), body: '', childList: [] });
+		const textKey = board.childList[1]!.key;
+		writeDrawing(note, board.key, syncBoard(drawing, metric), own, undefined);
+		expect(note.serialize()).toContain('C@a -30 N');
+		expect(note.get(textKey)!.body).toBe('mine');
+		expect(note.document.itemList[0]!.childList.map((node) => node.type)).toEqual(['Chem', 'Text', 'Arrow', 'Arrow']);
+		note.undo();
+		expect(note.document.itemList[0]!.childList.map((node) => node.type)).toEqual(['Chem', 'Text', 'Arrow']);
+		// the text along the arrow let go on the Board is free text of the note
+		const second = read();
+		const arrow = second.blockList[2]!;
+		const [label] = arrow.childList.splice(0);
+		label!.property = new Map<string, PropertyValue>([['X', 1], ['Y', 2]]);
+		second.blockList.push(label!);
+		writeDrawing(note, board.key, second, own, undefined);
+		expect(note.serialize()).toContain('\n\tlabel {X: 1, Y: 2}');
 	});
 });

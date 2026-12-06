@@ -1,7 +1,7 @@
 // Theme protocol, host side: token sets, CSS variables, safe value validation, and the registry
 // that resolves a theme (its base, its colors for the mode in use, your own colors over it).
 
-import { type ModuleToken, type ThemeContext, type ThemeDefinition, type ThemeMode, type ThemeOption, themeLayoutChoice } from '@octaether/core-sdk';
+import { type ModuleToken, type ThemeContext, type ThemeDefinition, type ThemeMode, type ThemeOption, paintOn, themeLayoutChoice } from '@octaether/core-sdk';
 
 const fontBody = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif";
 const fontMath = "'Latin Modern Math', 'STIX Two Math', 'Cambria Math', 'Libertinus Math', 'Noto Sans Math', math";
@@ -107,7 +107,7 @@ const classicShared: Readonly<Record<string, string>> = {
 };
 
 /** How the app is laid out when a theme says nothing: as in Obsidian. */
-export const classicLayout: Readonly<Record<string, string>> = { Ribbon: 'Left', Sidebar: 'Left', Tab: 'Line', Tree: 'Plain', Page: 'Flat', Start: 'Plain' };
+export const classicLayout: Readonly<Record<string, string>> = { Ribbon: 'Left', Sidebar: 'Left', Tab: 'Line', Tree: 'Plain', Page: 'Flat', Start: 'Plain', Bar: 'Bottom', DockSide: 'Bottom', NewPaper: 'Blank' };
 
 /** Every layout setting a theme can give, and its values (the first is Classic's). */
 export const layoutChoice = themeLayoutChoice;
@@ -192,6 +192,8 @@ export function sanitizeTokenValue(token: string, value: string): string | undef
 	if (/\.Weight$/.test(token) && token !== 'Heading.Weight') return /^[1-9]00$/.test(text) ? text : undefined;
 	if (token === 'Text.LineHeight') return /^(?:1(?:\.\d{1,2})?|2(?:\.\d{1,2})?|3)$/.test(text) ? text : undefined;
 	if (token === 'Icon.Stroke') return /^(?:0\.[5-9]\d?|[12](?:\.\d{1,2})?|3)$/.test(text) ? text : undefined;
+	// the colors the pens and the highlighter offer, in order: hex codes, and the theme's own (Text)
+	if (token === 'Ink.Pen' || token === 'Ink.Highlighter') return /^(?:#[0-9a-f]{6}|[A-Z][A-Za-z]{1,30})(?:\s*,\s*(?:#[0-9a-f]{6}|[A-Z][A-Za-z]{1,30})){0,59}$/.test(text) ? text : undefined;
 	// a Code rule's names, as blocks write them after Code: (`Python, python, py`, `C++, cpp`)
 	if (/^Code\.[A-Z][A-Za-z0-9]*\.Language$/.test(token)) return /^[A-Za-z0-9+#._-]{1,40}(?:[\s,]+[A-Za-z0-9+#._-]{1,40})*$/.test(text) && text.length <= 400 ? text : undefined;
 	// a gradient a theme keeps (Color.Gradient, Plot.Gradient): a linear gradient of colors and places, or another's variable
@@ -221,7 +223,9 @@ export function resolveColor(value: string, isKnownToken: (token: string) => boo
 	const text = value.trim();
 	if (tokenPattern.test(text)) {
 		const token = text.includes('.') ? text : `Color.${text}`;
-		return isKnownToken(token) ? `var(${tokenVariable(token)})` : undefined;
+		if (isKnownToken(token)) return `var(${tokenVariable(token)})`;
+		// Red, Blue, …: a plain color no theme has a token for (it follows dark mode)
+		return paintOn(text);
 	}
 	return isColorText(text) ? text : undefined;
 }

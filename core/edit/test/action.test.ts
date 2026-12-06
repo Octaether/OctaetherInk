@@ -68,6 +68,11 @@ describe('turnInto and templates', () => {
 		const math = turnInto(note, item, 'Math:');
 		expect(note.get(math)?.type).toBe('Math');
 		expect(note.serialize()).toBe('Math: keep me\n');
+		// a template's example gives way to the text, both ways
+		const code = turnInto(note, math, 'Code: Python\n\tprint("example")');
+		expect(note.bodyOf(code)).toBe('keep me');
+		const back = turnInto(note, code, '## Heading');
+		expect(note.bodyOf(back)).toBe('## keep me');
 	});
 
 	it('inserts templates, including an empty paragraph', () => {

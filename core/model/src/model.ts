@@ -7,10 +7,12 @@ import {
 	type FormatOption,
 	type NoteDocument,
 	type PropertyValue,
+	blankSpaceOf,
 	cloneValue,
 	createKey,
 	ensureNoteProperty,
 	getSectionValue,
+	isBound,
 	indentText,
 	markChanged,
 	markChildChanged,
@@ -29,12 +31,14 @@ export type Operation =
 	| { kind: 'Block.Delete'; key: string }
 	| { kind: 'Block.Move'; key: string; parentKey: string | null; afterKey: string | null }
 	| { kind: 'Block.Body.Set'; key: string; body: string }
+	/** The lines between the block above and this one, as in the file (undefined: the usual ones). */
+	| { kind: 'Block.Gap.Set'; key: string; gapLineList: string[] | undefined }
 	| { kind: 'Block.Property.Set'; key: string; name: string; value: PropertyValue | undefined }
 	/** A block's own source (its header and body at level 0, not its children): the type, properties, and body at once. */
 	| { kind: 'Block.Source.Set'; key: string; text: string }
 	| { kind: 'Note.Property.Set'; name: string; value: PropertyValue | undefined }
-	/** The whole note as text (the source view); unchanged blocks keep their keys. */
-	| { kind: 'Note.Text.Set'; text: string };
+	/** The whole note as text (the source view); unchanged blocks keep their keys. `keyList`: what its blocks were called, in order, once it was applied: made again, they are called the same, so the steps after it find them. */
+	| { kind: 'Note.Text.Set'; text: string; keyList?: string[] };
 
 export type ChangeOrigin = 'Local' | 'Undo' | 'Redo' | 'Remote';
 
@@ -63,12 +67,16 @@ interface Transaction {
 	inverseList: Operation[];
 	coalesceKey: string | undefined;
 	time: number;
+	/** The next step of the same kind joins it, however long after (a text just placed, and what is typed in it). */
+	join?: boolean;
 	action?: HistoryAction;
 }
 
 export interface TransactOption {
 	/** Consecutive transactions with the same key within 1 s merge into one undo step (typing). */
 	coalesceKey?: string;
+	/** The next step with the same `coalesceKey` joins this one whenever it comes, if nothing else does before. */
+	join?: boolean;
 }
 
 export class ModelError extends Error {}
@@ -84,6 +92,12 @@ export function normalizeBody(body: string): string {
 		.join('\n')
 		.replace(/\n+$/, '');
 }
+
+const keyListOf = (itemList: readonly BlockNode[]): string[] => {
+	const list: string[] = [];
+	walkNode([...itemList], (node) => void list.push(node.key));
+	return list;
+};
 
 /** Gives freshly parsed blocks the keys of old blocks with the same text, so their frames stay as they are. */
 function reuseKey(oldList: readonly BlockNode[], newList: readonly BlockNode[]): void {
@@ -118,6 +132,7 @@ export class NoteModel {
 	private readonly undoList: Transaction[] = [];
 	private readonly redoList: Transaction[] = [];
 	private readonly listenerSet = new Set<(change: Change) => void>();
+	private readonly followerSet = new Set<(change: Change) => void>();
 	private batch: { forwardList: Operation[]; inverseList: Operation[]; change: Change } | undefined;
 
 	constructor(document: NoteDocument, option: FormatOption = {}) {
@@ -173,6 +188,18 @@ export class NoteModel {
 
 	bodyOf(key: string): string {
 		return this.require(key).body;
+	}
+
+	/** How many empty paragraphs' room is above a block: blank lines in the file, two for each (with the one there always is). */
+	spaceOf(key: string): number {
+		return blankSpaceOf(this.require(key));
+	}
+
+	setSpace(key: string, space: number): void {
+		const now = this.require(key).gapLineList;
+		// (lines that say something, a comment, stay as they are)
+		if (Math.max(0, space) === this.spaceOf(key) || now?.some((line) => line.trim() !== '')) return;
+		this.transact(() => this.apply({ kind: 'Block.Gap.Set', key, gapLineList: space > 0 ? Array.from({ length: 1 + 2 * space }, () => '') : undefined }));
 	}
 
 	noteProperty(name: string): PropertyValue | undefined {
@@ -247,17 +274,70 @@ export class NoteModel {
 		this.transact(() => {
 			const prepared = this.prepareInsert(node);
 			key = prepared.key;
-			this.apply({ kind: 'Block.Insert', parentKey, afterKey, node: prepared });
+			this.apply({ kind: 'Block.Insert', parentKey, afterKey: parentKey === null && isBound(prepared) ? (this.document.itemList.at(-1)?.key ?? null) : this.flowPlace(parentKey, afterKey), node: prepared });
 		});
 		return key;
+	}
+
+	/** The block to go after, when the one asked for is bound to another: those stay after all the others. */
+	private flowPlace(parentKey: string | null, afterKey: string | null, own?: string): string | null {
+		const list = this.document.itemList;
+		let index = parentKey === null && afterKey !== null ? list.findIndex((node) => node.key === afterKey) : -1;
+		if (index < 0 || !isBound(list[index]!)) return afterKey;
+		while (index >= 0 && (isBound(list[index]!) || list[index]!.key === own)) index--;
+		return list[index]?.key ?? null;
 	}
 
 	delete(key: string): void {
 		this.transact(() => this.apply({ kind: 'Block.Delete', key }));
 	}
 
+	/** How many of the last steps did nothing but make a block (and write in it): 0 when something else was done since, or it was there before. */
+	private makingOf(key: string, below?: string): number {
+		const own = (operation: Operation): boolean => (operation.kind === 'Block.Insert' ? operation.node.key === key : 'key' in operation && (operation.key === key || (operation.kind === 'Block.Gap.Set' && operation.key === below)));
+		for (let index = this.undoList.length - 1; index >= 0; index--) {
+			const { action, forwardList } = this.undoList[index]!;
+			if (action || !forwardList.every(own)) return 0;
+			if (forwardList.some((operation) => operation.kind === 'Block.Insert')) return this.undoList.length - index;
+		}
+		return 0;
+	}
+
+	/** Making it was the last thing done. */
+	isNew(key: string): boolean {
+		return this.makingOf(key) > 0;
+	}
+
+	/**
+	 * Takes away a block nothing was put in (a text started with a stray click). When making it was the last thing done,
+	 * its steps go with it, so Ctrl+Z takes back what you did before; otherwise it is a step as any. `below`: the block
+	 * under it gets its room, as space above it.
+	 */
+	discard(key: string, below?: string): void {
+		const space = below === undefined ? 0 : this.spaceOf(key) + 1 + this.spaceOf(below);
+		const made = this.makingOf(key, below);
+		if (made > 0) {
+			const inverseList = this.undoList.splice(-made).flatMap((step) => step.inverseList);
+			this.transact(() => inverseList.reverse().forEach((operation) => this.apply(operation)), {}, 'Remote');
+			if (below) this.setSpace(below, space);
+		} else
+			this.transact(() => {
+				this.delete(key);
+				if (below) this.setSpace(below, space);
+			});
+	}
+
 	move(key: string, parentKey: string | null, afterKey: string | null): void {
-		this.transact(() => this.apply({ kind: 'Block.Move', key, parentKey, afterKey }));
+		this.transact(() => this.apply({ kind: 'Block.Move', key, parentKey, afterKey: this.flowPlace(parentKey, afterKey, key) }));
+	}
+
+	/**
+	 * What has to change whenever something else does (ink goes along with the word it is on): `follower` runs at the end of
+	 * each change made here, and what it changes is a part of that same step, so Ctrl+Z takes both back.
+	 */
+	follow(follower: (change: Change) => void): () => void {
+		this.followerSet.add(follower);
+		return () => this.followerSet.delete(follower);
 	}
 
 	/** Runs `work` as one undo step and emits one change. Nested calls join the outer one; errors roll back. */
@@ -271,6 +351,10 @@ export class NoteModel {
 		this.batch = batch;
 		try {
 			work();
+			if (origin === 'Local' && batch.forwardList.length > 0) {
+				for (const follower of this.followerSet) follower(change);
+				this.dropBound(batch.inverseList);
+			}
 		} catch (error) {
 			for (const inverse of [...batch.inverseList].reverse()) this.applyRaw(inverse);
 			throw error;
@@ -280,6 +364,15 @@ export class NoteModel {
 		if (batch.forwardList.length > 0) this.finish(batch, option, origin);
 	}
 
+	/** What is bound to a block goes with it, in the same step (a follower may have bound it to another by then: a paragraph joined to the one before). */
+	private dropBound(inverseList: readonly Operation[]): void {
+		const goneSet = new Set<string>();
+		for (const inverse of inverseList) if (inverse.kind === 'Block.Insert') walkNode([inverse.node], (node) => void (node.id && goneSet.add(node.id)));
+		if (goneSet.size === 0) return;
+		for (const node of this.nodeMap.values()) if (node.id) goneSet.delete(node.id);
+		for (const node of this.document.itemList.filter((item) => isBound(item) && goneSet.has(String(item.property.get('On')).slice(1)))) this.apply({ kind: 'Block.Delete', key: node.key });
+	}
+
 	/** Applies one operation (local edit, undo, or a remote peer) and returns its inverse. */
 	apply(operation: Operation): Operation {
 		const inverse = this.applyRaw(operation);
@@ -287,7 +380,7 @@ export class NoteModel {
 			this.batch.forwardList.push(operation);
 			this.batch.inverseList.push(inverse);
 			this.batch.change.operationList.push(operation);
-			if (operation.kind === 'Block.Body.Set' || operation.kind === 'Block.Property.Set' || operation.kind === 'Block.Source.Set') this.batch.change.changedKeySet.add(operation.key);
+			if (operation.kind === 'Block.Body.Set' || operation.kind === 'Block.Gap.Set' || operation.kind === 'Block.Property.Set' || operation.kind === 'Block.Source.Set') this.batch.change.changedKeySet.add(operation.key);
 			else if (operation.kind === 'Note.Property.Set') this.batch.change.notePropertyChanged = true;
 			else if (operation.kind === 'Note.Text.Set') {
 				this.batch.change.structure = true;
@@ -325,7 +418,8 @@ export class NoteModel {
 		this.transact(() => {
 			for (const operation of [...transaction.inverseList].reverse()) this.apply(operation);
 		}, {}, 'Undo');
-		this.redoList.push({ ...transaction, coalesceKey: undefined, time: 0 });
+		// (it keeps when it was made: Ctrl+Z goes by that when Setting's steps stand between the note's)
+		this.redoList.push({ ...transaction, coalesceKey: undefined });
 		return true;
 	}
 
@@ -340,7 +434,7 @@ export class NoteModel {
 		this.transact(() => {
 			for (const operation of transaction.forwardList) this.apply(operation);
 		}, {}, 'Redo');
-		this.undoList.push({ ...transaction, coalesceKey: undefined, time: 0 });
+		this.undoList.push({ ...transaction, coalesceKey: undefined });
 		return true;
 	}
 
@@ -365,12 +459,13 @@ export class NoteModel {
 		if (origin === 'Local') {
 			const now = Date.now();
 			const last = this.undoList[this.undoList.length - 1];
-			if (option.coalesceKey && last && last.coalesceKey === option.coalesceKey && now - last.time < coalesceMs) {
+			if (option.coalesceKey && last && last.coalesceKey === option.coalesceKey && (last.join || now - last.time < coalesceMs)) {
 				last.forwardList.push(...batch.forwardList);
 				last.inverseList.push(...batch.inverseList);
 				last.time = now;
+				delete last.join;
 			} else {
-				this.undoList.push({ forwardList: batch.forwardList, inverseList: batch.inverseList, coalesceKey: option.coalesceKey, time: now });
+				this.undoList.push({ forwardList: batch.forwardList, inverseList: batch.inverseList, coalesceKey: option.coalesceKey, time: now, ...(option.join ? { join: true } : {}) });
 			}
 			this.redoList.length = 0;
 		}
@@ -435,6 +530,12 @@ export class NoteModel {
 					markChanged(this.document, node);
 				}
 				return { kind: 'Block.Body.Set', key: operation.key, body: previous };
+			}
+			case 'Block.Gap.Set': {
+				const node = this.require(operation.key);
+				const previous = node.gapLineList;
+				node.gapLineList = operation.gapLineList && [...operation.gapLineList];
+				return { kind: 'Block.Gap.Set', key: operation.key, gapLineList: previous };
 			}
 			case 'Block.Property.Set': {
 				const node = this.require(operation.key);
@@ -504,8 +605,14 @@ export class NoteModel {
 			}
 			case 'Note.Text.Set': {
 				const previous = this.serialize();
+				const previousKeyList = keyListOf(this.document.itemList);
 				const next = parseNote(operation.text, this.option);
-				reuseKey(this.document.itemList, next.itemList);
+				const given = operation.keyList;
+				if (given && given.length === keyListOf(next.itemList).length) {
+					let index = 0;
+					walkNode(next.itemList, (node) => void (node.key = given[index++]!));
+				} else reuseKey(this.document.itemList, next.itemList);
+				operation.keyList = keyListOf(next.itemList);
 				Object.assign(this.document, {
 					front: next.front,
 					itemList: next.itemList,
@@ -516,7 +623,7 @@ export class NoteModel {
 					problemList: next.problemList,
 				});
 				this.reindex();
-				return { kind: 'Note.Text.Set', text: previous };
+				return { kind: 'Note.Text.Set', text: previous, keyList: previousKeyList };
 			}
 			case 'Block.Insert': {
 				const node = structuredClone(operation.node);

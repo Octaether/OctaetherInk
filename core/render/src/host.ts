@@ -7,9 +7,9 @@
 //     <div class="oi-child">…child frames…</div>
 //   </div>
 
-import { type BlockNode, type PropertyMap, type PropertyValue, parseFlowMapText, repairPropertyText, serializeNode } from '@octaether/core-format';
+import { type BlockNode, type PropertyMap, type PropertyValue, blankSpaceOf, isBound, parseFlowMapText, repairPropertyText, serializeNode, walkNode } from '@octaether/core-format';
 import type { Change, NoteModel } from '@octaether/core-model';
-import { type BlockTypeDefinition, type ChildFrame, type DragOut, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type TextField, type TextFieldOption, type ThemeDefinition, escapeHtml, loadAssetImage, t } from '@octaether/core-sdk';
+import { type BlockTypeDefinition, type ChildFrame, type DragOut, type InlineContext, type RenderContext, type RenderHandle, type ResolvedBlock, type TextField, type TextFieldOption, type ThemeDefinition, escapeHtml, layoutResetEvent, loadAssetImage, t } from '@octaether/core-sdk';
 import type { Registry } from './registry';
 import { envelopeStyle, kebab, resolveLength } from './style';
 import { type ThemeRegistry, applyThemeVariable, resolveColor, themeContext } from './theme';
@@ -37,6 +37,12 @@ interface ParkedNote {
 }
 
 export { escapeHtml };
+
+/** Lines with the indentation they all share taken off. */
+function stripIndentList(lineList: readonly string[]): string[] {
+	const least = Math.min(...lineList.filter((line) => line.trim() !== '').map((line) => /^\t*/.exec(line)![0].length));
+	return lineList.map((line) => line.slice(Number.isFinite(least) ? least : 0));
+}
 
 function stableText(value: PropertyValue): string {
 	if (value instanceof Map) return `{${[...value].map(([key, item]) => `${JSON.stringify(key)}:${stableText(item)}`).join(',')}}`;
@@ -89,6 +95,7 @@ export class RenderHost {
 	private readonly disposeList: (() => void)[] = [];
 	/** The `Layout:` the root was laid out with, so a change starts it clean. */
 	private rootLayoutText = '';
+	private rootLayoutValue: PropertyValue | undefined;
 	/** The note's own theme (`Theme:` in its header), when it names one there is. */
 	private noteThemeName = '';
 	private readonly themeListenerSet = new Set<() => void>();
@@ -184,6 +191,7 @@ export class RenderHost {
 	unmount(): void {
 		this.unsubscribeModel?.();
 		this.unsubscribeModel = undefined;
+		this.leaveLayout();
 		if (this.model && this.keep > 0) this.park(this.model);
 		else for (const record of this.recordMap.values()) this.destroyHandle(record);
 		this.recordMap.clear();
@@ -193,6 +201,11 @@ export class RenderHost {
 			this.noteThemeName = '';
 			this.applyTheme(true);
 		}
+	}
+
+	/** Tells what laid the note out that it doesn't any more: what it put around the blocks (pages, a canvas's window) goes. */
+	private leaveLayout(): void {
+		this.root.dispatchEvent(new CustomEvent(layoutResetEvent));
 	}
 
 	/** Puts the note shown aside as drawn: its frames leave the page, its blocks keep their state. */
@@ -225,7 +238,10 @@ export class RenderHost {
 		if (stableText(model.noteProperty('Layout') ?? null) !== parked.rootLayoutText) {
 			this.resetRoot();
 			for (const record of this.recordMap.values()) record.renderKey = '';
-		} else this.rootLayoutText = parked.rootLayoutText;
+		} else {
+			this.rootLayoutText = parked.rootLayoutText;
+			this.rootLayoutValue = model.noteProperty('Layout');
+		}
 		// blocks drawn in the theme before a theme change paint again
 		if (!stale && parked.themeRevision !== this.themeRevision) this.applyTheme();
 		this.reconcile();
@@ -368,12 +384,14 @@ export class RenderHost {
 
 	/** Clears what a root layout left on the note (a Board's classes and size), for the next one. */
 	private resetRoot(): void {
+		this.leaveLayout();
 		const keep = ['oi-note', 'oi-read-only', 'oi-empty'];
 		for (const name of [...this.root.classList]) if (!keep.includes(name)) this.root.classList.remove(name);
 		this.root.removeAttribute('style');
 		for (const name of Object.keys(this.root.dataset)) delete this.root.dataset[name];
 		if (this.lazy) this.root.dataset.oiLazy = '';
-		this.rootLayoutText = stableText(this.model?.noteProperty('Layout') ?? null);
+		this.rootLayoutValue = this.model?.noteProperty('Layout');
+		this.rootLayoutText = stableText(this.rootLayoutValue ?? null);
 		this.readNoteTheme();
 	}
 
@@ -406,6 +424,14 @@ export class RenderHost {
 	private onChange(change: Change): void {
 		if (change.notePropertyChanged) this.readNoteTheme();
 		if (change.notePropertyChanged && this.model && stableText(this.model.noteProperty('Layout') ?? null) !== this.rootLayoutText) {
+			const before = readLayout(this.rootLayoutValue);
+			const after = readLayout(this.model.noteProperty('Layout'));
+			if (before.type === after.type && this.registry.blockType(after.type)?.layout?.sameRoot?.(before.property, after.property) === true) {
+				this.rootLayoutValue = this.model.noteProperty('Layout');
+				this.rootLayoutText = stableText(this.rootLayoutValue ?? null);
+				this.reconcile();
+				return;
+			}
 			// another page layout: the root starts clean, and its blocks render again (their place depends on it)
 			this.resetRoot();
 			for (const node of this.model.document.itemList) {
@@ -438,7 +464,7 @@ export class RenderHost {
 		const model = this.model;
 		if (!model) return;
 		this.root.classList.toggle('oi-empty', model.document.itemList.length === 0);
-		this.renderList(this.root, model.document.itemList, null);
+		this.renderList(this.root, this.shownOrder(model.document.itemList), null);
 		this.arrange(null);
 		for (const [key, record] of this.recordMap) {
 			if (!model.get(key)) {
@@ -463,11 +489,26 @@ export class RenderHost {
 			if (record.element === cursor) cursor = cursor.nextElementSibling;
 			else area.insertBefore(record.element, cursor);
 			this.renderRecord(record, node, coordinate);
+			// the frame after it went into this one (blocks put in a column where they were)
+			if (cursor && cursor.parentElement !== area) cursor = record.element.nextElementSibling;
 		}
 		for (const child of [...area.children]) {
 			const key = (child as HTMLElement).dataset.oiKey;
 			if (child.classList.contains('oi-frame') && key !== undefined && !seen.has(key)) child.remove();
 		}
+	}
+
+	/**
+	 * The note's blocks in the order they show: what is bound to a block and drawn over it is after all the others, unless its
+	 * module is off: then its text is right under that block, as it is in the file, so it is seen where it belongs.
+	 */
+	private shownOrder(itemList: readonly BlockNode[]): readonly BlockNode[] {
+		const offList = itemList.filter((node) => isBound(node) && !this.registry.blockType(node.type));
+		if (offList.length === 0) return itemList;
+		const holderMap = new Map<string, BlockNode>();
+		for (const item of itemList) if (!isBound(item)) walkNode([item], (node) => void (node.id && holderMap.set(node.id, item)));
+		const holderOf = (node: BlockNode): BlockNode | undefined => holderMap.get(String(node.property.get('On')).slice(1));
+		return [...itemList.filter((node) => !offList.includes(node)).flatMap((item) => [item, ...offList.filter((node) => holderOf(node) === item)]), ...offList.filter((node) => !holderOf(node))];
 	}
 
 	private createRecord(key: string): FrameRecord {
@@ -479,7 +520,7 @@ export class RenderHost {
 	}
 
 	/** Coordinate space of a container (null = the note root). */
-	private coordinateOf(containerKey: string | null): 'Flow' | 'Fixed' {
+	coordinateOf(containerKey: string | null): 'Flow' | 'Fixed' {
 		if (containerKey === null) return this.registry.blockType(readLayout(this.model?.noteProperty('Layout')).type)?.layout?.coordinate ?? 'Flow';
 		return this.recordMap.get(containerKey)?.definition?.layout?.coordinate ?? 'Flow';
 	}
@@ -487,7 +528,8 @@ export class RenderHost {
 	private renderRecord(record: FrameRecord, node: BlockNode, coordinate: 'Flow' | 'Fixed'): void {
 		const block = resolveBlock(node);
 		const definition = this.registry.blockType(block.type);
-		const renderKey = [block.type, block.version, definition ? 'On' : 'Off', this.registry.revision, stableText(block.property), block.body].join('|');
+		// (a block whose module is off shows its whole text, what is in it too)
+		const renderKey = [block.type, block.version, definition ? 'On' : serializeNode(node, this.registry.formatOption()).join('\n'), this.registry.revision, stableText(block.property), block.body].join('|');
 		if (record.renderKey !== renderKey) {
 			this.applyEnvelope(record, block, definition, coordinate);
 			const sameType = record.type === block.type && record.definition === definition;
@@ -497,7 +539,21 @@ export class RenderHost {
 			this.markBroken(record);
 			record.renderKey = renderKey;
 		}
-		if (node.content === 'Item' && node.childList.length > 0) {
+		// blank lines before it in the file (more than the one between blocks): that much space, as empty paragraphs
+		// written there are when the note is read again (two blank lines a paragraph, with the one between)
+		const space = coordinate === 'Flow' ? blankSpaceOf(node) : 0;
+		if (space > 0) {
+			record.element.dataset.oiSpace = String(space);
+			record.element.style.setProperty('--oi-space-count', String(space));
+		} else if (record.element.dataset.oiSpace !== undefined) {
+			delete record.element.dataset.oiSpace;
+			record.element.style.removeProperty('--oi-space-count');
+		}
+		const named = definition?.emptyName && (coordinate === 'Fixed' || definition.emptyName === true) && node.body.trim() === '' && node.childList.length === 0 && node.propertyText === undefined;
+		if (named) record.element.dataset.oiEmpty = `${node.type}:`;
+		else delete record.element.dataset.oiEmpty;
+		// an empty container has no child area, unless its layout keeps one (a writing area keeps its size)
+		if (node.content === 'Item' && definition && (node.childList.length > 0 || definition.layout?.emptyArea?.(block.property) === true)) {
 			if (!record.childArea) {
 				record.childArea = document.createElement('div');
 				record.element.append(record.childArea);
@@ -564,6 +620,7 @@ export class RenderHost {
 		this.destroyHandle(record);
 		record.content.replaceChildren();
 		record.content.className = 'oi-content';
+		delete record.element.dataset.oiModuleOff;
 		if (!record.definition) {
 			this.showPlaceholder(record, block);
 			return;
@@ -583,6 +640,8 @@ export class RenderHost {
 		const definition = containerKey === null ? this.registry.blockType(rootLayout.type) : record?.definition;
 		const area = containerKey === null ? this.root : record?.childArea;
 		const layout = definition?.layout;
+		// (what would place the blocks is off: they are one under another, as in any note)
+		if (!layout && containerKey === null) this.root.classList.add('oi-flow');
 		if (!layout || !area) return;
 		const nodeList = containerKey === null ? model.document.itemList : (model.get(containerKey)?.childList ?? []);
 		const childList: ChildFrame[] = [];
@@ -614,6 +673,8 @@ export class RenderHost {
 				resolveLength,
 				resolveColor: (value) => resolveColor(value, (token) => this.isKnownToken(token)),
 				setting: (id) => this.registry.setting(id),
+				note: model,
+				readOnly: this.readOnly,
 			});
 		} catch (error) {
 			area.dataset.oiProblem = error instanceof Error ? error.message : String(error);
@@ -653,11 +714,17 @@ export class RenderHost {
 
 	private showPlaceholder(record: FrameRecord, block: ResolvedBlock): void {
 		const owner = this.registry.ownerOf(block.type);
+		record.element.dataset.oiModuleOff = '';
 		const reason = owner ? `the ${owner} module is off (Setting → Module)` : 'no module is installed for this block type';
-		const lineList = serializeNode({ ...block.node, childList: [] }, this.registry.formatOption());
+		// its whole text, what is in it too (a Board's blocks, as written), as it is in the file
+		const lineList = serializeNode(block.node, this.registry.formatOption());
+		const text = stripIndentList(lineList).join('\n');
+		const said = `${reason}. Its text is kept as it is.`;
+		// (long: on a Board it is folded to its name, and opens when pointed at, so what is around it stays in sight)
+		const long = lineList.length > 3 || lineList.some((line) => line.length > 80);
 		record.content.innerHTML =
-			`<div class="oi-placeholder" data-reason="${owner ? 'Off' : 'Missing'}"><div class="oi-placeholder-label">${escapeHtml(block.type)}: ${escapeHtml(reason)}. Its text is kept as it is.</div>` +
-			`<pre>${escapeHtml(lineList.join('\n').replace(/^\t+/gm, ''))}</pre></div>`;
+			`<div class="oi-placeholder" data-reason="${owner ? 'Off' : 'Missing'}"${long ? ' data-oi-long' : ''} tabindex="0" title="${escapeHtml(`${block.type}: ${said}`)}"><div class="oi-placeholder-label">${escapeHtml(block.type)}<span>: ${escapeHtml(said)}</span></div>` +
+			`<pre>${escapeHtml(text)}</pre></div>`;
 	}
 
 	/** A block that can't render as intended gets an outline in a warning color, with its text still shown. */
@@ -672,7 +739,7 @@ export class RenderHost {
 		else delete element.dataset.oiBroken;
 		// the public names a theme's CSS uses (Hook 1): a block that drew is `data-oi-block` and its module; one
 		// that can't (its module off) is a `BlockOff` part instead, so a theme's rules for it never reach the stand-in
-		if (placeholder || failed) {
+		if (placeholder || failed || element.dataset.oiModuleOff) {
 			delete element.dataset.oiBlock;
 			delete element.dataset.oiModule;
 			element.dataset.oiPart = 'BlockOff';

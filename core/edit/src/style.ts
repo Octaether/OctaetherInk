@@ -45,6 +45,8 @@ export const editStyle = `
 	border-radius: var(--oi-radius-block, 8px);
 	background: var(--oi-color-surface1);
 }
+/* empty lines between blocks, one box while the caret is in them: as far apart as they are as space (base-style.ts) */
+.oi-frame[data-oi-space-open] > .oi-source { line-height: calc(1.6em + var(--oi-text-paragraph-space, 0.75em)) !important; margin-block: calc(var(--oi-text-paragraph-space, 0.75em) / -2); }
 .oi-source::placeholder { color: var(--oi-color-text-muted); }
 .oi-source { caret-color: var(--oi-color-caret, auto); }
 /* a block colored where it is typed (Code): the text, see-through, over a colored copy of itself, in one place */

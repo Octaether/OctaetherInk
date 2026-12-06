@@ -6,13 +6,14 @@ import './layout.css';
 import { formatName } from '@octaether/core-format';
 import { type ClickToEdit, CommandRegistry, EditSession, type HotkeyBinding, insertTemplate, installEditStyle, mouseChord, plainFieldEngine } from '@octaether/core-edit';
 import { type HostService, Registry, RenderHost, ThemeRegistry, installBaseStyle, themeContext } from '@octaether/core-render';
-import { type Definition, type LookAccess, type PopupMenu, type TextFieldEngine, type ThemeLibrary, type VaultFile, lookExtension, menuExtension, normalizeHex, storageExtension, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
+import { type Definition, type LookAccess, type PageBackground, pageBackgroundExtension, type PopupMenu, type TextFieldEngine, type ThemeLibrary, type VaultFile, lookExtension, menuExtension, normalizeHex, readStoredJson, storageExtension, storageOf, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
 import { baseName, parentPath, stemOf } from '@octaether/core-vault';
 import { calendarModule } from '@octaether/module-calendar';
 import { chemModule } from '@octaether/module-chem';
 import { codeModule, loadLanguageFile } from '@octaether/module-code';
 import { htmlModule } from '@octaether/module-html';
-import { boardModule } from '@octaether/module-board';
+import { inkModule } from '@octaether/module-ink';
+import { boardModule, insertOnBoard, isBoardNote } from '@octaether/module-board';
 import { layoutModule } from '@octaether/module-layout';
 import { markdownModule } from '@octaether/module-markdown';
 import { mathModule } from '@octaether/module-math';
@@ -26,7 +27,7 @@ import { aiPlugin } from '@octaether/plugin-ai';
 import { palettePlugin } from '@octaether/plugin-palette';
 import { themePlugin } from '@octaether/plugin-theme';
 import { canOpenFolder } from './file-system';
-import { FindBar, NoteFindTarget, SourceFindTarget } from './find-bar';
+import type { FindBar } from './find-bar';
 import { setupFormatBar } from './format-bar';
 import type { GraphView } from './graph-view';
 import { setupGutter } from './gutter';
@@ -71,7 +72,7 @@ import { installLinkCard } from './link-card';
 import { installNoteTarget } from './note-target';
 import { installPanel } from './panel';
 import { platform } from './platform';
-import { appSettingList, modeSetting, themeSetting } from './setting-definition';
+import { appSettingList, dockPlaceKey, modeSetting, themeSetting } from './setting-definition';
 import { installTrash } from './trash';
 import { installVaultOpen } from './vault-open';
 // the one place the version is written: the repository's package.json (README §12.3)
@@ -99,6 +100,7 @@ const definitionList: Definition[] = [
 	propertyModule,
 	layoutModule,
 	boardModule,
+	inkModule,
 	mathModule,
 	codeModule,
 	chemModule,
@@ -425,7 +427,7 @@ for (const kind of ['copy', 'cut'] as const) {
 		const source = sourceCopy.selectionSource(session);
 		if (!source || !event.clipboardData) return;
 		event.preventDefault();
-		event.clipboardData.setData('text/plain', source.text);
+		event.clipboardData.setData('text/plain', kind === 'cut' ? source.cutText : source.text);
 		if (kind === 'cut') {
 			source.cut();
 			document.getSelection()?.removeAllRanges();
@@ -478,16 +480,25 @@ const noteHead = new NoteHead(element('noteHead'), {
 // a block folded or deleted near the end leaves the page where it was (another note goes to its own place)
 holdScroll(element('viewContent'));
 
-const findBar = new FindBar(
-	element('viewContent'),
-	() => (viewMode === 'Source' ? sourceFindTarget : workspace.note ? noteFindTarget : undefined),
-	(message) => toast(message),
-);
-const noteFindTarget = new NoteFindTarget(model, host, session);
-const sourceFindTarget = new SourceFindTarget(
-	() => sourceEditor,
-	() => sourceEditor?.flush(),
-);
+// Find and replace, its code loaded the first time it opens (Ctrl+F); until then there is nothing to close or refresh
+let findReal: FindBar | undefined;
+let findLoad: Promise<FindBar> | undefined;
+const loadFind = (): Promise<FindBar> =>
+	(findLoad ??= import('./find-bar').then(({ FindBar: Bar, NoteFindTarget, SourceFindTarget }) => {
+		const noteTarget = new NoteFindTarget(model, host, session);
+		const sourceTarget = new SourceFindTarget(
+			() => sourceEditor,
+			() => sourceEditor?.flush(),
+		);
+		findReal = new Bar(element('viewContent'), () => (viewMode === 'Source' ? sourceTarget : workspace.note ? noteTarget : undefined), (message) => toast(message));
+		return findReal;
+	}));
+const findBar: Pick<FindBar, 'open' | 'close' | 'isOpen' | 'refresh'> = {
+	open: (...given) => void loadFind().then((bar) => bar.open(...given)),
+	close: () => findReal?.close(),
+	isOpen: () => findReal?.isOpen() ?? false,
+	refresh: () => findReal?.refresh(),
+};
 
 // The graph view and the settings come in their own files, fetched right after the app starts
 // (the first screen doesn't wait for them); `ready` waits, so they open at once afterwards.
@@ -537,6 +548,8 @@ const sidebar = new Sidebar(element('sidebar'), {
 		void app.openHow(path, how);
 		if (how !== 'Background' && app.sidebarCovers()) setSidebar(false);
 	},
+	// a PDF or slides: their pages (file-view.ts), when a module draws them
+	moduleOpens: (path) => registry.extension<PageBackground>(pageBackgroundExtension)?.reads(path) === true,
 	newNote: (folder) => void createNote(folder),
 	notify: (message) => toast(message),
 	tagMenu: (tag, x, y) => app.tagMenu(tag, x, y),
@@ -672,6 +685,11 @@ function focusFirstBlock(): void {
 	if (!note || viewMode !== 'Edit') return;
 	// start writing in the first text block (a Property block at the top is skipped)
 	let first = note.document.itemList.find((node) => node.type !== 'Property');
+	if (isBoardNote(note)) {
+		if (!first) insertOnBoard('');
+		else if (first.type === 'Text') app.editFirst([first.key]);
+		return;
+	}
 	if (!first) first = note.get(insertTemplate(note, null, note.document.itemList.at(-1)?.key ?? null, '')[0]!);
 	if (first) app.editFirst([first.key]);
 }
@@ -817,11 +835,15 @@ function showTab(): void {
 		return;
 	}
 	host.mount(note.model);
+	// a Full width block on the page (a class, not CSS's :has(): that looks at every block again after each change)
+	const markWide = (): void => void app.pageElement.classList.toggle('has-wide', note.model.document.itemList.some((node) => node.property.get('Wide') === true));
+	markWide();
 	unsubscribeNote = note.model.subscribe((change) => {
 		statusBar.schedule();
+		markWide();
 		// a Property block added or removed changes what the note's top offers
-		if (change.notePropertyChanged || change.structure) noteHead.refresh();
-		else noteHead.noteChanged();
+		if (change.notePropertyChanged) noteHead.refresh();
+		else noteHead.noteChanged(change.structure);
 		if (pageMarkChanged(change, note.model)) markPage(app.pageElement, note.model, note.external ? undefined : note.path);
 		if (change.notePropertyChanged || change.structure) app.applyPageLayout();
 		if (viewMode === 'Source' && sourceEditor && !applyingSource) sourceEditor.setText(note.model.serialize());
@@ -938,6 +960,7 @@ function setView(mode: ViewMode): void {
 	updateHeader();
 	findBar.refresh();
 	statusBar.schedule();
+	app.pageChanged();
 }
 
 function toggleGraph(): void {
@@ -1198,6 +1221,8 @@ setting.subscribe((id) => {
 		graphView.rebuild();
 	}
 	if (id === '*' || id === 'Theme.Active' || id === 'Theme.Mode') app.applySavedTheme();
+	// another theme: its place for the Board's tools, not the one you dragged them to (the dock keeps one per theme)
+	if (id === 'Theme.Active') setting.set('Board.Bar', undefined, { history: false });
 	if (id === '*' || id.startsWith('Editor.') || id.startsWith('Appearance.')) {
 		app.applyEditorSetting();
 		noteHead.refresh();
@@ -1244,6 +1269,26 @@ for (const [id, svg] of Object.entries({
 }
 applyTip();
 app.applyChromeTheme();
+// the Dock theme's ribbon is dragged by its dots to another side of the window (dock-move.ts, loaded with the first drag)
+{
+	const grip = document.createElement('span');
+	grip.className = 'ribbon-grip';
+	grip.title = t('Drag the dock to another side of the window');
+	grip.setAttribute('aria-hidden', 'true');
+	document.querySelector('.ribbon')?.prepend(grip);
+	grip.addEventListener('pointerdown', (event) => {
+		if (event.button !== 0 || document.documentElement.dataset.oiRibbon !== 'Dock') return;
+		event.preventDefault();
+		void import('./dock-move').then((module) =>
+			module.dragDock(event, (side) => {
+				// kept for the theme in use: its own place, as you moved it
+				const store = storageOf({ extension: (name) => registry.extension(name) });
+				store.write(dockPlaceKey, JSON.stringify({ ...readStoredJson<Record<string, string>>(store, dockPlaceKey, {}), [themeRegistry.current().name]: side }));
+				app.applyChromeTheme();
+			}),
+		);
+	});
+}
 app.applyEditorSetting();
 // the AI button is there while the AI plugin is on
 const showAIButton = (): void => void (element('ribbonAI').hidden = !registry.isEnabled('AI'));
@@ -1280,7 +1325,8 @@ const hoverControl = setupHoverHighlight({
 	host,
 	style: () => (registry.extension(themeLibraryExtension) ? app.hoverStyleOf(themeRegistry.current().token['Hover.Style']) : setting.get('Appearance.HoverHighlight') === false ? 'None' : 'Character'),
 	// (nor while a block moves a part of itself, a plot's line)
-	enabled: () => viewMode === 'Edit' && !document.body.classList.contains('dragging') && !gutterControl.innerDrag(),
+	// (nor with one of the Board's tools, which take the press)
+	enabled: () => viewMode === 'Edit' && (document.documentElement.dataset.oiTool ?? 'Select') === 'Select' && !document.body.classList.contains('dragging') && !gutterControl.innerDrag(),
 });
 setupFormatBar({
 	session,
@@ -1368,5 +1414,7 @@ export const ready = boot().then(async () => {
 	const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 1500));
 	if (setting.get('Editor.LivePreview') !== false) idle(() => void loadLiveEngine());
 	idle(() => void import('./selection-source').then((module) => (sourceCopy = module)));
+	// and Find, so the first Ctrl+F opens at once and nothing typed right after it goes into the note
+	idle(() => void loadFind());
 });
 

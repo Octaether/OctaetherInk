@@ -7,6 +7,9 @@ import { click, noError, openEditor, openNote, start, undo } from './helper';
 
 test('Setting: a shorter part leaves the part tabs where they were; scrolling up takes the space back', async ({ page }) => {
 	const errorList = await start(page);
+	// (Setting tall enough that the shortest part, and the settings under the editor, are shorter than it)
+	await page.setViewportSize({ width: 1360, height: 1300 });
+	await page.addStyleTag({ content: '.setting-modal { height: min(1000px, 92vh) !important; }' });
 	await openEditor(page, 'Color');
 	// the longest part and the shortest, measured (the parts grow as the editor does)
 	const heightList: { part: string; height: number }[] = [];

@@ -209,7 +209,7 @@ Module:
 ### The file
 - Base: the theme it builds on (Classic, Folio, Desk, Dock, Notebook, Glass, Paper, HighContrast, or one of the user's); what it leaves out comes from there. Explain: one line about it. Mode: Light or Dark for a theme of one mode, with Color: at the top instead of Light: and Dark:.
 - Any group below is a section (Text: with LineHeight: under it) or a dotted key under Module: (Text.LineHeight: 1.7); both write the same token. Colors that differ by mode go under Light: and Dark: (Color:, Module:, Shadow:, Wallpaper:).
-- Layout: Ribbon (Left, Right, Top, Bottom, Dock, Hidden), Sidebar (Left, Right, Float, Overlay), Tab (Line, Underline, Pill, Section, Breadcrumb), Tree (Plain, Index, Notebook), Page (Flat, Sheet), Start, the start screen (Plain, Index, Sheet, Tile, Notebook).
+- Layout: Ribbon (Left, Right, Top, Bottom, Dock, Hidden), Sidebar (Left, Right, Float, Overlay), Tab (Line, Underline, Pill, Section, Breadcrumb), Tree (Plain, Index, Notebook), Page (Flat, Sheet), Start, the start screen (Plain, Index, Sheet, Tile, Notebook), Bar, the side the Board's tools are at (Bottom, Top, Left, Right), DockSide, the side a Dock ribbon floats at (Bottom, Top, Left, Right).
 - Status, RibbonButton, HeaderButton: lists of ids, in order (left out: not shown); the ids are listed at the end. Editor: the parts of the theme editor it shows ([Layout, Surface, Color, Type, Shape, Block, ThisTheme]).
 - Option: controls of its own, shown in the editor's This theme part and read by its CSS: {Name: {Title, Kind: Toggle|Choice|Length|Color|Number|Picture, Default, Choice: [A, B], Min, Max, Explain}}; Title may be {en: …, zh-Hans: …}.
 - CSS: last in the file, on tab-indented lines: for what tokens can't do (read_skill ThemeCss first).

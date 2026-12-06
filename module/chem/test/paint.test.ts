@@ -38,13 +38,13 @@ describe('the one drawing of a molecule (paint.ts)', () => {
 		const [outerRing, innerRing] = doubleBondLine(a, b, { x: 1, y: 1.5 });
 		expect(outerRing).toEqual([a, b]);
 		// inside (toward the centre, y down here), and shorter at both ends
-		expect(innerRing[0].y).toBeCloseTo(0.16, 5);
+		expect(innerRing[0].y).toBeCloseTo(0.2, 5);
 		expect(innerRing[0].x).toBeGreaterThan(0.2);
 		expect(innerRing[1].x).toBeLessThan(1.8);
-		expect(doubleBondLine(a, b, { x: 1, y: -1.5 })[1][0].y).toBeCloseTo(-0.16, 5);
-		// no ring: ±0.075em on both sides, as long as the bond (C=O on its own)
+		expect(doubleBondLine(a, b, { x: 1, y: -1.5 })[1][0].y).toBeCloseTo(-0.2, 5);
+		// no ring: ±0.11em on both sides, as long as the bond (C=O on its own)
 		const [first, second] = doubleBondLine(a, b, undefined);
-		expect([first[0].y, second[0].y].sort()).toEqual([-0.075, 0.075]);
+		expect([first[0].y, second[0].y].sort()).toEqual([-0.11, 0.11]);
 		expect(first[1].x - first[0].x).toBe(2);
 	});
 

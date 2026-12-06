@@ -2,21 +2,29 @@
 // by their strength), weakest on the left, strongest on the right. It works on what it colors as you
 // go: each change shows at once (`onChange`), Done keeps it, Esc puts back what was there, and
 // Undo and Redo (Ctrl+Z, Ctrl+Shift+Z, or your keys for them) step through the changes made while it is open.
-//   the bar     the gradient; a click on it adds a color there
-//   the colors  under the bar, each at its place: drag one along (its place shows in %), click it to
-//               choose it and pick its color, or type its place; × takes it away (two stay)
-//   yours       gradients you saved or imported (GIMP .ggr, SVG, CSS linear-gradient, or hex codes)
-//   ready       gradients to start from; Reverse turns it around
+// It looks as the color panel does, in one window:
+//   the bar     the gradient (a click on it adds a color there), Reverse beside it
+//   the colors  under the bar, each at its place: drag one along (its place shows in %), click one and the
+//               color field under them changes it (its code; the square, ring, or wheel opened as in the
+//               panel), or type its place; Remove takes it away (two stay)
+//   gradients   ready ones, each going one way from dark to light or around a middle, then yours (saved
+//               with +, or imported: GIMP .ggr, SVG, CSS linear-gradient, or hex codes)
 // Any module asks for it through the `GradientPicker` extension, as for one color through `ColorPicker`.
 
+import { createColorField, readColor } from './field';
 import { readJson, writeJson } from './storage';
-import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, escapeHtml, gradientCssText, readGradient, t, tr, writeGradient } from '@octaether/core-sdk';
+import { themeColorList } from './state';
+import { downMark, openKey, paletteStyle, plusMark } from './style';
+import { type GradientPicker, type GradientStop, type HotkeyLookup, escapeHtml, gradientCssText, gradientListOfCss, installStyle, normalizeHex, readGradient, t, themeTokenOf, tr, writeGradient, type ThemeDefinition } from '@octaether/core-sdk';
+
+const reverseMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 5.500h10M10 3l2.500 2.500L10 8M13.500 10.500h-10M6 8l-2.500 2.500L6 13"/></svg>';
 
 export const gradientStyle = `
-.oi-gradient { width: 316px; }
-.oi-gradient-bar { position: relative; height: 26px; border-radius: var(--oi-radius-control, 6px); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); cursor: copy; }
-.oi-gradient-end { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; color: var(--oi-color-text-muted, #777); }
-.oi-gradient-track { position: relative; height: 44px; margin: 0 11px; }
+.oi-gradient { width: 304px; }
+.oi-gradient-top { display: flex; align-items: center; gap: 6px; }
+.oi-gradient-bar { position: relative; flex: 1; height: 28px; border-radius: var(--oi-radius-control, 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); cursor: copy; }
+.oi-gradient-end { display: flex; justify-content: space-between; margin: 0 34px -6px 0; font-size: 11px; color: var(--oi-color-text-muted, #777); }
+.oi-gradient-track { position: relative; height: 46px; margin: -6px 45px 0 11px; }
 .oi-gradient-stop { position: absolute; top: 6px; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); touch-action: none; }
 .oi-gradient-stop::before { content: ''; width: 0; height: 0; margin-bottom: 1px; border: 5px solid transparent; border-top: 0; border-bottom: 6px solid var(--oi-color-text-muted, #777); }
 .oi-gradient-stop[aria-current="true"]::before { border-bottom-color: var(--oi-color-text, #222); }
@@ -27,26 +35,28 @@ export const gradientStyle = `
 .oi-gradient-stop:hover .oi-gradient-pct, .oi-gradient-stop[aria-current="true"] .oi-gradient-pct, .oi-gradient-moving .oi-gradient-pct { opacity: 1; }
 .oi-gradient-moving .oi-gradient-pct { color: var(--oi-color-text, #222); font-weight: 600; }
 .oi-gradient-place { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--oi-color-text-muted, #777); }
-.oi-gradient-place .oi-palette-swatch { width: 18px; height: 18px; }
 .oi-gradient-place input { width: 54px; height: 24px; padding: 0 6px; box-sizing: border-box; font: inherit; color: var(--oi-color-text, #222); background: var(--oi-color-surface1, #f4f4f4); border: 1px solid var(--oi-color-border, #ccc); border-radius: var(--oi-radius-control, 6px); text-align: right; }
 .oi-gradient-place .oi-palette-link { margin-inline-start: auto; }
-.oi-gradient-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.oi-gradient-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.oi-gradient-save { display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 1px dashed var(--oi-color-border, #ccc); border-radius: var(--oi-radius-highlight, 6px); background: none; color: var(--oi-color-text-muted, #777); }
+.oi-gradient-save:hover { color: var(--oi-color-accent, #b5452c); border-color: var(--oi-color-accent, #b5452c); }
 .oi-gradient-item { position: relative; }
-.oi-gradient-item > button:first-child { width: 100%; height: 18px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: var(--oi-radius-highlight, 6px); cursor: pointer; }
+.oi-gradient-item > button:first-child:not(.oi-gradient-save) { width: 100%; height: 18px; padding: 0; border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); border-radius: var(--oi-radius-highlight, 6px); cursor: pointer; }
 .oi-gradient-item > button:first-child:hover { transform: scale(1.04); }
 .oi-gradient-forget { position: absolute; top: -6px; right: -6px; width: 14px; height: 14px; display: grid; place-items: center; padding: 0; font-size: 9px; line-height: 1; color: var(--oi-color-background, #fff); background: var(--oi-color-text, #222); border: 0; border-radius: 50%; corner-shape: round; cursor: pointer; opacity: 0; }
 .oi-gradient-item:hover .oi-gradient-forget, .oi-gradient-forget:focus-visible { opacity: 1; }
 .oi-gradient-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.oi-gradient-foot > .oi-palette-use { margin-inline-start: auto; order: 1; }
 `;
 
-/** Ready gradients: from weak to strong. */
+/** Ready gradients, from weak to strong: each from dark to light all along, or (the last two) around a light middle; none muddy halfway. */
 const readyList: readonly { name: string; stopList: readonly string[] }[] = [
-	{ name: 'Blue to red', stopList: ['#3b6fd8', '#d8443b'] },
-	{ name: 'Viridis', stopList: ['#440154', '#21918c', '#fde725'] },
-	{ name: 'Magma', stopList: ['#000004', '#b63679', '#fcfdbf'] },
-	{ name: 'Green, orange, red', stopList: ['Success', 'Warning', 'Danger'] },
+	{ name: 'Viridis', stopList: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+	{ name: 'Magma', stopList: ['#000004', '#51127c', '#b63679', '#fb8861', '#fcfdbf'] },
+	{ name: 'Plasma', stopList: ['#0d0887', '#7e03a8', '#cc4778', '#f89540', '#f0f921'] },
 	{ name: 'Muted to accent', stopList: ['TextMuted', 'Accent'] },
-	{ name: 'Ice to fire', stopList: ['#2c7bb6', '#ffffbf', '#d7191c'] },
+	{ name: 'Ice to fire', stopList: ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c'] },
+	{ name: 'Blue, white, red', stopList: ['#3b4cc0', '#dddddd', '#b40426'] },
 ];
 
 const maxStop = 8;
@@ -67,9 +77,41 @@ export function readSavedGradient(): SavedGradient[] {
 	}
 }
 
+/** Sent on the document when your gradients changed (saved, imported, named, deleted). */
+const gradientChangeEvent = 'oi-gradient-change';
+
 function writeSavedGradient(list: readonly SavedGradient[]): void {
 	// a private window keeps nothing: the gradient still works now
 	writeJson(storageName, list);
+	document.dispatchEvent(new CustomEvent(gradientChangeEvent));
+}
+
+/** A name not one of yours yet: `My gradient`, `My gradient 2`… */
+function freeGradientName(name: string, list: readonly SavedGradient[]): string {
+	let free = name.trim() || t('My gradient');
+	for (let number = 2; list.some((item) => item.name === free); number++) free = `${name.trim() || t('My gradient')} ${number}`;
+	return free;
+}
+
+/** Gradients from a file chosen now, kept as yours; `done` gets what was found (nothing found: it says so). */
+function importGradient(done: (found: SavedGradient[]) => void): void {
+	const input = document.createElement('input');
+	input.type = 'file';
+	input.accept = '.ggr,.svg,.css,.txt,.json,.hex,text/*,image/svg+xml';
+	input.addEventListener('change', async () => {
+		const file = input.files?.[0];
+		if (!file) return;
+		const found = readGradientFile(file.name, await file.text());
+		if (found.length === 0) {
+			window.alert(tr`No gradient found in ${file.name}.`);
+			return;
+		}
+		const list = readSavedGradient();
+		for (const item of found) list.push({ name: freeGradientName(item.name, list), stopList: item.stopList });
+		writeSavedGradient(list);
+		done(found);
+	});
+	input.click();
 }
 
 const hex = (value: number): string =>
@@ -144,7 +186,24 @@ export function readGradientFile(fileName: string, text: string): SavedGradient[
 	return list;
 }
 
-export function createGradientPicker(colorPicker: () => ColorPicker | undefined, cssOf: (color: string) => string, style: string, hotkey?: () => HotkeyLookup | undefined): GradientPicker {
+/** A theme color's name as its variable (`Accent`); anything else is a CSS color already. */
+const cssOf = (color: string): string => {
+	const theme = themeColorList.find((item) => item.name === color);
+	return theme ? `var(${theme.variable})` : color;
+};
+
+/** Every theme's own gradient (`Color.Gradient`), named after it: one the same as its base theme's is left out. */
+export function themeGradientList(themeList: readonly ThemeDefinition[]): SavedGradient[] {
+	return themeList.flatMap((theme) => {
+		const css = themeTokenOf(themeList, theme.name, 'Color.Gradient');
+		if (!css || (theme.base && themeTokenOf(themeList, theme.base, 'Color.Gradient') === css)) return [];
+		const stopList = gradientListOfCss(css);
+		return stopList && stopList.length >= 2 ? [{ name: theme.name, stopList }] : [];
+	});
+}
+
+/** `themes`: every theme's gradient, offered first. */
+export function createGradientPicker(hotkey?: () => HotkeyLookup | undefined, themes: () => SavedGradient[] = () => []): GradientPicker {
 	let element: HTMLElement | undefined;
 	let cleanup: (() => void) | undefined;
 	const close = (): void => {
@@ -152,24 +211,13 @@ export function createGradientPicker(colorPicker: () => ColorPicker | undefined,
 		cleanup = undefined;
 		element?.remove();
 		element = undefined;
-		colorPicker()?.close();
 	};
 	const open: GradientPicker['open'] = (option) => {
 		close();
-		for (const [id, text] of [
-			['oi-palette-style', style],
-			['oi-gradient-style', gradientStyle],
-		] as const) {
-			if (document.getElementById(id)) continue;
-			const tag = document.createElement('style');
-			tag.id = id;
-			tag.textContent = `@layer oi.module {
-${text}
-}`;
-			document.head.append(tag);
-		}
+		installStyle('oi-palette', paletteStyle);
+		installStyle('oi-gradient', gradientStyle);
 		const original = option.current && option.current.length >= 2 ? [...option.current] : undefined;
-		let stopList: GradientStop[] = readGradient(original ?? ['#3b6fd8', '#d8443b']);
+		let stopList: GradientStop[] = readGradient(original ?? readyList[0]!.stopList);
 		let selected = 0;
 		let changed = false;
 		const past: GradientStop[][] = [];
@@ -182,41 +230,98 @@ ${text}
 		document.body.append(menu);
 		element = menu;
 		const percent = (at: number): string => `${Math.round(at * 100)}%`;
-		const listHtml = (list: readonly SavedGradient[] | readonly { name: string; stopList: readonly string[] }[], kind: 'ready' | 'mine'): string =>
+		/** A stop's color as a hex code (a theme color, or a color's name, as it is drawn now). */
+		const hexOf = (color: string): string => {
+			const hex = normalizeHex(color);
+			if (hex) return hex;
+			const probe = document.createElement('span');
+			probe.style.color = cssOf(color);
+			menu.append(probe);
+			const drawn = getComputedStyle(probe).color;
+			probe.remove();
+			return readColor(drawn) ?? readColor(color) ?? '#888888';
+		};
+
+		// the chosen color's own field, in place (the square, ring, or wheel folded as the color panel has it): it changes as it goes, one step of Ctrl+Z when let go
+		let before: GradientStop[] | undefined;
+		const field = createColorField(
+			hexOf(stopList[0]!.color),
+			(hex) => {
+				const stop = stopList[selected];
+				if (!stop) return;
+				before ??= copy(stopList);
+				stop.color = hex;
+				paint();
+			},
+			(hex) => {
+				const stop = stopList[selected];
+				if (!stop) return;
+				const from = before ?? copy(stopList);
+				before = undefined;
+				if (from[selected]?.color === hex) return;
+				stop.color = hex;
+				past.push(from);
+				future.length = 0;
+				changed = true;
+				draw();
+				show();
+			},
+		);
+		let fieldOpen = readJson<boolean>(openKey, false) === true;
+		const more = document.createElement('button');
+		more.type = 'button';
+		more.className = 'oi-palette-more';
+		more.title = t('Square, ring, or wheel');
+		more.setAttribute('aria-label', t('Square, ring, or wheel'));
+		more.innerHTML = downMark;
+		field.row.append(more);
+
+		const tileHtml = (list: readonly { name: string; stopList: readonly string[] }[], kind: 'theme' | 'ready' | 'mine'): string =>
 			list
-				.map(
-					(item, index) =>
-						`<span class="oi-gradient-item"><button type="button" data-${kind}="${index}" style="background: ${escapeHtml(gradientCssText(readGradient(item.stopList), cssOf))}" title="${escapeHtml(kind === 'ready' ? t(item.name) : item.name)}" aria-label="${escapeHtml(kind === 'ready' ? t(item.name) : item.name)}"></button>${kind === 'mine' ? `<button type="button" class="oi-gradient-forget" data-forget="${index}" title="${escapeHtml(t('Remove'))}" aria-label="${escapeHtml(tr`Remove ${item.name}`)}">×</button>` : ''}</span>`,
-				)
+				.map((item, index) => {
+					const title = kind === 'ready' ? t(item.name) : item.name;
+					return `<span class="oi-gradient-item"><button type="button" data-${kind}="${index}" style="background: ${escapeHtml(gradientCssText(readGradient(item.stopList), cssOf))}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"></button>${kind === 'mine' ? `<button type="button" class="oi-gradient-forget" data-forget="${index}" title="${escapeHtml(t('Remove'))}" aria-label="${escapeHtml(tr`Remove ${item.name}`)}">×</button>` : ''}</span>`;
+				})
 				.join('');
 
 		const draw = (): void => {
-			const savedList = readSavedGradient();
 			const current = stopList[selected];
 			const focus = document.activeElement instanceof HTMLInputElement && menu.contains(document.activeElement) ? document.activeElement.dataset.field : undefined;
 			menu.innerHTML =
 				`<div class="oi-palette-head"><span class="oi-palette-title">${escapeHtml(option.title ?? t('Gradient'))}</span></div>` +
-				`<div><div class="oi-gradient-bar" data-bar style="background: ${escapeHtml(gradientCssText(stopList, cssOf))}" title="${escapeHtml(stopList.length < maxStop ? t('Click to add a color here') : '')}"></div>` +
-				`<div class="oi-gradient-end"><span>${escapeHtml(option.lowTitle ?? t('Low'))}</span><span>${escapeHtml(option.highTitle ?? t('High'))}</span></div></div>` +
+				// the gradient (weak to strong over it), its colors under it (drag one, click one to change it), and Reverse beside it
+				`<div class="oi-gradient-end"><span>${escapeHtml(option.lowTitle ?? t('Low'))}</span><span>${escapeHtml(option.highTitle ?? t('High'))}</span></div>` +
+				`<div class="oi-gradient-top"><div class="oi-gradient-bar" data-bar style="background: ${escapeHtml(gradientCssText(stopList, cssOf))}" title="${escapeHtml(stopList.length < maxStop ? t('Click to add a color here') : '')}"></div>` +
+				`<button type="button" class="oi-palette-more" data-action="Reverse" title="${escapeHtml(t('Reverse: strong colors become weak ones'))}" aria-label="${escapeHtml(t('Reverse'))}">${reverseMark}</button></div>` +
 				`<div class="oi-gradient-track">${stopList
 					.map(
 						(stop, index) =>
-							`<span class="oi-gradient-stop" data-handle="${index}" style="left: ${(stop.at * 100).toFixed(2)}%"${index === selected ? ' aria-current="true"' : ''}><button type="button" class="oi-palette-swatch" data-stop="${index}" style="--swatch: ${escapeHtml(cssOf(stop.color))}" title="${escapeHtml(tr`${stop.color} at ${percent(stop.at)}. Drag to move it, click to pick its color`)}" aria-label="${escapeHtml(tr`Color ${index + 1}: ${stop.color} at ${percent(stop.at)}`)}"></button><span class="oi-gradient-pct">${percent(stop.at)}</span></span>`,
+							`<span class="oi-gradient-stop" data-handle="${index}" style="left: ${(stop.at * 100).toFixed(2)}%"${index === selected ? ' aria-current="true"' : ''}><button type="button" class="oi-palette-swatch" data-stop="${index}" style="--swatch: ${escapeHtml(cssOf(stop.color))}" title="${escapeHtml(tr`${stop.color} at ${percent(stop.at)}. Drag to move it, click to change it`)}" aria-label="${escapeHtml(tr`Color ${index + 1}: ${stop.color} at ${percent(stop.at)}`)}"></button><span class="oi-gradient-pct">${percent(stop.at)}</span></span>`,
 					)
 					.join('')}</div>` +
 				(current
-					? `<div class="oi-gradient-place"><button type="button" class="oi-palette-swatch" data-stop="${selected}" style="--swatch: ${escapeHtml(cssOf(current.color))}" title="${escapeHtml(t('Pick its color'))}" aria-label="${escapeHtml(t('Pick its color'))}"></button><span>${escapeHtml(tr`Color ${selected + 1} at`)}</span><input type="number" min="0" max="100" step="1" data-field="place" value="${Math.round(current.at * 100)}" aria-label="${escapeHtml(t('Its place, in percent'))}"><span>%</span>${stopList.length > 2 ? `<button type="button" class="oi-palette-link" data-action="RemoveStop">${escapeHtml(t('Remove'))}</button>` : ''}</div>`
+					? `<div class="oi-gradient-place"><span>${escapeHtml(tr`Color ${selected + 1} at`)}</span><input type="number" min="0" max="100" step="1" data-field="place" value="${Math.round(current.at * 100)}" aria-label="${escapeHtml(t('Its place, in percent'))}"><span>%</span>${stopList.length > 2 ? `<button type="button" class="oi-palette-link" data-action="RemoveStop">${escapeHtml(t('Remove'))}</button>` : ''}</div>`
 					: '') +
-				`<div><div class="oi-palette-label"><span>${escapeHtml(t('Yours'))}</span><button type="button" class="oi-palette-link" data-action="Save" title="${escapeHtml(t('Keep this gradient to use again'))}">${escapeHtml(t('Save'))}</button><button type="button" class="oi-palette-link" data-action="Import" title="${escapeHtml(t('Gradients from a file: GIMP .ggr, SVG, CSS linear-gradient, or hex codes'))}">${escapeHtml(t('Import'))}</button></div>` +
-				(savedList.length ? `<div class="oi-gradient-list">${listHtml(savedList, 'mine')}</div>` : `<div class="oi-palette-empty">${escapeHtml(t('Save or import gradients to use them again.'))}</div>`) +
-				'</div>' +
-				`<div><div class="oi-palette-label"><span>${escapeHtml(t('Ready'))}</span><button type="button" class="oi-palette-link" data-action="Reverse" title="${escapeHtml(t('Strong colors become weak ones'))}">${escapeHtml(t('Reverse'))}</button></div><div class="oi-gradient-list">${listHtml(readyList, 'ready')}</div></div>` +
+				'<div data-color-field></div>' +
+				// ready ones, then yours (+ keeps this one), from a file too
+				`<div><div class="oi-palette-label"><span>${escapeHtml(t('Gradients'))}</span><button type="button" class="oi-palette-link" data-action="Import" title="${escapeHtml(t('Gradients from a file: GIMP .ggr, SVG, CSS linear-gradient, or hex codes'))}">${escapeHtml(t('Import'))}</button></div>` +
+				`<div class="oi-gradient-list">${tileHtml(themes(), 'theme')}${tileHtml(readyList, 'ready')}${tileHtml(readSavedGradient(), 'mine')}<span class="oi-gradient-item"><button type="button" class="oi-gradient-save" data-action="Save" title="${escapeHtml(t('Keep this gradient to use again'))}" aria-label="${escapeHtml(t('Save'))}">${plusMark}</button></span></div></div>` +
+				// Done last, at the end; before it one color instead (the color picker in its place, as the color picker's Gradient opens this one) and none of its own
 				`<div class="oi-gradient-foot"><button type="button" class="oi-palette-use" data-action="Done">${escapeHtml(t('Done'))}</button>` +
-				// one color instead: the color picker in its place (as the color picker's Gradient opens this one)
-				(option.color ? `<button type="button" class="oi-palette-none" data-action="OneColor">${escapeHtml(option.color.title ?? t('One color'))}</button>` : '') +
-				(option.noneTitle !== undefined || !option.color ? `<button type="button" class="oi-palette-none" data-action="None">${escapeHtml(option.noneTitle ?? t('No gradient'))}</button>` : '') +
+				(option.color ? `<button type="button" class="oi-palette-link" data-action="OneColor">${escapeHtml(option.color.title ?? t('One color'))}</button>` : '') +
+				(option.none !== false && (option.noneTitle !== undefined || !option.color) ? `<button type="button" class="oi-palette-link" data-action="None">${escapeHtml(option.noneTitle ?? t('No gradient'))}</button>` : '') +
 				'</div>';
+			menu.querySelector('[data-color-field]')!.replaceWith(field.element);
+			if (current && !before) field.set(hexOf(current.color));
+			menu.toggleAttribute('data-folded', !fieldOpen);
+			more.setAttribute('aria-expanded', String(fieldOpen));
 			if (focus) menu.querySelector<HTMLInputElement>(`[data-field="${focus}"]`)?.focus();
+		};
+		/** The bar and the colors under it as they are now, the rest left (the field is being dragged). */
+		const paint = (): void => {
+			menu.querySelector<HTMLElement>('[data-bar]')?.style.setProperty('background', gradientCssText(stopList, cssOf));
+			stopList.forEach((stop, index) => menu.querySelector<HTMLElement>(`.oi-gradient-track [data-stop="${index}"]`)?.style.setProperty('--swatch', cssOf(stop.color)));
+			show();
 		};
 
 		/** What it colors shows the gradient as it is now. */
@@ -252,83 +357,43 @@ ${text}
 			close();
 			option.onPick(list);
 		};
-		const pickColor = (index: number): void => {
-			const swatch = menu.querySelector<HTMLElement>(`.oi-gradient-place [data-stop]`) ?? menu.querySelector<HTMLElement>(`[data-stop="${index}"]`);
-			const box = (swatch ?? menu).getBoundingClientRect();
-			const stop = stopList[index];
-			if (!stop) return;
-			colorPicker()?.open({
-				x: box.left,
-				y: box.bottom + 6,
-				current: stop.color,
-				title: tr`Color ${index + 1}`,
-				none: false,
-				onPick: (color) => {
-					if (!color || element !== menu) return;
-					const next = copy(stopList);
-					next[index]!.color = color;
-					change(next);
-				},
-			});
-		};
-		const importFile = (): void => {
-			const input = document.createElement('input');
-			input.type = 'file';
-			input.accept = '.ggr,.svg,.css,.txt,.json,.hex,text/*,image/svg+xml';
-			input.addEventListener('change', async () => {
-				const file = input.files?.[0];
-				if (!file) return;
-				const found = readGradientFile(file.name, await file.text());
-				if (found.length === 0) {
-					window.alert(tr`No gradient found in ${file.name}.`);
-					return;
-				}
-				const list = readSavedGradient();
-				for (const item of found) {
-					let name = item.name;
-					for (let number = 2; list.some((other) => other.name === name); number++) name = `${item.name} ${number}`;
-					list.push({ name, stopList: item.stopList });
-				}
-				writeSavedGradient(list);
-				// the first one found is the gradient now
-				if (element === menu) change(readGradient(found[0]!.stopList));
-			});
-			input.click();
-		};
+		// (the first one found is the gradient now)
+		const importFile = (): void => importGradient((found) => element === menu && change(readGradient(found[0]!.stopList)));
 
 		menu.addEventListener('click', (event) => {
 			const target = event.target as Element;
 			const stop = target.closest<HTMLElement>('[data-stop]');
 			if (stop) {
 				if (stop.dataset.dragged === 'true') return;
-				const index = Number(stop.dataset.stop);
-				// in the track: choose it first; its swatch in the row below (or a second click) picks its color
-				if (stop.closest('.oi-gradient-track') && index !== selected) {
-					selected = index;
-					draw();
-				}
-				pickColor(index);
+				// chosen: the field below changes it (opened, as it is what changes it)
+				selected = Number(stop.dataset.stop);
+				draw();
+				return;
+			}
+			if (target === more || more.contains(target)) {
+				fieldOpen = !fieldOpen;
+				writeJson(openKey, fieldOpen);
+				draw();
 				return;
 			}
 			const bar = target.closest<HTMLElement>('[data-bar]');
 			if (bar && stopList.length < maxStop) {
-				// a new color where the bar was clicked, starting as the one on its left; then pick it
+				// a new color where the bar was clicked, as the gradient is there, chosen to change
 				const box = bar.getBoundingClientRect();
 				const at = Math.max(0, Math.min(1, ((event as MouseEvent).clientX - box.left) / box.width));
 				const left = [...stopList].reverse().find((item) => item.at <= at) ?? stopList[0]!;
 				const added = { color: left.color, at };
-				const next = [...copy(stopList), added];
 				selected = -1;
-				change(next);
+				change([...copy(stopList), added]);
 				selected = stopList.findIndex((item) => item.at === at && item.color === left.color);
 				draw();
-				pickColor(selected);
 				return;
 			}
-			const ready = target.closest<HTMLElement>('[data-ready]');
+			const ready = target.closest<HTMLElement>('[data-ready], [data-theme]');
 			if (ready) {
 				selected = 0;
-				change(readGradient(readyList[Number(ready.dataset.ready)]!.stopList));
+				const from = ready.dataset.ready !== undefined ? readyList[Number(ready.dataset.ready)] : themes()[Number(ready.dataset.theme)];
+				if (from) change(readGradient(from.stopList));
 				return;
 			}
 			const forget = target.closest<HTMLElement>('[data-forget]');
@@ -354,9 +419,7 @@ ${text}
 				change(next);
 			} else if (action === 'Save') {
 				const list = readSavedGradient();
-				let name = t('My gradient');
-				for (let number = 2; list.some((item) => item.name === name); number++) name = `${t('My gradient')} ${number}`;
-				writeSavedGradient([...list, { name, stopList: writeGradient(stopList) }]);
+				writeSavedGradient([...list, { name: freeGradientName(t('My gradient'), list), stopList: writeGradient(stopList) }]);
 				draw();
 			} else if (action === 'Import') importFile();
 			else if (action === 'Done') finish(writeGradient(stopList));
@@ -419,9 +482,15 @@ ${text}
 			window.addEventListener('pointerup', onUp);
 		});
 		draw();
-		const box = menu.getBoundingClientRect();
-		menu.style.left = `${Math.max(8, Math.min(option.x, window.innerWidth - box.width - 8))}px`;
-		menu.style.top = `${option.y + box.height + 8 <= window.innerHeight ? option.y : Math.max(8, option.y - box.height - 8)}px`;
+		// beside the point, kept inside the window as it grows (the field opened)
+		const place = (): void => {
+			const box = menu.getBoundingClientRect();
+			menu.style.left = `${Math.max(8, Math.min(option.x, window.innerWidth - box.width - 8))}px`;
+			menu.style.top = `${option.y + box.height + 8 <= window.innerHeight ? option.y : Math.max(8, Math.min(option.y, window.innerHeight - box.height - 8))}px`;
+		};
+		place();
+		const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : undefined;
+		resize?.observe(menu);
 		const onKey = (event: KeyboardEvent): void => {
 			const target = event.target as HTMLElement;
 			const typing = target.isContentEditable || (target instanceof HTMLInputElement && target.type !== 'number') || target instanceof HTMLTextAreaElement;
@@ -434,16 +503,16 @@ ${text}
 				step(command === 'Edit.Undo');
 				return;
 			}
-			// Esc closes the color picker over it first; then puts back what was there
-			if (event.key !== 'Escape' || document.querySelector('.oi-palette:not(.oi-gradient)')) return;
+			// Esc puts back what was there
+			if (event.key !== 'Escape') return;
 			event.preventDefault();
 			event.stopPropagation();
 			close();
 			if (changed) option.onChange?.(original ? [...original] : undefined);
 		};
 		const onDown = (event: PointerEvent): void => {
-			// the color picker for a color sits beside it: a click there is still choosing. Outside: what was changed is kept, as Done
-			if (!element || element.contains(event.target as Node) || (event.target as Element).closest?.('.oi-palette')) return;
+			// outside: what was changed is kept, as Done
+			if (!element || element.contains(event.target as Node)) return;
 			if (changed) finish(writeGradient(stopList));
 			else close();
 		};
@@ -451,9 +520,111 @@ ${text}
 		const timer = window.setTimeout(() => document.addEventListener('pointerdown', onDown, true));
 		cleanup = () => {
 			window.clearTimeout(timer);
+			resize?.disconnect();
 			document.removeEventListener('keydown', onKey, true);
 			document.removeEventListener('pointerdown', onDown, true);
 		};
 	};
 	return { open, close };
+}
+
+const listStyle = `
+.oi-gradient-own { display: grid; gap: 9px; }
+.oi-gradient-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 14em) auto; align-items: center; gap: 8px; }
+.oi-gradient-edit { height: 22px; padding: 0; border: 0; border-radius: var(--oi-radius-highlight, 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); cursor: pointer; }
+.oi-gradient-edit:hover { box-shadow: inset 0 0 0 1px var(--oi-color-accent, #b5452c); }
+.oi-gradient-own .oi-gradient-list { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.oi-gradient-own .oi-palette-name { font-weight: 400; }
+`;
+
+/**
+ * Setting → Plugin → Palette → Gradients: yours, each a row (a click on it changes it in the gradient picker, its name typed,
+ * × deletes it), New and Import; then the theme's and the ready ones, a click keeping a copy as yours to change.
+ */
+export function mountGradientList(element: HTMLElement, picker: () => GradientPicker | undefined, themes: () => SavedGradient[] = () => []): () => void {
+	installStyle('oi-palette', paletteStyle);
+	installStyle('oi-gradient', gradientStyle);
+	installStyle('oi-gradient-own', listStyle);
+	element.classList.add('oi-palette', 'oi-palette-inline', 'oi-gradient-own');
+	const tile = (data: string, title: string, stopList: readonly string[]): string =>
+		`<span class="oi-gradient-item"><button type="button" ${data} style="background: ${escapeHtml(gradientCssText(readGradient(stopList), cssOf))}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"></button></span>`;
+	const draw = (): void => {
+		const list = readSavedGradient();
+		element.innerHTML =
+			`<div class="oi-palette-label"><span>${escapeHtml(t('Yours'))}</span><button type="button" class="oi-palette-link" data-action="New">${escapeHtml(t('New'))}</button><button type="button" class="oi-palette-link" data-action="Import" title="${escapeHtml(t('Gradients from a file: GIMP .ggr, SVG, CSS linear-gradient, or hex codes'))}">${escapeHtml(t('Import'))}</button></div>` +
+			(list.length > 0
+				? list
+						.map(
+							(item, index) =>
+								`<div class="oi-gradient-row"><button type="button" class="oi-gradient-edit" data-edit="${index}" style="background: ${escapeHtml(gradientCssText(readGradient(item.stopList), cssOf))}" title="${escapeHtml(t('Click to change it'))}" aria-label="${escapeHtml(tr`Change ${item.name}`)}"></button>` +
+								`<input class="oi-palette-name" data-rename="${index}" value="${escapeHtml(item.name)}" aria-label="${escapeHtml(t('Name'))}" spellcheck="false">` +
+								`<button type="button" class="oi-palette-link danger" data-forget="${index}" aria-label="${escapeHtml(tr`Remove ${item.name}`)}">${escapeHtml(t('Delete'))}</button></div>`,
+						)
+						.join('')
+				: `<p class="oi-palette-said">${escapeHtml(t('None yet: New, Import, or a ready one below kept as yours.'))}</p>`) +
+			`<div class="oi-palette-label"><span>${escapeHtml(t('Ready: a click keeps a copy as yours'))}</span></div>` +
+			`<div class="oi-gradient-list">${themes().map((item, index) => tile(`data-theme="${index}"`, item.name, item.stopList)).join('')}${readyList.map((item, index) => tile(`data-ready="${index}"`, t(item.name), item.stopList)).join('')}</div>`;
+	};
+	const add = (name: string, stopList: readonly string[]): void => {
+		const list = readSavedGradient();
+		writeSavedGradient([...list, { name: freeGradientName(name, list), stopList: [...stopList] }]);
+	};
+	const onClick = (event: MouseEvent): void => {
+		const target = event.target as Element;
+		const button = target.closest<HTMLElement>('button');
+		if (!button) return;
+		const data = button.dataset;
+		const rect = button.getBoundingClientRect();
+		if (data.edit !== undefined) {
+			const index = Number(data.edit);
+			const item = readSavedGradient()[index];
+			if (!item) return;
+			// changed in the picker, kept when it is done (Esc: as it was)
+			picker()?.open({
+				x: rect.left,
+				y: rect.bottom + 6,
+				title: item.name,
+				current: item.stopList,
+				none: false,
+				onPick: (stopList) => {
+					if (!stopList) return;
+					const list = readSavedGradient();
+					if (list[index]?.name === item.name) writeSavedGradient(list.map((each, at) => (at === index ? { ...each, stopList } : each)));
+				},
+			});
+		} else if (data.action === 'New')
+			picker()?.open({ x: rect.left, y: rect.bottom + 6, title: t('New gradient'), current: [...readyList[0]!.stopList], none: false, onPick: (stopList) => stopList && add(t('My gradient'), stopList) });
+		else if (data.action === 'Import') importGradient(() => undefined);
+		else if (data.forget !== undefined) writeSavedGradient(readSavedGradient().filter((_, index) => index !== Number(data.forget)));
+		else if (data.ready !== undefined) {
+			const ready = readyList[Number(data.ready)];
+			if (ready) add(t(ready.name), ready.stopList);
+		} else if (data.theme !== undefined) {
+			const theme = themes()[Number(data.theme)];
+			if (theme) add(theme.name, theme.stopList);
+		}
+	};
+	const onChange = (event: Event): void => {
+		const input = event.target as HTMLInputElement;
+		if (input.dataset.rename === undefined) return;
+		const index = Number(input.dataset.rename);
+		const list = readSavedGradient();
+		if (!list[index] || list[index].name === input.value.trim()) return draw();
+		const name = freeGradientName(input.value, list.filter((_, at) => at !== index));
+		writeSavedGradient(list.map((each, at) => (at === index ? { ...each, name } : each)));
+	};
+	const onKey = (event: KeyboardEvent): void => {
+		if (event.key === 'Enter' && (event.target as HTMLElement).dataset.rename !== undefined) (event.target as HTMLElement).blur();
+	};
+	element.addEventListener('click', onClick);
+	element.addEventListener('change', onChange);
+	element.addEventListener('keydown', onKey);
+	document.addEventListener(gradientChangeEvent, draw);
+	draw();
+	return () => {
+		element.removeEventListener('click', onClick);
+		element.removeEventListener('change', onChange);
+		element.removeEventListener('keydown', onKey);
+		document.removeEventListener(gradientChangeEvent, draw);
+	};
 }

@@ -52,6 +52,10 @@ export const folioTheme: ThemeDefinition = {
 	explain: 'Swiss: a masthead, numbered sections, hairline rules, square corners',
 	layout: { Ribbon: 'Top', Sidebar: 'Left', Tab: 'Underline', Tree: 'Index', Page: 'Flat', Start: 'Index' },
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #e2231a, #0057b8, #ffb000, #00965e, #7a7a7a',
+		'Ink.Highlighter': '#fff200, #ff8a7a, #8fd0ff, #b8e986',
+		'Color.Gradient': 'linear-gradient(to right, #1a1a1a 0%, #e2231a 50%, #ffb000 100%)',
 		// code in the Swiss manner: black and grey, red keywords, yellow numbers
 		'Font.Code': "'IBM Plex Mono', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
 		// Chinese characters: a face to go with each Latin font
@@ -107,6 +111,7 @@ export const folioTheme: ThemeDefinition = {
 			'Plot.Color4': '#e0a400',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #8c1a10 0%, #ff4a2c 50%, #ffc233 100%)',
 			'Code.Keyword': '#ff6a50',
 			'Code.String': '#d6d2ca',
 			'Code.Comment': '#7d7972',
@@ -144,6 +149,10 @@ export const deskTheme: ThemeDefinition = {
 	explain: 'A sheet of paper on a desk, with a floating sidebar and rounded tabs',
 	layout: { Ribbon: 'Left', Sidebar: 'Float', Tab: 'Pill', Tree: 'Plain', Page: 'Sheet', Start: 'Sheet' },
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #1f2f5c, #6e2a1f, #2f4f2f, #9b6a1c, #4b2e5a, #5a4632',
+		'Ink.Highlighter': '#f3d77a, #d8e2a0, #efbe98, #bcd3db, #e2c2cc',
+		'Color.Gradient': 'linear-gradient(to right, #1f2f5c 0%, #2f5fa8 33%, #4fa3c8 67%, #a8dce0 100%)',
 		// code in ink on paper, a typewriter face; Python and JavaScript each on their own tint
 		'Font.Code': "'Courier Prime', 'Courier New', ui-monospace, Menlo, Consolas, monospace",
 		// the names each rule covers, as blocks write them (case-sensitive)
@@ -199,6 +208,7 @@ export const deskTheme: ThemeDefinition = {
 			'Shadow.Page': '0 1px 2px rgba(60, 45, 20, 0.06), 0 14px 44px rgba(60, 45, 20, 0.1)',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #3d5fa8 0%, #4f8fd0 33%, #6fc3e0 67%, #c8eef0 100%)',
 			'Code.Keyword': '#e0a272',
 			'Code.String': '#b7c98a',
 			'Code.Comment': '#8c8273',
@@ -238,6 +248,10 @@ export const dockTheme: ThemeDefinition = {
 	explain: 'One calm column: tools in a floating dock, the sidebar slides over the page',
 	layout: { Ribbon: 'Dock', Sidebar: 'Overlay', Tab: 'Breadcrumb', Tree: 'Plain', Page: 'Flat', Start: 'Tile' },
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #4a7c59, #b5562f, #33658a, #c9a227, #8a4f7d, #2a9d8f',
+		'Ink.Highlighter': '#eef08a, #bfe3c4, #f6cfa6, #bfe0ea, #ecc9e6',
+		'Color.Gradient': 'linear-gradient(to right, #33658a 0%, #2a9d8f 33%, #8fc27a 67%, #e9d67a 100%)',
 		// code in sage and clay, a rounded face
 		'Font.Code': "'Fira Code', 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
 		// Chinese characters: a face to go with each Latin font
@@ -285,6 +299,7 @@ export const dockTheme: ThemeDefinition = {
 			'Color.Selection': '#cfe3d4',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #4f8bb8 0%, #3cbfae 33%, #a6d68e 67%, #f2e08a 100%)',
 			'Code.Keyword': '#93c7a0',
 			'Code.String': '#d6c48a',
 			'Code.Comment': '#7f897f',
@@ -319,6 +334,10 @@ export const notebookTheme: ThemeDefinition = {
 	explain: 'As in OneNote: colored notebooks and sections, tabs in their folder’s color',
 	layout: { Ribbon: 'Left', Sidebar: 'Left', Tab: 'Section', Tree: 'Notebook', Page: 'Flat', Start: 'Notebook' },
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #e6007e, #00a0e9, #8fc31f, #f39800, #6f3d9e, #00a99d, #e60012',
+		'Ink.Highlighter': '#fff100, #7dfc8a, #ff8ae2, #7fe7ff, #ffb84d, #c9a7ff',
+		'Color.Gradient': 'linear-gradient(to right, #6f3d9e 0%, #e6007e 33%, #f39800 67%, #f5d000 100%)',
 		// code as a notebook keeps it
 		'Font.Code': "'Cascadia Mono', Consolas, ui-monospace, 'SF Mono', Menlo, monospace",
 		// Chinese characters: a face to go with each Latin font
@@ -365,6 +384,7 @@ export const notebookTheme: ThemeDefinition = {
 			'Color.Selection': '#f1cad8',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #9b6ad0 0%, #ff3d9a 33%, #ffad33 67%, #ffe04d 100%)',
 			'Code.Keyword': '#f08a6c',
 			'Code.String': '#9fcf8a',
 			'Code.Comment': '#8f8a82',
@@ -398,6 +418,10 @@ export const paperTheme: ThemeDefinition = {
 	mode: 'Light',
 	explain: 'Warm paper and ink by day, cocoa and candlelight by night',
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #4a3726, #7d2a1e, #2b3f63, #55602f, #a2662a',
+		'Ink.Highlighter': '#ecd58e, #d4dcaa, #e6bfa1, #c3d0d8',
+		'Color.Gradient': 'linear-gradient(to right, #3a2a1e 0%, #7d2a1e 33%, #c0762f 67%, #e3c07a 100%)',
 		// Chinese characters: a face to go with each Latin font
 		'Font.Chinese.Body': "'Songti SC', 'STSong', 'Source Han Serif SC', 'Noto Serif SC', 'SimSun'",
 		'Font.Chinese.Heading': "'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', 'SimSun'",
@@ -443,6 +467,7 @@ export const paperTheme: ThemeDefinition = {
 			'Code.Background': '#f1e7d4',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #8a6040 0%, #b04a34 33%, #e3a35f 67%, #f2d59a 100%)',
 			'Code.Keyword': '#e39a7c',
 			'Code.String': '#c4cf8f',
 			'Code.Comment': '#94897a',
@@ -479,6 +504,10 @@ export const highContrastTheme: ThemeDefinition = {
 	mode: 'Dark',
 	explain: 'The most contrast: black on white, or white on black',
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #d00000, #0033cc, #007a00, #b35900, #7a00b3',
+		'Ink.Highlighter': '#ffff00, #00ff00, #00ffff, #ff66ff',
+		'Color.Gradient': 'linear-gradient(to right, #0033cc 0%, #d00060 50%, #ffcc00 100%)',
 		// Chinese characters: a face to go with each Latin font
 		'Font.Chinese.Body': "'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Source Han Sans SC'",
 		'Font.Chinese.Heading': "'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Source Han Sans SC'",
@@ -524,6 +553,7 @@ export const highContrastTheme: ThemeDefinition = {
 			'Code.Background': '#ffffff',
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #4d8dff 0%, #ff3d8b 50%, #ffe14d 100%)',
 			'Code.Keyword': '#ff8a8a',
 			'Code.String': '#7dff7d',
 			'Code.Comment': '#e6e6e6',
@@ -561,6 +591,10 @@ export const glassTheme: ThemeDefinition = {
 	explain: 'Liquid glass over a warm wallpaper: the frame and sidebar clear, the page a frosted sheet floating on it',
 	layout: { Ribbon: 'Left', Sidebar: 'Float', Tab: 'Pill', Tree: 'Plain', Page: 'Sheet', Start: 'Tile' },
 	token: {
+		// what the pens and the highlighter offer, in order
+		'Ink.Pen': 'Text, #ff375f, #0a84ff, #30d158, #ff9f0a, #bf5af2, #64d2ff',
+		'Ink.Highlighter': '#ffd60a, #a6f0c6, #ffb3c7, #9fdcff, #d9c2ff',
+		'Color.Gradient': 'linear-gradient(to right, #0a84ff 0%, #bf5af2 33%, #ff375f 67%, #ff9f0a 100%)',
 		// code bright on glass; Python and JavaScript each in their own tint
 		'Font.Code': "'JetBrains Mono', 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
 		// the names each rule covers, as blocks write them (case-sensitive)
@@ -625,6 +659,7 @@ export const glassTheme: ThemeDefinition = {
 			'Wallpaper.Gradient': wallpaperGradient.Warm.Light,
 		},
 		Dark: {
+			'Color.Gradient': 'linear-gradient(to right, #3a9bff 0%, #cf74ff 33%, #ff5a7a 67%, #ffb340 100%)',
 			'Code.Keyword': '#fdba74',
 			'Code.String': '#bef264',
 			'Code.Comment': '#a8a29e',

@@ -332,6 +332,9 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Edit: blocks turn into text where you click. Read: nothing changes by accident. Source: the whole note as text, like a code editor.": "Edit：点击处的块变为文本。Read：不会意外改动任何内容。Source：整篇笔记显示为文本，像代码编辑器一样。",
 	"Readable line length": "适宜阅读的行宽",
 	"Keeps lines about 750 px wide on a big screen. Off: text uses the whole window.": "在大屏幕上将行宽保持在约 750 px。关闭：文字占满整个窗口。",
+	"Blocks start empty": "新块不带示例",
+	"Drag the dock to another side of the window": "拖到窗口的另一边",
+	"A block picked from / comes without its example: a table without rows, a board with nothing on it. Off: with a short example to change.": "从 / 选的块不带示例：没有行的表格、空白的画板。关闭：带一个可以修改的简短示例。",
 	"Show the block handle": "显示块把手",
 	"The ⋮⋮ handle (drag it, or click it for the block menu) and + beside the block under the mouse. Without it: hold Alt (Option on a Mac) and drag any block, Alt + the wheel for the block around it, right-click for the menu. On a touch screen, hold a block, then drag.": "鼠标所在块旁边的 ⋮⋮ 把手（拖动它，或点击打开块菜单）和 +。不显示时：按住 Alt（Mac 上为 Option）拖动任意块，Alt + 滚轮选中外层块，右键打开菜单。在触摸屏上，长按块后拖动。",
 	"Live preview": "实时预览",
@@ -799,6 +802,14 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Palettes": "调色板",
 	"Gradients": "渐变",
 	"How the graph looks": "关系图的外观",
+	"Write on it": "在上面书写",
+	"Canvas": "画布",
+	"Paper, page after page or one long roll, to write and draw on": "一页接一页或一整卷的纸，用来书写和绘画",
+	"A board that goes on in every direction: text, shapes, the pen, any block": "向各个方向延伸的画板：文字、形状、笔、任意块",
+	"Page layout: Page (paper to write on)": "页面布局：页面（可书写的纸）",
+	"Page layout: Canvas (a board that goes on in every direction)": "页面布局：画布（向各个方向延伸的画板）",
+	"Put on a board": "放到画板上",
+	"To draw on it, and place text and arrows around it": "可以在上面绘制，并在周围放置文字和箭头",
 };
 
 export default dictionary;

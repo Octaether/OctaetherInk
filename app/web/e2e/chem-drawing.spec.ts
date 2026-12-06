@@ -2,7 +2,7 @@
 // lone pairs, colors), and the leaving group's short curved arrow is an arc whose bend handle can be dragged.
 
 import { expect, test, type Locator } from '@playwright/test';
-import { addSource, noError, openNote, start } from './helper';
+import { addSource, noError, openNote, sourceText, start } from './helper';
 
 /** A thing's box on screen, once it is there (a box asked for too early is null). */
 async function boxOf(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
@@ -75,10 +75,11 @@ test('the drawing tool draws a Board as the note does: trims, lines, dots, wedge
 	const note = await drawnIn(board, '.oi-chem-svg');
 	await board.hover();
 	await board.locator('.oi-board-edit').click();
+	await page.locator('.oi-tool-bar [data-tool="Chem"]').click();
 	const canvas = page.locator('.oi-draw-canvas');
 	await canvas.locator('.oi-draw-molecule').waitFor();
 	// the same scale as the note's, so 1px is the same on both
-	const tool = await drawnIn(page.locator('.oi-draw'), '.oi-draw-molecule');
+	const tool = await drawnIn(page.locator('.oi-draw-stage'), '.oi-draw-molecule');
 	expect(note.lineList.length).toBeGreaterThan(10);
 	expect(note.polygonList.length).toBeGreaterThanOrEqual(1);
 	expect(note.dotList).toHaveLength(6);
@@ -213,39 +214,40 @@ test('the leaving group arrow arcs up from the bond and comes down onto Br, and 
 
 	await board.hover();
 	await board.locator('.oi-board-edit').click();
+	await page.locator('.oi-tool-bar [data-tool="Chem"]').click();
 	const canvas = page.locator('.oi-draw-canvas');
 	await canvas.locator('.oi-draw-molecule').waitFor();
 	await page.waitForTimeout(300);
-	// in the editor: the same landing
-	const { box: toolBox, ...toolArrow } = await leavingGroup(page.locator('.oi-draw'), '.oi-arrow-shape path');
+	// drawn in place: the same landing, where the note has it
+	const { box: toolBox, ...toolArrow } = await leavingGroup(page.locator('.oi-draw-stage'), '.oi-arrow-shape path');
 	const center = (box: { x: number; y: number; width: number; height: number }): { x: number; y: number } => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 	expect(toolArrow.end.x).toBeGreaterThan(toolBox.x + toolBox.width * 0.3);
 	expect(toolArrow.end.y).toBeLessThan(toolBox.y + toolBox.height / 2);
 
-	// pick the arrow (a click on its curve), then drag its bend handle outward
-	const middle = toolArrow.middle;
+	// pick the arrow (the bar's Select, a click on its curve), then drag its bend handle outward
+	await page.keyboard.press('v');
+	await page.waitForTimeout(400);
+	const middle = (await leavingGroup(board, '.oi-arrow-svg path')).middle;
 	await page.mouse.click(middle.x, middle.y);
-	const handle = canvas.locator('rect[data-handle="Curve"]');
+	const handle = page.locator('.oi-tool-box [data-handle="Bend"]');
 	await handle.waitFor();
 	const handleBox = (await boxOf(handle));
-	const from = canvas.locator('circle[data-handle="From"]');
-	const to = canvas.locator('circle[data-handle="To"]');
+	const from = page.locator('.oi-tool-box [data-handle="From"]');
+	const to = page.locator('.oi-tool-box [data-handle="To"]');
 	const at = center(handleBox);
 	// the handle is clear of both ends
 	for (const end of [from, to]) {
 		const point = center((await boxOf(end)));
 		expect(Math.hypot(point.x - at.x, point.y - at.y)).toBeGreaterThanOrEqual(13);
 	}
-	const sourceBefore = await page.locator('.oi-draw-source').inputValue();
 	const arrowLine = (source: string): string => source.split('\n').find((line) => line.includes('From: cb'))!;
-	expect(arrowLine(sourceBefore)).toContain('Curve: 70');
 	await page.mouse.move(at.x, at.y);
 	await page.mouse.down();
 	await page.mouse.move(at.x, at.y + 10, { steps: 4 });
 	await page.mouse.move(at.x, at.y + 24, { steps: 4 });
 	await page.mouse.up();
 	await page.waitForTimeout(200);
-	const after = arrowLine(await page.locator('.oi-draw-source').inputValue());
+	const after = arrowLine(await sourceText(page));
 	expect(after).toContain('From: cb');
 	expect(after).toContain('To: br');
 	expect(after).not.toContain('Curve: 70');

@@ -354,3 +354,59 @@ test('the Theme plugin off: Classic, and Text size in Appearance as a slider', a
 	expect(await page.evaluate(() => document.documentElement.dataset.oiTheme)).toBe('Classic');
 	noError(errorList);
 });
+
+test('Ink’s palettes, in the Palette’s own panel: a color moved, changed, added, taken away; the bar has them at once', async ({ page }) => {
+	const errorList = await start(page);
+	await openEditor(page, 'Block');
+	await click(page, '[data-block="Ink"]');
+	await page.waitForTimeout(200);
+	const panel = (kind: string) => page.locator(`.oi-palette[data-palette-for="${kind}"]`);
+	const chip = (kind: string) => panel(kind).locator('.oi-palette-grid > [data-color]');
+	const list = (kind: string) => chip(kind).evaluateAll((all) => all.map((element) => (element as HTMLElement).dataset.color));
+	/** The list of palettes, opened where it is behind its name (a narrow window). */
+	const palette = async (kind: string, name: string): Promise<void> => {
+		const now = panel(kind).locator('.oi-palette-now');
+		if (await now.isVisible()) await now.click();
+		await panel(kind).locator('.oi-palette-list button', { hasText: name }).click();
+	};
+	const first = await list('Pen');
+	expect(first[0]).toBe('Text');
+	await chip('Pen').first().scrollIntoViewIfNeeded();
+	const from = (await chip('Pen').nth(2).boundingBox())!;
+	const to = (await chip('Pen').nth(1).boundingBox())!;
+	await page.mouse.move(from.x + 12, from.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(to.x + 4, to.y + 12, { steps: 6 });
+	await expect(page.locator('.oi-drag-ghost')).toHaveCount(1);
+	await page.mouse.up();
+	await expect.poll(() => list('Pen')).toEqual([first[0], first[2], first[1], ...first.slice(3)]);
+	// a click: the field changes that color; + adds the field's
+	await chip('Pen').nth(1).click();
+	await panel('Pen').locator('.oi-palette-hex').fill('#123456');
+	await panel('Pen').locator('.oi-palette-hex').press('Enter');
+	await panel('Highlighter').locator('.oi-palette-hex').fill('#abcdef');
+	await panel('Highlighter').locator('[data-do="Add"]').click();
+	// Edit: × on each
+	await panel('Pen').locator('[data-do="Edit"]').click();
+	await chip('Pen').last().locator('[data-take]').click();
+	await expect.poll(() => list('Pen')).toEqual([first[0], '#123456', first[1], ...first.slice(3, -1)]);
+	expect((await list('Highlighter')).at(-1)).toBe('#abcdef');
+	// another theme's colors taken (Desk's inks), and back; kept as a palette
+	const before = await list('Pen');
+	await palette('Pen', 'Desk');
+	await expect.poll(async () => (await list('Pen'))[1]).toBe('#1f2f5c');
+	await page.locator('[data-history="Undo"]').click();
+	await expect.poll(() => list('Pen')).toEqual(before);
+	await palette('Pen', 'Keep as a palette');
+	await expect(panel('Pen').locator('.oi-palette-item[data-name="MyFolio"]')).toHaveCount(1);
+	await page.keyboard.press('Escape');
+	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+	await page.keyboard.press('Control+Alt+p');
+	await page.waitForTimeout(400);
+	await page.keyboard.press('h');
+	await expect(page.locator('.oi-tool-option [data-color="#abcdef"]')).toBeVisible();
+	await page.keyboard.press('p');
+	await page.keyboard.press('2');
+	await expect(page.locator('.oi-tool-option [data-color="#123456"]')).toHaveAttribute('aria-pressed', 'true');
+	noError(errorList);
+});

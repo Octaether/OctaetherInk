@@ -21,9 +21,9 @@ export const pairGap = 0.14;
 /** How far beyond the label's edge the electrons sit (em). */
 export const electronGap = 0.17;
 /** A double bond's lines apart from its middle (em); a ring's inner line apart from the ring bond. */
-export const doubleGap = 0.075;
-export const ringInset = 0.16;
-export const tripleGap = 0.12;
+export const doubleGap = 0.11;
+export const ringInset = 0.2;
+export const tripleGap = 0.16;
 /** Half the width of a wedge's (or a hash's) wide end (em). */
 export const wedgeWidth = 0.14;
 /** One hash line per this much bond (em). */

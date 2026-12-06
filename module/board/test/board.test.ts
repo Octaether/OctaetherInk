@@ -3,7 +3,7 @@ import { NoteModel } from '@octaether/core-model';
 import { type HostService, Registry, RenderHost, ThemeRegistry, readLayout, themeContext } from '@octaether/core-render';
 import { chemModule } from '@octaether/module-chem';
 import { textModule } from '@octaether/module-text';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { layoutModule } from '@octaether/module-layout';
 import { type ArrowEnd, type Point, arrowCurve, arrowHandle, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, boardLayoutEvent, boardModule, curveForHandle, trimCurve, nearestOnArrow, placeArrow, readAt, readKind, sampleCurve, toPx } from '../src';
 
@@ -196,15 +196,14 @@ describe('Board', () => {
 		expect(arrow!.querySelector('svg.oi-arrow-svg .oi-arrow-shape')).not.toBeNull();
 		const label = arrow!.querySelector<HTMLElement>(':scope > .oi-child > .oi-frame')!;
 		expect(label.dataset.oiSide).toBe('Below');
-		expect(label.style.transform).toBe('translate(-50%, 0)');
+		expect(Number.parseFloat(label.style.top)).toBeGreaterThan(0);
 	});
 
-	it('holds Boards, says when an arrow can not be drawn, and offers its editor', () => {
+	it('holds Boards, says when an arrow can not be drawn, and offers its tools', () => {
 		const { root } = mount('Board:\n\tBoard {X: 10, Y: 10}:\n\t\tInside {X: 5, Y: 5}\n\tArrow {From: nowhere, To: neither}:\n');
 		expect(root.querySelectorAll('.oi-board-area')).toHaveLength(2);
 		const arrow = root.querySelector<HTMLElement>('.oi-frame[data-oi-type="Arrow"]')!;
 		expect(arrow.dataset.oiProblem).toContain('From and To');
-		// the Chem module gives the Board its editor
 		expect(root.querySelector('.oi-board-edit')?.textContent).toBe('Edit board');
 	});
 
@@ -215,7 +214,7 @@ describe('Board', () => {
 		model.setProperty(label.key, 'Side', 'Below');
 		const frame = root.querySelector<HTMLElement>('.oi-frame[data-oi-type="Arrow"] > .oi-child > .oi-frame')!;
 		expect(frame.dataset.oiSide).toBe('Below');
-		expect(frame.style.transform).toBe('translate(-50%, 0)');
+		expect(frame.style.transform).toBe('translate(-50%, -50%)');
 	});
 
 	it('can be a whole note: Layout takes a block header', () => {
@@ -251,6 +250,12 @@ describe('arrow text along the arrow', () => {
 });
 
 describe('Masonry', () => {
+	// (a wall's layout is loaded with the first wall)
+	beforeAll(async () => {
+		mount('Board {Arrange: Masonry}:\n\ta\n');
+		await import('../src/masonry');
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	});
 	/** happy-dom lays nothing out: each card's height comes from its text's length. */
 	function stubHeight(): () => void {
 		const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;

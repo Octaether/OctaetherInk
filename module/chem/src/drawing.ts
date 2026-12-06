@@ -9,11 +9,21 @@
 // The graph is in bond lengths with y up. On a Board, 1px is 1 / (bond length in em × emPx) of that, and
 // a Chem block's top left is the top left of its drawing, so its X/Y follows from where its atoms are.
 
-import { type BlockNode, type PropertyMap, createBlockNode, createTextNode, defaultItemTypeSet, parseNote, relevel, serializeNode } from '@octaether/core-format';
-import type { BoardItem } from '@octaether/core-sdk';
+import { type BlockNode, type PropertyMap, type PropertyValue, createBlockNode, createTextNode, defaultItemTypeSet, parseNote, relevel, serializeNode } from '@octaether/core-format';
 import { isStructureText, writeStructure } from './path';
 import { type Scene, type SceneOption, buildScene, defaultBondLength, structureScene } from './scene';
 import { type DrawAtom, type DrawGraph, type Point, addAtom, addBond, cloneGraph, emptyGraph, fromMolecule } from './structure';
+
+/** A block on a Board, as the tool reads it. */
+export interface BoardItem {
+	type: string;
+	property: PropertyMap;
+	body: string;
+	id?: string;
+	/** The block's key in the note, when the tool edits it there. */
+	key?: string;
+	childList: BoardItem[];
+}
 
 const unitOf = (option: SceneOption): number => option.bondLength ?? defaultBondLength;
 
@@ -106,6 +116,10 @@ export interface BoardBlock {
 	property: PropertyMap;
 	body: string;
 	blockId?: string;
+	/** Its key in the note (the tool draws on the Board where it is). */
+	key?: string;
+	/** On the Board, but not the tool's: text, shapes, tables, arrows in right angles. Arrows bow away from it and may name it. */
+	fixed?: boolean;
 	childList: BoardBlock[];
 	/** A Chem block drawn in the graph: its structure's text when read or last written. */
 	baseline?: string;
@@ -140,13 +154,37 @@ export function isDrawnChem(block: { type: string; body: string }, option: Scene
 	return block.type === 'Chem' && isOneStructure(block.body, option);
 }
 
+/** How big a structure is drawn on its Board (`Scale`, around its middle): its bonds, letters, and lines alike. */
+export function partScale(block: { property: PropertyMap } | undefined): number {
+	const scale = numberOf(block?.property.get('Scale'));
+	return scale > 0 ? scale : 1;
+}
+
+/** A structure as its own text has it: as big as if its `Scale` were 1. */
+function ownSize(graph: DrawGraph, scale: number): DrawGraph {
+	return scale === 1 ? graph : { ...graph, atomList: graph.atomList.map((atom) => ({ ...atom, x: atom.x / scale, y: atom.y / scale })) };
+}
+
+/** What a point of a structure's drawing (em, y up) is from the block's top left in px, its `Scale` and `Rotate` around the middle included. */
+function placeIn(scene: Scene, metric: BoardMetric, scale: number, degree = 0): (x: number, y: number) => Point {
+	const halfX = ((scene.box.maxX - scene.box.minX) * metric.emPx) / 2;
+	const halfY = ((scene.box.maxY - scene.box.minY) * metric.emPx) / 2;
+	const cos = Math.cos((degree * Math.PI) / 180) * scale;
+	const sin = Math.sin((degree * Math.PI) / 180) * scale;
+	return (x, y) => {
+		const dx = (x - scene.box.minX) * metric.emPx - halfX;
+		const dy = (scene.box.maxY - y) * metric.emPx - halfY;
+		return { x: halfX + cos * dx - sin * dy, y: halfY + sin * dx + cos * dy };
+	};
+}
+
 export function loadBoard(property: PropertyMap, itemList: readonly BoardItem[], metric: BoardMetric): BoardDrawing {
 	const graph = emptyGraph();
 	const scale = boardScale(metric);
 	const unit = unitOf(metric.option);
 	let nextId = 1;
 	const read = (item: BoardItem): BoardBlock => {
-		const block: BoardBlock = { id: nextId++, type: item.type, property: new Map(item.property), body: item.body, ...(item.id ? { blockId: item.id } : {}), childList: item.childList.map(read) };
+		const block: BoardBlock = { id: nextId++, type: item.type, property: new Map(item.property), body: item.body, ...(item.id ? { blockId: item.id } : {}), ...(item.key ? { key: item.key } : {}), childList: item.childList.map(read) };
 		if (isDrawnChem(item, metric.option)) {
 			block.baseline = '';
 			const { scene, part } = readStructure(item.body, metric.option);
@@ -156,12 +194,20 @@ export function loadBoard(property: PropertyMap, itemList: readonly BoardItem[],
 				const top = numberOf(block.property.get('Y'));
 				// atom i of the graph is atom i of the molecule the block draws
 				const atomIndex = new Map(part.atomList.map((atom, index) => [atom.id, index]));
+				const own = partScale(block);
+				const degree = numberOf(block.property.get('Rotate'));
+				const placeOf = placeIn(scene, metric, own, degree);
 				addPart(graph, part, block.id, (atom) => {
 					const drawn = placed.molecule.atomList[atomIndex.get(atom.id)!]!;
-					const px = { x: left + (drawn.x * unit + placed.dx - scene.box.minX) * metric.emPx, y: top + (scene.box.maxY - (drawn.y * unit + placed.dy)) * metric.emPx };
-					return { x: px.x / scale, y: -px.y / scale };
+					const px = placeOf(drawn.x * unit + placed.dx, drawn.y * unit + placed.dy);
+					return { x: (left + px.x) / scale, y: -(top + px.y) / scale };
 				});
-				block.baseline = writeStructure(partGraph(graph, block.id));
+				block.baseline = writeStructure(ownSize(partGraph(graph, block.id), own));
+				// turned by its header: the atoms are where that puts them, and its text says so once something changes
+				if (degree !== 0) {
+					block.property.delete('Rotate');
+					block.baseline = '\u0001';
+				}
 			}
 		}
 		return block;
@@ -225,14 +271,16 @@ export function syncBoard(drawing: BoardDrawing, metric: BoardMetric): BoardDraw
 		const atomList = graph.atomList.filter((atom) => atom.part === block.id);
 		// a Chem block that never had atoms (empty, or text that doesn't read) stays; one whose atoms were all erased goes
 		if (atomList.length === 0) return block.baseline === '' ? block : undefined;
-		const text = writeStructure(partGraph(graph, block.id));
+		const own = partScale(block);
+		const text = writeStructure(ownSize(partGraph(graph, block.id), own));
 		const body = text === block.baseline ? block.body : text;
 		const { scene } = readStructure(body, metric.option);
 		const placed = scene.moleculeList[0];
 		const property = new Map(block.property);
 		if (placed && placed.molecule.atomList.length === atomList.length) {
 			// the block's top left, so that its drawing's atoms land where the graph has them
-			const drawn = centroid(placed.molecule.atomList.map((atom) => ({ x: (atom.x * unit + placed.dx - scene.box.minX) * metric.emPx, y: (scene.box.maxY - (atom.y * unit + placed.dy)) * metric.emPx })));
+			const placeOf = placeIn(scene, metric, own);
+			const drawn = centroid(placed.molecule.atomList.map((atom) => placeOf(atom.x * unit + placed.dx, atom.y * unit + placed.dy)));
 			const here = centroid(atomList.map((atom) => ({ x: atom.x * scale, y: -atom.y * scale })));
 			const x = round(here.x - drawn.x);
 			const y = round(here.y - drawn.y);
@@ -249,13 +297,36 @@ export function syncBoard(drawing: BoardDrawing, metric: BoardMetric): BoardDraw
 	return { ...drawing, blockList, nextId };
 }
 
-function toNode(block: BoardBlock): BlockNode {
+/** A block of the tool as a block of the note. */
+export function toNode(block: BoardBlock): BlockNode {
 	const property = new Map(block.property);
 	for (const key of ['X', 'Y', 'Length']) if (typeof property.get(key) === 'number') property.set(key, round(numberOf(property.get(key))));
 	const childList = block.childList.map(toNode);
 	const id = block.blockId;
 	if (block.type === 'Text') return createTextNode(block.body, { property, childList, ...(id ? { id } : {}) });
 	return createBlockNode(block.type, { property, body: block.body, childList, content: defaultItemTypeSet.has(block.type) ? 'Item' : 'Raw', ...(id ? { id } : {}) });
+}
+
+/**
+ * A structure turned, scaled, or moved as a whole on its Board (the matrix in the Board's px): its text and place then.
+ * Turning rewrites its angles, so letters stay upright; scaling is its `Scale`.
+ */
+export function transformStructure(item: BoardItem, matrix: { a: number; b: number; c: number; d: number; e: number; f: number }, metric: BoardMetric): { property: PropertyMap; body: string } | undefined {
+	const drawing = loadBoard(new Map(), [item], metric);
+	const [block] = drawing.blockList;
+	if (!block || block.baseline === undefined || drawing.graph.atomList.length === 0) return undefined;
+	const scale = boardScale(metric);
+	for (const atom of drawing.graph.atomList) {
+		const x = atom.x * scale;
+		const y = -atom.y * scale;
+		atom.x = (matrix.a * x + matrix.c * y + matrix.e) / scale;
+		atom.y = -(matrix.b * x + matrix.d * y + matrix.f) / scale;
+	}
+	const next = Math.round(partScale(block) * Math.hypot(matrix.a, matrix.b) * 1000) / 1000;
+	if (Math.abs(next - 1) < 0.005) block.property.delete('Scale');
+	else block.property.set('Scale', next);
+	const [done] = syncBoard(drawing, metric).blockList;
+	return done && { property: done.property, body: done.body };
 }
 
 /** The Board as OI text. */
@@ -266,9 +337,23 @@ export function writeBoard(drawing: BoardDrawing): string {
 	return serializeNode(node).join('\n');
 }
 
-/** The blocks of a Board as the SDK hands them over. */
+/** A note's block as the tool reads it. */
 export function boardItemOf(node: BlockNode): BoardItem {
-	return { type: node.type, property: node.property, body: node.body, ...(node.id ? { id: node.id } : {}), childList: node.childList.map(boardItemOf) };
+	return { type: node.type, property: node.property, body: node.body, ...(node.id ? { id: node.id } : {}), ...(node.key ? { key: node.key } : {}), childList: node.childList.map(boardItemOf) };
+}
+
+/** A lone structure as a drawing of a Board: another structure, an arrow, or words beside it make it one. */
+export function oneStructureItem(body: string, property: PropertyMap): BoardItem[] {
+	return body.trim() === '' ? [] : [{ type: 'Chem', property: new Map<string, PropertyValue>([...property, ['X', 0], ['Y', 0]]), body, childList: [] }];
+}
+export const oneStructureBoard = (body: string, property: PropertyMap, metric: BoardMetric): BoardDrawing => loadBoard(new Map(), oneStructureItem(body, property), metric);
+
+/** The text of a drawing that is one structure, as it was put there (no turn, no size of its own), or nothing yet. */
+export function oneStructureOf(drawing: BoardDrawing): string | undefined {
+	if (drawing.blockList.length === 0) return '';
+	const only = drawing.blockList.length === 1 ? drawing.blockList[0]! : undefined;
+	if (only?.type !== 'Chem' || only.baseline === undefined || only.property.has('Rotate') || only.property.has('Scale')) return undefined;
+	return only.body;
 }
 
 /** Reads a Board back from its OI text (typed in the tool); undefined when it isn't one Board. */

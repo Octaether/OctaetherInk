@@ -43,6 +43,9 @@ export const panelStyle = `
 .oi-ai-form > label { color: var(--oi-color-text-muted, #777); }
 .oi-ai-field { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .oi-ai-field > input, .oi-ai-field > select { flex: 1; height: 30px; font-size: inherit; }
+/* (a field with its hint under it) */
+.oi-ai-wrap { flex-wrap: wrap; row-gap: 4px; }
+.oi-ai-wrap > .oi-ai-hint { flex-basis: 100%; }
 .oi-ai-field a { color: var(--oi-color-accent, #8a6a1c); white-space: nowrap; font-size: 12.5px; }
 .oi-ai-note { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--oi-color-text-muted, #777); }
 @media (max-width: 640px) {

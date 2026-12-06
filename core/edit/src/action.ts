@@ -1,7 +1,7 @@
 // Block actions shared by the editor, menus, hotkeys, and drag and drop. Each one is a single
 // undo step built from model operations.
 
-import { type BlockNode, createBlockNode, createTextNode } from '@octaether/core-format';
+import { type BlockNode, createBlockNode, createTextNode, isBound } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
 
 const markerPattern = /^(?:(#{1,6})[ \t]+|([-*+])[ \t]+(\[[ xX]\][ \t]+)?|(\d{1,9})([.)])[ \t]+(\[[ xX]\][ \t]+)?|>[ \t]?)/;
@@ -22,11 +22,12 @@ export function nextMarker(marker: string): string {
 	return marker.startsWith('>') ? '> ' : '';
 }
 
-/** Blocks in reading order (depth first). */
+/** Blocks in reading order (depth first), without what is drawn over them. */
 export function orderedList(model: NoteModel): BlockNode[] {
 	const list: BlockNode[] = [];
 	const walk = (nodeList: readonly BlockNode[]): void => {
 		for (const node of nodeList) {
+			if (isBound(node)) continue;
 			list.push(node);
 			walk(node.childList);
 		}
@@ -69,7 +70,7 @@ export function splitText(model: NoteModel, key: string, at: number): { key: str
 	const carry = nextMarker(marker);
 	let newKey = '';
 	model.transact(() => {
-		model.setBody(key, body.slice(0, at));
+		if (at < body.length) model.setBody(key, body.slice(0, at));
 		newKey = model.insert(place.parentKey, key, createTextNode(carry + body.slice(at)));
 	});
 	return { key: newKey, caret: carry.length };
@@ -167,7 +168,7 @@ export function moveBlock(model: NoteModel, key: string, step: -1 | 1): boolean 
 		model.move(key, place.parentKey, place.index >= 2 ? place.list[place.index - 2]!.key : null);
 	} else {
 		const next = place.list[place.index + 1];
-		if (!next) return false;
+		if (!next || isBound(next)) return false;
 		model.move(key, place.parentKey, next.key);
 	}
 	return true;
@@ -233,6 +234,23 @@ export function addColumn(model: NoteModel, key: string, side: 'Left' | 'Right',
 	return columnKey;
 }
 
+/** What places a block on a Board: it stays with the place when another block takes it. */
+export const placeKeyList = ['Page', 'X', 'Y', 'Near', 'Side', 'Gap', 'At', 'Rotate', 'Scale', 'Layer'];
+
+/** A block on a Board put in a box of its own (a Column) at its place, so more blocks can go under it. Gives the box's key. */
+export function wrapColumn(model: NoteModel, key: string): string {
+	const node = model.get(key)!;
+	const moved = [...placeKeyList, 'Width'].filter((name) => node.property.has(name));
+	const place = model.placeOf(key);
+	let columnKey = '';
+	model.transact(() => {
+		columnKey = model.insert(place.parentKey, key, createBlockNode('Column', { property: new Map(moved.map((name) => [name, node.property.get(name)!])) }));
+		for (const name of moved) model.setProperty(key, name, undefined);
+		model.move(key, columnKey, null);
+	});
+	return columnKey;
+}
+
 /** Changes a block's kind. Text kinds keep the words; other kinds replace the block (children move along). */
 export function turnInto(model: NoteModel, key: string, source: string): string {
 	const node = model.get(key)!;
@@ -247,8 +265,15 @@ export function turnInto(model: NoteModel, key: string, source: string): string 
 	let newKey = key;
 	model.transact(() => {
 		const place = model.placeOf(key);
-		if (first.content === 'Raw' && oldText.trim() !== '' && first.body === '') {
-			first.body = oldText;
+		// the text goes along, in place of the template's example (a heading keeps its #)
+		if (oldText.trim() !== '' && template.length === 1) {
+			first.body = first.type === 'Text' ? splitMarker(first.body).marker + oldText : oldText;
+			first.rawLineList = undefined;
+			first.headLineList = undefined;
+		}
+		// on a Board, the new block takes the old one's place
+		if (node.property.has('X') || node.property.has('Near') || node.property.has('Side')) {
+			for (const name of placeKeyList) if (node.property.has(name) && !first.property.has(name)) first.property.set(name, node.property.get(name)!);
 			first.rawLineList = undefined;
 			first.headLineList = undefined;
 		}

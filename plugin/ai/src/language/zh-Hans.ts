@@ -156,7 +156,6 @@ const dictionary: Readonly<Record<string, string>> = {
 	"What the AI knows about this vault and how you like to work. It reads this before every conversation; edit it freely.": "AI 对这个库的了解以及你喜欢的工作方式。它在每次对话前都会读取；你可以随意编辑。",
 	"Why not, or what instead (optional)": "为什么不，或者改成什么（可选）",
 	"With Claude, the AI can search the web and read pages to answer, giving its sources as links. Off: it works only with your notes.": "使用 Claude 时，AI 可以搜索网络并阅读网页来回答，并以链接形式给出来源。关闭：它只使用你的笔记。",
-	"With: {0}": "附带：{0}",
 	"Working": "正在处理",
 	"Write {0}": "写入 {0}",
 	"Your message": "你的消息",
@@ -304,6 +303,12 @@ const dictionary: Readonly<Record<string, string>> = {
 	"The keys can’t be checked here, so they aren’t written.": "这里无法检查快捷键，所以没有写入。",
 	"The app’s own folder (.oi) is not changed with files (a theme in .oi/Theme/, a CSS snippet in .oi/Snippet/, a code language in .oi/CodeLanguage/, and the keys in .oi/Hotkey.oi aside); memory has its own tool.": "应用自己的文件夹（.oi）不通过文件修改（.oi/Theme/ 里的主题、.oi/Snippet/ 里的 CSS 片段、.oi/CodeLanguage/ 里的代码语言和 .oi/Hotkey.oi 里的快捷键除外）；记忆有自己的工具。",
 	"Turn it on with set_setting Appearance.Snippet (a list of the snippets that are on).": "用 set_setting Appearance.Snippet 打开它（开启的片段列表）。",
+	"Connect an AI first: Setting → AI.": "请先连接 AI：设置 → AI。",
+	"The AI declined to read it.": "AI 拒绝识别它。",
+	'Model for Convert': '转换用的模型',
+	'The same as the chat': '与聊天相同',
+	'Setting → AI': '设置 → AI',
+	"Reads handwriting when strokes are converted. A small, quick one is enough.": "把笔画转换时用来读手写内容。小而快的模型就够了。",
 };
 
 export default dictionary;

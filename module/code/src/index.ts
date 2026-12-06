@@ -271,6 +271,7 @@ function draw(frame: HTMLElement, block: ResolvedBlock, context: RenderContext):
 
 const codeBlockType: BlockTypeDefinition = {
 	name: 'Code',
+	textBody: true,
 	fontRole: 'Code',
 	// its parts a theme's CSS may name (Hook 1)
 	hookList: [

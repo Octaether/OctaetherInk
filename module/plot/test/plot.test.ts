@@ -802,3 +802,12 @@ describe('the box', () => {
 		expect([...program.folderMap]).toEqual([[2, 1], [3, 1], [4, 1]]);
 	});
 });
+
+describe('an equation let go on a plot', () => {
+	it('is a line of it; other blocks stay blocks', () => {
+		const join = plotModule.blockTypeList![0]!.join!;
+		expect(join('y = x', { type: 'Math', body: 'y = x^2\n' })).toBe('y = x\ny = x^2');
+		expect(join('', { type: 'Math', body: 'y = 1' })).toBe('y = 1');
+		expect(join('y = x', { type: 'Text', body: 'y = x^2' })).toBeUndefined();
+	});
+});

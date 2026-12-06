@@ -1,13 +1,14 @@
-// The drawing tool: draw molecules as in ALEKS or ChemDraw. It edits one Chem block (one structure),
-// or a whole Board, where every block can be picked up and moved: structures, arrows, and text.
+// The drawing tool: draw molecules as in ALEKS or ChemDraw. It edits one Chem block (one structure) in a window, or a
+// Board: where it is on the page (`place`: the tools are on the Board's bar, each change goes right into the note), or
+// in a window with the Board's text beside it.
 //
 //   tools   select and move, erase, single / double / triple bond, wedge, hash, rings (3–6 and
 //           benzene), charge + and −, lone pair, radical, and any element; on a Board also Arrow and Text
-//   mouse   click an atom to grow a bond where there is room, drag for any direction (30° steps),
-//           click a bond to change it, click empty space to start; wheel zooms, Shift+wheel pans;
+//   mouse   click an atom to grow a bond where there is room, drag for any direction (30° steps); over a bond that
+//           is there, it gets one more line (single, double, triple); click a bond to change it, empty space to start; wheel zooms, Shift+wheel pans;
 //           two fingers zoom and pan
 //   select  click an atom to move it, a bond to pick up its whole structure, an arrow or text to move it;
-//           drag a box around a chunk; an arrow's ends and middle have handles; double-click text to edit;
+//           drag a box around a chunk, and turn it by the round handle; an arrow's ends and middle have handles; double-click text to edit;
 //           an arrow's text slides along it or to its other side, and leaves it when dropped far away
 //           (free text dropped on an arrow joins it)
 //   keys    hover an atom and press C N O S P F H I, L (Cl), B (Br), + or −; 1 2 3 on a bond;
@@ -16,10 +17,10 @@
 //           Undo / Redo (your keys for them; Ctrl+Z, Ctrl+Shift+Z), Delete, Esc; Enter (Ctrl+Enter in the text) or Done puts it into the note
 
 import type { PropertyMap, PropertyValue } from '@octaether/core-format';
-import { type BoardItem, type ColorPicker, type HotkeyLookup, escapeHtml as escapeXml, installStyle, normalizeHex, t } from '@octaether/core-sdk';
+import { type ColorPicker, type HotkeyLookup, escapeHtml as escapeXml, installStyle, normalizeHex, t } from '@octaether/core-sdk';
 import { drawingCommandList, setDrawingChoose } from './drawing-command';
-import { type ArrowCurve, type ArrowEnd, type ArrowKind, arrowCurve, arrowHandle, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, curveForHandle, nearestOnArrow, placeArrow, readAt, readHead, readKind, sampleCurve } from '@octaether/module-board';
-import { type BoardBlock, type BoardDrawing, type StructureDrawing, boardScale, cloneBoard, loadBoard, loadStructure, numberOf, readBoardText, syncBoard, syncStructure, writeBoard } from './drawing';
+import { type ArrowCurve, type ArrowEnd, type ArrowKind, arrowCurve, arrowHandle, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, curveForHandle, edgeToward, isDiagramArrow, nearestOnArrow, placeArrow, readAt, readHead, readKind, readTip, sampleCurve, settleAt } from '@octaether/module-board';
+import { type BoardBlock, type BoardDrawing, type BoardItem, type StructureDrawing, boardScale, cloneBoard, loadBoard, loadStructure, numberOf, oneStructureBoard, oneStructureOf, partScale, readBoardText, syncBoard, syncStructure, writeBoard } from './drawing';
 import type { Molecule } from './molecule';
 import { dotRadius, electronDotList, electronPlace, paintMolecule, strokeWidth } from './paint';
 import { isElementSymbol, structureMolecule } from './path';
@@ -61,26 +62,61 @@ type Tool =
 	/** A theme color or a hex code for atoms, bonds, arrows, and text; '' takes the color away. */
 	| { kind: 'Color'; color: string };
 
+/** The Board the tool draws on where it is, as the Board's bar gives it (kit.ts). */
+export interface DrawingPlace {
+	/** Where the canvas over the Board goes (it scrolls with it). */
+	holder: HTMLElement;
+	/** On screen: what the canvas covers, where the Board's 0, 0 is, and how many px one of its px is. */
+	view(): { left: number; top: number; width: number; height: number; origin: Point; zoom: number };
+	/** Where a block that isn't the tool's is on screen. */
+	rectOf(key: string): DOMRect | undefined;
+	/** After each change: the note is written. */
+	change(board: BoardDrawing): void;
+}
+
+/** The tool while it is open. */
+export interface Drawing {
+	close(save?: boolean): void;
+	/** Its tools, for the Board's bar (`place`). */
+	bar: HTMLElement;
+	/** The Board moved, zoomed, or grew: the canvas follows. */
+	follow(): void;
+	/** The note changed some other way (Ctrl+Z): read again. */
+	reload(itemList: readonly BoardItem[]): void;
+	/** A key: true when the tool took it. */
+	key(event: KeyboardEvent): boolean;
+	/** A press elsewhere on the Board, handed over. */
+	press(event: PointerEvent): void;
+	/** What was begun with one finger is dropped (two pan and zoom). */
+	cancel(): void;
+	choose(tool: string): void;
+	/** The tool picked. */
+	tool(): string;
+	/** A click of the tool at a point on screen: true when it was on something (an atom, a bond, a block). */
+	click(at: Point): boolean;
+}
+
 export interface StructureEditorOption {
+	/** Draws on the Board where it is: no window, its tools in `Drawing.bar`. */
+	place?: DrawingPlace;
 	/** A Chem block's text: the tool edits that one structure. */
 	body?: string;
 	/**
-	 * A Board's blocks (and its own properties): the tool edits all of them. `notice` is shown first;
-	 * `changed` says the Board is new (a chemfig block turned into one), so Done writes it even untouched.
+	 * A Board's blocks (and its own properties): the tool edits all of them.
 	 */
-	board?: { property: PropertyMap; itemList: BoardItem[]; notice?: string; changed?: boolean };
+	board?: { property: PropertyMap; itemList: BoardItem[] };
+	/** The Board is one Chem block's for now: while there is only its structure, the text is the structure's own. */
+	one?: boolean;
 	/** 1em in px where the block is drawn, so a Board's blocks keep their size. */
 	emPx?: number;
 	/** How Chem blocks are laid out (bond length). */
 	scene?: SceneOption;
 	/** HTML for a block on the Board (Text, Math, a formula) as the note draws it; undefined shows its text. */
-	renderBlock?(type: string, body: string, property: PropertyMap): string | undefined;
+	renderBlock?(type: string, body: string, property: PropertyMap, key?: string): string | undefined;
 	/** Theme token or color → a safe CSS color (an arrow's Color). */
 	resolveColor?(value: string): string | undefined;
 	/** The Palette plugin's color picker, when it is on; without it there is no Color tool. */
 	colorPicker?: ColorPicker;
-	/** On a Board: the chemistry tools (true when the Board holds Chem blocks); a plain Board has arrows and text. */
-	chemistry?: boolean;
 	/** Your keys for the tools (the app's hotkeys, `Drawing` context); without it the default keys work. */
 	hotkey?: HotkeyLookup;
 	/** Called with the Chem block's new text, or the Board's new OI text. */
@@ -132,12 +168,8 @@ function toolCursor(icon: string): string {
 interface ToolButton {
 	id: string;
 	title: string;
-	/** The title on a Board without chemistry (no atoms or bonds to talk about). */
-	plainTitle?: string;
 	icon: string;
 	tool: Tool;
-	/** Only with the chemistry tools (fishhook, equilibrium, retrosynthesis arrows). */
-	chemistry?: boolean;
 }
 
 /** Tools that share a place on the bar, like Photoshop's: the last one picked shows, the others open beside it. */
@@ -147,8 +179,6 @@ interface ToolGroup {
 	memberList: readonly ToolButton[];
 	/** Only on a Board. */
 	board?: boolean;
-	/** Only with the chemistry tools: a Board without Chem blocks has none. */
-	chemistry?: boolean;
 }
 
 export { chooseDrawingTool, drawingCommandList } from './drawing-command';
@@ -173,26 +203,25 @@ const otherColorIcon =
 const swatch = (color: string): string => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="${color}" stroke="currentColor" stroke-opacity="0.25"/></svg>`;
 
 const toolGroupList: readonly (ToolGroup | 'Separator')[] = [
-	{ id: 'Select', title: 'Select', memberList: [{ id: 'Select', title: 'Select and move: click an atom, a bond (its whole structure), an arrow, or text; drag a box around a chunk; click empty space to let go', icon: svgIcon('<path d="m4 4 7 16 2.5-6.5L20 11Z"/>'), plainTitle: 'Select and move: click an arrow or text, drag a box around a chunk; click empty space to let go', tool: { kind: 'Select' } }] },
-	{ id: 'Erase', title: 'Erase', memberList: [{ id: 'Erase', title: 'Erase an atom, a bond, an arrow, or text', plainTitle: 'Erase an arrow or text', icon: svgIcon('<path d="m7 21-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9Z"/><path d="M22 21H7"/><path d="m5.5 11.5 8 8"/>'), tool: { kind: 'Erase' } }] },
+	{ id: 'Select', title: 'Select', memberList: [{ id: 'Select', title: 'Select and move: click an atom, a bond (its whole structure), an arrow, or text; drag a box around a chunk; click empty space to let go', icon: svgIcon('<path d="m4 4 7 16 2.5-6.5L20 11Z"/>'), tool: { kind: 'Select' } }] },
+	{ id: 'Erase', title: 'Erase', memberList: [{ id: 'Erase', title: 'Erase an atom, a bond, an arrow, or text', icon: svgIcon('<path d="m7 21-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9Z"/><path d="M22 21H7"/><path d="m5.5 11.5 8 8"/>'), tool: { kind: 'Erase' } }] },
 	'Separator',
 	{
 		id: 'Arrow',
 		title: 'Arrows',
 		board: true,
 		memberList: [
-			{ id: 'Curved', title: 'Curved arrow: drag from a lone pair, an atom, or a bond to another (drag its middle later to bend it)', plainTitle: 'Curved arrow: drag from one thing to another (drag its middle later to bend it)', icon: svgIcon(curvedArrowPath + curvedArrowHead), tool: { kind: 'Arrow', shape: 'Curved', arrowKind: 'Single' } },
-			{ id: 'Fishhook', title: 'Fishhook arrow: one electron', chemistry: true, icon: svgIcon(curvedArrowPath + fishhookArrowHead), tool: { kind: 'Arrow', shape: 'Curved', arrowKind: 'Fishhook' } },
-			{ id: 'Reaction', title: 'Reaction arrow: drag from where it starts to where it ends (in 15° steps; hold Alt for any angle)', plainTitle: 'Straight arrow: drag from where it starts to where it ends (in 15° steps; hold Alt for any angle)', icon: svgIcon('<path d="M3 12h17"/><path d="m15 7 5 5-5 5"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Single' } },
-			{ id: 'Equilibrium', title: 'Equilibrium arrow (in 15° steps; hold Alt for any angle)', chemistry: true, icon: svgIcon('<path d="M3 9.5h17l-4-3.5"/><path d="M21 14.5H4l4 3.5"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Equilibrium' } },
-			{ id: 'Retro', title: 'Retrosynthesis arrow (in 15° steps; hold Alt for any angle)', chemistry: true, icon: svgIcon('<path d="M3 10h14"/><path d="M3 14h14"/><path d="m15 6 6 6-6 6"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Retro' } },
+			{ id: 'Curved', title: 'Curved arrow: drag from a lone pair, an atom, or a bond to another (drag its middle later to bend it)', icon: svgIcon(curvedArrowPath + curvedArrowHead), tool: { kind: 'Arrow', shape: 'Curved', arrowKind: 'Single' } },
+			{ id: 'Fishhook', title: 'Fishhook arrow: one electron', icon: svgIcon(curvedArrowPath + fishhookArrowHead), tool: { kind: 'Arrow', shape: 'Curved', arrowKind: 'Fishhook' } },
+			{ id: 'Reaction', title: 'Reaction arrow: drag from where it starts to where it ends (in 15° steps; hold Alt for any angle)', icon: svgIcon('<path d="M3 12h17"/><path d="m15 7 5 5-5 5"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Single' } },
+			{ id: 'Equilibrium', title: 'Equilibrium arrow (in 15° steps; hold Alt for any angle)', icon: svgIcon('<path d="M3 9.5h17l-4-3.5"/><path d="M21 14.5H4l4 3.5"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Equilibrium' } },
+			{ id: 'Retro', title: 'Retrosynthesis arrow (in 15° steps; hold Alt for any angle)', icon: svgIcon('<path d="M3 10h14"/><path d="M3 14h14"/><path d="m15 6 6 6-6 6"/>'), tool: { kind: 'Arrow', shape: 'Straight', arrowKind: 'Retro' } },
 		],
 	},
 	{ id: 'Text', title: 'Text', board: true, memberList: [{ id: 'Text', title: 'Text: click to write; double-click any text to change it', icon: svgIcon('<path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/>'), tool: { kind: 'Text' } }] },
 	'Separator',
 	{
 		id: 'Bond',
-		chemistry: true,
 		title: 'Bonds',
 		memberList: [
 			{ id: 'Single', title: 'Single bond: click a bond to raise it (single, double, triple), right-click to lower it', icon: svgIcon('<path d="M5 19 19 5"/>'), tool: { kind: 'Bond', order: 1, stereo: 'None' } },
@@ -204,7 +233,6 @@ const toolGroupList: readonly (ToolGroup | 'Separator')[] = [
 	},
 	{
 		id: 'Ring',
-		chemistry: true,
 		title: 'Rings',
 		memberList: [
 			{ id: 'Benzene', title: 'Benzene (click a bond to fuse rings)', icon: svgIcon(`${polygonPath(6)}<path d="M8.2 9.8 12 7.6"/><path d="M15.8 9.8v4.4"/><path d="M12 16.4 8.2 14.2"/>`), tool: { kind: 'Ring', size: 6, aromatic: true } },
@@ -216,7 +244,6 @@ const toolGroupList: readonly (ToolGroup | 'Separator')[] = [
 	},
 	{
 		id: 'Electron',
-		chemistry: true,
 		title: 'Electrons and charges',
 		memberList: [
 			{ id: 'LonePair', title: 'Lone pair: click an atom to add one, right-click to take one away', icon: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="8" cy="12" r="2.6" fill="currentColor"/><circle cx="16" cy="12" r="2.6" fill="currentColor"/></svg>', tool: { kind: 'LonePair' } },
@@ -228,7 +255,6 @@ const toolGroupList: readonly (ToolGroup | 'Separator')[] = [
 	{
 		// the elements of the top bar, as a group where the top bar has no room (phones)
 		id: 'Element',
-		chemistry: true,
 		title: 'Elements',
 		memberList: [
 			...elementButtonList.map((element) => ({
@@ -267,7 +293,6 @@ export const structureEditorStyle = `
 .oi-draw-group { position: relative; }
 .oi-draw-symbol { display: inline-block; min-width: 20px; font: 600 15px/1 var(--oi-font-body); text-align: center; }
 .oi-draw-group[data-group="Element"] { display: none; }
-.oi-draw-element[hidden] { display: none !important; }
 .oi-draw-group.has-more::after { content: ''; position: absolute; right: 3px; bottom: 3px; border: 3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; opacity: 0.55; }
 .oi-draw-flyout { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--oi-color-background); border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-menu, 8px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
 .oi-draw-flyout[hidden], .oi-draw-menu[hidden], .oi-draw-ask[hidden] { display: none; }
@@ -287,8 +312,9 @@ export const structureEditorStyle = `
 .oi-draw-canvas text { font-family: var(--oi-font-body); fill: currentColor; stroke: none; }
 .oi-draw-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .oi-draw-block { position: absolute; width: max-content; max-width: 28em; line-height: 1.6; font-family: var(--oi-font-body); border-radius: var(--oi-radius-inline, 4px); }
-.oi-draw-block p { margin: 0; }
-.oi-draw-block.oi-draw-label { max-width: 16em; line-height: 1.3; text-align: center; }
+/* (as the note draws text and words along an arrow, to the px: nothing moves when the tools come out) */
+.oi-draw-block p { margin: 0; min-height: 1.6em; }
+.oi-draw-block.oi-draw-label { box-sizing: border-box; max-width: 16em; padding-inline: 0.35em; line-height: 1.3; text-align: center; }
 .oi-draw-block.selected { outline: 2px solid color-mix(in srgb, var(--oi-color-accent) 60%, transparent); outline-offset: 2px; background: color-mix(in srgb, var(--oi-color-accent) 8%, transparent); }
 .oi-draw-block.oi-draw-source-text { font-family: var(--oi-font-code); font-size: 0.8em; color: var(--oi-color-text-muted); white-space: pre; }
 .oi-draw-inline { position: absolute; z-index: 3; box-sizing: content-box; min-width: 4em; margin: -3px 0 0 -5px; padding: 2px 4px; border: none; border-radius: var(--oi-radius-inline, 4px); outline: 1.5px dashed color-mix(in srgb, var(--oi-color-accent) 70%, transparent); outline-offset: 1px; background: color-mix(in srgb, var(--oi-color-background) 92%, transparent); color: inherit; font-family: var(--oi-font-body); line-height: 1.6; resize: none; overflow: hidden; white-space: pre; }
@@ -303,6 +329,25 @@ export const structureEditorStyle = `
 .oi-draw-ask-chip button:hover { background: var(--oi-color-surface2); border-color: var(--oi-color-accent); }
 .oi-draw-ask-note { color: var(--oi-color-text-muted); font-size: 11.5px; line-height: 1.4; }
 .oi-draw-ask-action { display: flex; justify-content: flex-end; gap: 6px; }
+/* on the Board itself: no window; menus float over the page, the canvas lies over the Board */
+.oi-draw-backdrop.oi-draw-over { display: block; z-index: 46; padding: 0; background: none; pointer-events: none; }
+.oi-draw-over .oi-draw { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+.oi-draw-over :is(.oi-draw-top, .oi-draw-bottom) { display: none; }
+.oi-draw-over .oi-draw-main { position: absolute; inset: 0; }
+.oi-draw-over :is(.oi-draw-flyout, .oi-draw-menu, .oi-draw-ask) { pointer-events: auto; }
+.oi-draw-stage.oi-draw-here { position: absolute; z-index: 6; flex: none; background: none; overflow: visible; }
+.oi-draw-here .oi-draw-canvas { overflow: visible; }
+.oi-draw-here .oi-draw-layer { overflow: visible; }
+.oi-draw-here .oi-draw-block { font-family: inherit; }
+.oi-frame[data-oi-drawing] { visibility: hidden; }
+.oi-draw-bar { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.oi-draw-bar .oi-draw-tool { flex-direction: row; align-items: center; padding: 0; border: 0; overflow: visible; }
+.oi-draw-bar .oi-draw-tool hr { width: 1px; height: 20px; margin: 0 4px; border: 0; background: var(--oi-color-border); }
+.oi-draw-bar button { border: 0 !important; }
+.oi-draw-bar button.active { background: var(--oi-color-accent-soft, rgb(127 127 127 / 0.18)); color: var(--oi-color-accent); }
+.oi-draw-bar .oi-draw-element { gap: 0; flex-wrap: nowrap; padding-inline-start: 5px; margin-inline-start: 4px; border-inline-start: 1px solid var(--oi-color-border); }
+.oi-draw-bar .oi-draw-text { flex: none; max-width: 100%; padding: 4px 8px; white-space: normal; }
+.oi-draw-bar .oi-draw-text:empty { display: none; }
 @media (pointer: coarse) {
 	.oi-draw-element button, .oi-draw-tool button, .oi-draw-small { min-width: 40px; height: 40px; }
 	.oi-draw-flyout button, .oi-draw-menu button { min-height: 42px; }
@@ -341,25 +386,42 @@ function readEnd(value: PropertyValue | undefined): { name: string } | { point: 
 
 const sideDirection: Readonly<Record<string, Point>> = { north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, east: { x: 1, y: 0 }, west: { x: -1, y: 0 } };
 
-/** Opens the editor over the page; returns a function that closes it without saving. */
+/** Opens the tool in a window over the page; returns a function that closes it without saving. */
 export function openStructureEditor(option: StructureEditorOption): () => void {
+	const drawing = openDrawing(option);
+	return () => drawing.close(false);
+}
+
+/** A block the tool draws: a structure, or an arrow (a diagram's are the Board's); text along an arrow goes with it. */
+const isOwnBlock = (block: BoardBlock): boolean => block.baseline !== undefined || (block.type === 'Arrow' && !isDiagramArrow(block.property));
+
+export function openDrawing(option: StructureEditorOption): Drawing {
 	// this file loads when the tool first opens: its look comes with it
 	installStyle('oi-chem-structure-editor', structureEditorStyle);
 	const sceneOption = option.scene ?? {};
 	const metric = { emPx: option.emPx ?? 16, option: sceneOption };
 	const boardMode = option.board !== undefined;
 	let structure: StructureDrawing | undefined = boardMode ? undefined : loadStructure(option.body ?? '', sceneOption);
-	let board: BoardDrawing | undefined = option.board ? loadBoard(option.board.property, option.board.itemList, metric) : undefined;
+	const { place } = option;
+	const readBoard = (property: PropertyMap, itemList: readonly BoardItem[]): BoardDrawing => {
+		const drawing = loadBoard(property, itemList, metric);
+		// on the Board itself, only what the tool draws is its own
+		if (place) for (const block of drawing.blockList) if (!isOwnBlock(block)) block.fixed = true;
+		return drawing;
+	};
+	let board: BoardDrawing | undefined = option.board ? readBoard(option.board.property, option.board.itemList) : undefined;
 	let graph: DrawGraph = board ? board.graph : structure!.graph;
 	/** The text the note has now (a Board's OI text, or the Chem block's text). */
-	const currentText = (): string => (board ? writeBoard(board) : structure!.body);
-	const startText = currentText();
+	const boardText = (drawing: BoardDrawing): string => (option.one ? oneStructureOf(drawing) : undefined) ?? writeBoard(drawing);
+	const currentText = (): string => (board ? boardText(board) : structure!.body);
+	const startText = place ? '' : currentText();
 	type Snapshot = { body: string } | { board: BoardDrawing };
 	const undoList: Snapshot[] = [];
 	const redoList: Snapshot[] = [];
 	const snapshot = (): Snapshot => (board ? { board: cloneBoard(board) } : { body: structure!.body });
-	let tool: Tool = boardMode ? { kind: 'Select' } : { kind: 'Bond', order: 1, stereo: 'None' };
-	let toolId = boardMode ? 'Select' : 'Single';
+	const beginPicked = boardMode && !place && !option.one;
+	let tool: Tool = beginPicked ? { kind: 'Select' } : { kind: 'Bond', order: 1, stereo: 'None' };
+	let toolId = beginPicked ? 'Select' : 'Single';
 	let selection = new Set<number>();
 	/** Blocks on the Board that are picked (arrows, text, and others), by the tool's number. */
 	let blockSelection = new Set<number>();
@@ -379,6 +441,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				origin?: Map<number, Point>;
 				blockOrigin?: Map<number, PropertyMap>;
 				arrowStart?: PropertyValue;
+				/** The round handle: what is picked turns around its middle. */
+				turn?: { center: Point; start: number; origin: Map<number, Point>; degree?: number };
 		  }
 		| undefined;
 	let preview: { from: Point; to: Point } | undefined;
@@ -396,7 +460,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	/** One run of typing in the text below is one undo step. */
 	let typing = false;
 	/** Shown in the hint until the next edit. */
-	let notice = option.board?.notice ?? '';
+	let notice = '';
 	/** Where each block on the Board is on screen, measured after drawing (relative to the canvas). */
 	const blockRectMap = new Map<number, { left: number; top: number; right: number; bottom: number }>();
 	/** Pointers that are down (screen), and two fingers zooming and panning. */
@@ -443,26 +507,26 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	/** The charge buttons as charges are drawn (Chem.Charge): plain + and −, or circled. */
 	const chargeIconOf = (member: ToolButton): string =>
 		sceneOption.charge === 'Circled' ? member.icon : member.id === 'Plus' ? plainPlusIcon : member.id === 'Minus' ? plainMinusIcon : member.icon;
-	/** The chemistry tools: always on one structure, on a Board when it holds Chem blocks. */
-	const chemistry = !boardMode || option.chemistry !== false;
 	const groupList = toolGroupList
-		.filter((item) => item === 'Separator' || ((!item.board || boardMode) && (!item.chemistry || chemistry) && (item.id !== 'Color' || option.colorPicker !== undefined)))
-		.map((item) => (item === 'Separator' || chemistry ? item : { ...item, memberList: item.memberList.filter((member) => !member.chemistry).map((member) => ({ ...member, title: member.plainTitle ?? member.title })) }))
+		.filter((item) => item === 'Separator' || ((!item.board || boardMode) && !(place && item.id === 'Text') && (item.id !== 'Color' || option.colorPicker !== undefined)))
 		.map((item): ToolGroup | 'Separator' => (item === 'Separator' ? item : { ...item, memberList: item.memberList.map((member) => ({ ...member, icon: chargeIconOf(member), title: `${member.title}${toolKeyText(member.id) ? ` (${toolKeyText(member.id)})` : ''}` })) }))
 		.filter((item, index, list) => item !== 'Separator' || (index > 0 && list[index - 1] !== 'Separator'));
+	/** On a Board the bar's own Select and eraser are these (V, E): not two of each. They are still picked by the Board (a structure pressed again, the eraser on it). */
+	const hiddenInPlace = (id: string | undefined): boolean => place !== undefined && (id === 'Select' || id === 'Erase');
+	const buttonGroupList = groupList.filter((item) => item === 'Separator' || !hiddenInPlace(item.id)).filter((item, index, list) => item !== 'Separator' || (index > 0 && list[index - 1] !== 'Separator'));
 	const groupOf = (id: string): ToolGroup | undefined => groupList.find((item): item is ToolGroup => item !== 'Separator' && item.memberList.some((member) => member.id === id));
 	const backdrop = document.createElement('div');
 	backdrop.className = 'oi-draw-backdrop';
 	backdrop.dataset.oiKeepEditor = '';
 	backdrop.innerHTML =
 		`<div class="oi-draw" role="dialog" aria-modal="true" aria-label="${t('Drawing tool')}">` +
-		`<div class="oi-draw-top"><span class="oi-draw-title">${boardMode ? t('Board') : t('Structure')}</span>` +
-		`<div class="oi-draw-element"${chemistry ? '' : ' hidden'} role="toolbar" aria-label="${t('Elements')}">${elementButtonList.map((element) => `<button type="button" data-element="${element}" title="${element} (hover an atom and press ${element === 'Cl' ? 'L' : element === 'Br' ? 'B' : element})">${element}</button>`).join('')}<button type="button" data-element="Other" title="${t('Another element or a label (CO₂H, Ph)')}">${t('Other')}</button></div>` +
+		`<div class="oi-draw-top"><span class="oi-draw-title">${boardMode && !option.one ? t('Chemistry') : t('Structure')}</span>` +
+		`<div class="oi-draw-element" role="toolbar" aria-label="${t('Elements')}">${elementButtonList.map((element) => `<button type="button" data-element="${element}" title="${element} (hover an atom and press ${element === 'Cl' ? 'L' : element === 'Br' ? 'B' : element})">${element}</button>`).join('')}<button type="button" data-element="Other" title="${t('Another element or a label (CO₂H, Ph)')}">${t('Other')}</button></div>` +
 		'<span class="oi-draw-space"></span>' +
 		'<button type="button" class="oi-draw-small" data-action="Undo" title="Undo (' + historyKeyText('Undo') + ')">↶</button><button type="button" class="oi-draw-small" data-action="Redo" title="Redo (' + historyKeyText('Redo') + ')">↷</button>' +
 		`<button type="button" class="oi-draw-small" data-action="Clear" title="${boardMode ? t('Erase everything on the board') : t('Erase the structure')}">${t('Clear')}</button>` +
 		`<button type="button" class="oi-draw-secondary" data-action="Cancel">${t('Cancel')}</button><button type="button" class="oi-draw-primary" data-action="Done">${t('Done')}</button></div>` +
-		`<div class="oi-draw-main"><div class="oi-draw-tool" role="toolbar" aria-label="${t('Tools')}">${groupList
+		`<div class="oi-draw-main"><div class="oi-draw-tool" role="toolbar" aria-label="${t('Tools')}">${buttonGroupList
 			.map((item) => (item === 'Separator' ? '<hr>' : `<button type="button" class="oi-draw-group${item.memberList.length > 1 ? ' has-more' : ''}" data-group="${item.id}" title="${escapeXml(item.memberList[0]!.title)}" aria-label="${escapeXml(item.title)}">${item.memberList[0]!.icon}</button>`))
 			.join('')}</div>` +
 		'<div class="oi-draw-flyout" role="menu" hidden></div>' +
@@ -473,6 +537,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		`<textarea class="oi-draw-source" spellcheck="false" autocomplete="off" aria-label="${t('The text in the note')}"></textarea></div></div>`;
 	document.body.append(backdrop);
 	const dialog = backdrop.querySelector<HTMLElement>('.oi-draw')!;
+	const bar = document.createElement('div');
+	bar.className = 'oi-draw-bar';
 	const svg = backdrop.querySelector<SVGSVGElement>('.oi-draw-canvas')!;
 	const stage = backdrop.querySelector<HTMLElement>('.oi-draw-stage')!;
 	const layer = backdrop.querySelector<HTMLElement>('.oi-draw-layer')!;
@@ -481,6 +547,23 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	const flyout = backdrop.querySelector<HTMLElement>('.oi-draw-flyout')!;
 	const menu = backdrop.querySelector<HTMLElement>('.oi-draw-menu')!;
 	const ask = backdrop.querySelector<HTMLElement>('.oi-draw-ask')!;
+	/** Where the tools' buttons are: in the window, or on the Board's bar. */
+	const control = place ? bar : dialog;
+	if (place) {
+		backdrop.classList.add('oi-draw-over');
+		backdrop.dataset.oiToolUi = '';
+		dialog.removeAttribute('role');
+		dialog.removeAttribute('aria-modal');
+		stage.classList.add('oi-draw-here');
+		stage.dataset.oiToolUi = '';
+		// (Alt is the tool's here, a free angle: it doesn't pick up the block under it)
+		stage.dataset.oiOwnAlt = '';
+		stage.dataset.oiInteractive = '';
+		// the menu floats with the others; the canvas lies over the Board and scrolls with it
+		menu.parentElement!.parentElement!.append(menu);
+		place.holder.append(stage);
+		bar.append(dialog.querySelector('.oi-draw-tool')!, dialog.querySelector('.oi-draw-element')!, hint);
+	}
 	// a press anywhere else closes the question
 	backdrop.addEventListener('pointerdown', (event) => {
 		if (!ask.hidden && !ask.contains(event.target as Node)) closeAsk();
@@ -489,8 +572,21 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 
 	// ------------------------------------------------------------ view
 
+	/** Over the Board: the canvas at its place, the Board's 0, 0 where it is, its px as big as they are there. */
+	const follow = (): void => {
+		if (!place || closed) return;
+		const { left, top, width, height, origin, zoom: zoomed } = place.view();
+		const around = place.holder.getBoundingClientRect();
+		// (the holder's own border, and what it has scrolled)
+		Object.assign(stage.style, { left: `${left - around.left - place.holder.clientLeft + place.holder.scrollLeft}px`, top: `${top - around.top - place.holder.clientTop + place.holder.scrollTop}px`, width: `${width}px`, height: `${height}px` });
+		scale = boardScale(metric) * zoomed;
+		pan = { x: origin.x - left - width / 2, y: origin.y - top - height / 2 };
+		render();
+	};
+
 	const size = (): { width: number; height: number } => {
 		const rect = svg.getBoundingClientRect();
+		if (place) return { width: rect.width, height: rect.height };
 		return { width: Math.max(rect.width, 200), height: Math.max(rect.height, 200) };
 	};
 	const toScreen = (point: Point): Point => {
@@ -588,38 +684,67 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	};
 	const sceneEmToScreen = (point: Point): Point => toScreen({ x: point.x / unit, y: point.y / unit });
 
-	/** The graph as a molecule (atom i is the graph's atom i), and as a scene for named points; made once per drawing. */
-	let drawnCache: { graph: DrawGraph; atomCount: number; bondCount: number; molecule: Molecule; bondIdList: number[]; scene: Scene } | undefined;
+	/** How big the structure an atom is in is drawn on the Board (`Scale`): bonds grown from it are as long. */
+	const scaleOfAtom = (atom: DrawAtom): number => (board && atom.part !== undefined ? partScale(board.blockList.find((block) => block.id === atom.part)) : 1);
+
+	/** Structures drawn at one scale, as a molecule in their own em (atom i is the piece's graph's atom i). */
+	interface DrawnPiece {
+		molecule: Molecule;
+		bondIdList: number[];
+		factor: number;
+	}
+	/** The graph as molecules, and as a scene for named points; made once per drawing. */
+	let drawnCache: { graph: DrawGraph; atomCount: number; bondCount: number; pieceList: DrawnPiece[]; placeMap: Map<number, { piece: DrawnPiece; index: number }>; scene: Scene } | undefined;
 	const drawn = (): NonNullable<typeof drawnCache> => {
 		if (drawnCache && drawnCache.graph === graph && drawnCache.atomCount === graph.atomList.length && drawnCache.bondCount === graph.bondList.length) return drawnCache;
-		const molecule = structureMolecule(graph, undefined, sceneOption.charge);
-		const idSet = new Set(graph.atomList.map((atom) => atom.id));
-		// the molecule's bonds are the graph's whose atoms are there, in order
-		const bondIdList = graph.bondList.filter((bond) => idSet.has(bond.from) && idSet.has(bond.to)).map((bond) => bond.id);
-		const scene: Scene = { moleculeList: [{ molecule, unit, dx: 0, dy: 0, span: { start: 0, end: 0 } }], textList: [], arrowList: [], curveList: [], labelList: [], problemList: [], box: { minX: 0, minY: 0, maxX: 0, maxY: 0 } };
-		drawnCache = { graph, atomCount: graph.atomList.length, bondCount: graph.bondList.length, molecule, bondIdList, scene };
+		const factorMap = new Map<number, DrawAtom[]>();
+		for (const atom of graph.atomList) {
+			const factor = scaleOfAtom(atom);
+			factorMap.set(factor, [...(factorMap.get(factor) ?? []), atom]);
+		}
+		const placeMap = new Map<number, { piece: DrawnPiece; index: number }>();
+		const pieceList = [...factorMap].map(([factor, atomList]) => {
+			const idSet = new Set(atomList.map((atom) => atom.id));
+			const bondList = graph.bondList.filter((bond) => idSet.has(bond.from) && idSet.has(bond.to));
+			const own: DrawGraph = { ...graph, atomList: factor === 1 ? atomList : atomList.map((atom) => ({ ...atom, x: atom.x / factor, y: atom.y / factor })), bondList };
+			const piece: DrawnPiece = { molecule: structureMolecule(own, undefined, sceneOption.charge), bondIdList: bondList.map((bond) => bond.id), factor };
+			atomList.forEach((atom, index) => placeMap.set(atom.id, { piece, index }));
+			return piece;
+		});
+		const scene: Scene = { moleculeList: pieceList.map(({ molecule, factor }) => ({ molecule, unit: unit * factor, dx: 0, dy: 0, span: { start: 0, end: 0 } })), textList: [], arrowList: [], curveList: [], labelList: [], problemList: [], box: { minX: 0, minY: 0, maxX: 0, maxY: 0 } };
+		drawnCache = { graph, atomCount: graph.atomList.length, bondCount: graph.bondList.length, pieceList, placeMap, scene };
 		return drawnCache;
 	};
 
 	/** Atoms, bonds, and electrons: the note's markup in em, scaled to the zoom. */
 	const moleculeMarkup = (): string => {
-		const { molecule, bondIdList } = drawn();
-		if (molecule.atomList.length === 0) return '';
 		const { width, height } = size();
-		const partList = paintMolecule(molecule, emPlace, unit, {
-			resolveColor: (value) => (option.resolveColor ? option.resolveColor(value) : value),
-			bondAttribute: (index) => ` data-bond="${bondIdList[index]}"`,
-		});
-		const k = Math.round((scale / unit) * 10000) / 10000;
-		return `<g class="oi-draw-molecule" transform="translate(${number(width / 2 + pan.x)} ${number(height / 2 + pan.y)}) scale(${k})" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" font-size="1">${partList.join('')}</g>`;
+		return drawn()
+			.pieceList.map(({ molecule, bondIdList, factor }) => {
+				const partList = paintMolecule(molecule, emPlace, unit, {
+					resolveColor: (value) => (option.resolveColor ? option.resolveColor(value) : value),
+					bondAttribute: (index) => ` data-bond="${bondIdList[index]}"`,
+				});
+				const k = Math.round((scale / unit) * factor * 10000) / 10000;
+				return `<g class="oi-draw-molecule" transform="translate(${number(width / 2 + pan.x)} ${number(height / 2 + pan.y)}) scale(${k})" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" font-size="1">${partList.join('')}</g>`;
+			})
+			.join('');
+	};
+
+	/** An atom as drawn: its molecule's, where it is in that em, and that em → screen px. */
+	const drawnAtom = (id: number): { atom: Molecule['atomList'][number]; at: Point; toScreen(point: Point): Point; factor: number } | undefined => {
+		const found = drawn().placeMap.get(id);
+		const atom = found?.piece.molecule.atomList[found.index];
+		if (!found || !atom) return undefined;
+		const { factor } = found.piece;
+		return { atom, at: emPlace(atom.x, atom.y), toScreen: (point) => emToScreen({ x: point.x * factor, y: point.y * factor }), factor };
 	};
 
 	/** Where an atom's lone pairs are on screen, as drawn, with their angles. */
-	const pairPlaceList = (index: number): { angle: number; point: Point }[] => {
-		const atom = drawn().molecule.atomList[index];
-		if (!atom) return [];
-		const at = emPlace(atom.x, atom.y);
-		return atom.electronList.filter((group) => group.kind === 'Pair').map((group) => ({ angle: group.angle, point: emToScreen(electronPlace(atom, at, group.angle).center) }));
+	const pairPlaceList = (id: number): { angle: number; point: Point }[] => {
+		const found = drawnAtom(id);
+		if (!found) return [];
+		return found.atom.electronList.filter((group) => group.kind === 'Pair').map((group) => ({ angle: group.angle, point: found.toScreen(electronPlace(found.atom, found.at, group.angle).center) }));
 	};
 
 	// ------------------------------------------------------------ the Board's blocks
@@ -647,12 +772,13 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			return from && to ? { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share } : undefined;
 		}
 		if (name.startsWith('^')) {
-			const [id, side = 'center'] = name.slice(1).split('.');
+			const [id, side = toward ? 'edge' : 'center'] = name.slice(1).split('.');
 			const block = everyBlock().find((item) => item.block.blockId === id)?.block;
 			const rect = block ? boxOfBlock(block) : undefined;
 			if (!rect) return undefined;
 			const center = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
 			if (side === 'center') return center;
+			if (side === 'edge') return edgeToward({ minX: rect.left, minY: rect.top, maxX: rect.right, maxY: rect.bottom }, toward!);
 			const degree = Number(side);
 			const direction = sideDirection[side] ?? (Number.isFinite(degree) ? { x: Math.cos((degree * Math.PI) / 180), y: -Math.sin((degree * Math.PI) / 180) } : undefined);
 			if (!direction) return undefined;
@@ -735,6 +861,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		return {
 			kind: readKind(block.property.get('Kind')),
 			head: readHead(block.property.get('Head')),
+			tip: readTip(block.property.get('Tip')),
+			bold: isDiagramArrow(block.property),
 			size: metric.emPx * boardZoom(),
 			...(dash === 'Dashed' || dash === 'Dotted' ? { dash } : {}),
 			...(resolved ? { color: resolved } : {}),
@@ -756,10 +884,9 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			const at = readAt(child.property.get('At'));
 			const spot = `${side}|${at.toFixed(2)}`;
 			const out = outMap.get(spot) ?? 0;
-			const place = arrowLabelPlace(curve, side, size, at, out);
 			const rect = blockRectMap.get(child.id);
-			const extent = rect ? (place.translate.startsWith('translate(-50%') ? rect.bottom - rect.top : rect.right - rect.left) : 1.2 * size;
-			outMap.set(spot, out + extent + 2);
+			const place = arrowLabelPlace(curve, side, size, at, out, rect ? { width: rect.right - rect.left, height: rect.bottom - rect.top } : undefined);
+			outMap.set(spot, out + (place.depth || 1.2 * size) + 2);
 			return [child, place];
 		});
 	};
@@ -777,6 +904,9 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			return `font-size: ${number(metric.emPx * k * factor * sizeFactor(block))}px;${typeof width === 'number' ? ` width: ${number(width * k)}px; max-width: none;` : ''}${align === 'Center' || align === 'End' ? ` text-align: ${align === 'Center' ? 'center' : 'end'};` : ''}${resolved ? ` color: ${resolved.replace(/["<>;]/g, '')};` : ''}`;
 		};
 		const content = (block: BoardBlock): string => {
+			// on the Board itself: as the note has it drawn
+			const shown = block.key ? option.renderBlock?.(block.type, block.body, block.property, block.key) : undefined;
+			if (shown !== undefined) return shown;
 			const key = `${block.type}\u0000${block.body}`;
 			let cached = renderCache.get(key);
 			if (cached === undefined) {
@@ -786,7 +916,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			return cached;
 		};
 		for (const block of blockList()) {
-			if (!isPlaced(block)) continue;
+			if (!isPlaced(block) || block.fixed) continue;
 			if (block.type === 'Arrow') {
 				const curve = arrowGeometry(block);
 				if (!curve) continue;
@@ -800,11 +930,32 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			html += `<div class="oi-draw-block${blockSelection.has(block.id) ? ' selected' : ''}${editingBlockId === block.id ? ' editing' : ''}" data-block="${block.id}" style="left: ${number(at.x)}px; top: ${number(at.y)}px; ${style(block, 1)}">${content(block)}</div>`;
 		}
 		layer.innerHTML = html;
+		const sizeBefore = new Map(blockRectMap);
 		blockRectMap.clear();
 		const origin = svg.getBoundingClientRect();
-		for (const element of layer.querySelectorAll<HTMLElement>('[data-block]')) {
-			const rect = element.getBoundingClientRect();
-			blockRectMap.set(Number(element.dataset.block), { left: rect.left - origin.left, top: rect.top - origin.top, right: rect.right - origin.left, bottom: rect.bottom - origin.top });
+		const measure = (id: number, rect: DOMRect): void => void blockRectMap.set(id, { left: rect.left - origin.left, top: rect.top - origin.top, right: rect.right - origin.left, bottom: rect.bottom - origin.top });
+		for (const element of layer.querySelectorAll<HTMLElement>('[data-block]')) measure(Number(element.dataset.block), element.getBoundingClientRect());
+		for (const block of blockList()) {
+			const rect = block.fixed && block.key ? place?.rectOf(block.key) : undefined;
+			if (rect) measure(block.id, rect);
+		}
+		// text along an arrow drawn for the first time (or grown): its size is known now, so it goes where that puts it
+		for (const arrow of blockList()) {
+			if (arrow.type !== 'Arrow' || arrow.childList.length === 0 || arrow.fixed) continue;
+			const changed = arrow.childList.some((child) => {
+				const before = sizeBefore.get(child.id);
+				const now = blockRectMap.get(child.id);
+				return now && (!before || Math.abs(before.right - before.left - now.right + now.left) > 0.5);
+			});
+			const curve = changed ? arrowGeometry(arrow) : undefined;
+			if (!curve) continue;
+			for (const [child, spot] of labelPlaceList(arrow, curve)) {
+				const element = layer.querySelector<HTMLElement>(`[data-block="${child.id}"]`);
+				if (!element) continue;
+				const shift = labelShift?.id === child.id ? labelShift : { x: 0, y: 0 };
+				Object.assign(element.style, { left: `${spot.point.x + shift.x}px`, top: `${spot.point.y + shift.y}px`, transform: spot.translate });
+				measure(child.id, element.getBoundingClientRect());
+			}
 		}
 	};
 
@@ -843,7 +994,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		}
 		let arrowLayer = '';
 		for (const block of blockList()) {
-			if (block.type !== 'Arrow') continue;
+			if (block.type !== 'Arrow' || block.fixed) continue;
 			const curve = arrowGeometry(block);
 			if (!curve) {
 				problem ||= `An arrow points at a name no atom or bond has (${String(block.property.get('From') ?? '')} → ${String(block.property.get('To') ?? '')})`;
@@ -862,10 +1013,19 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				over += `<rect data-handle="Curve" x="${number(handle.x - 5)}" y="${number(handle.y - 5)}" width="10" height="10" rx="2" fill="${accent}" stroke="var(--oi-color-background)" stroke-width="1.5"/>`;
 			}
 		}
-		if (preview) {
-			const from = toScreen(preview.from);
-			const to = toScreen(preview.to);
-			over += `<line x1="${number(from.x)}" y1="${number(from.y)}" x2="${number(to.x)}" y2="${number(to.y)}" stroke="${accent}" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${number(to.x)}" cy="${number(to.y)}" r="4" fill="${accent}" stroke="none"/>`;
+		const turning = turnHandle();
+		if (turning) over += `<line x1="${number(turning.x)}" y1="${number(turning.y + 6)}" x2="${number(turning.x)}" y2="${number(turning.y + 18)}" stroke="${accent}" stroke-width="1.5"/><circle data-handle="Turn" cx="${number(turning.x)}" cy="${number(turning.y)}" r="6" fill="var(--oi-color-background)" stroke="${accent}" stroke-width="2" style="cursor: grab"/>`;
+		// a bond being drawn, as it will be: over one that is there, that one as it becomes
+		const raised = preview && press?.atom && hover.atom ? bondBetween(graph, press.atom.id, hover.atom.id) : undefined;
+		const raisedWas = raised && { ...raised };
+		if (raised && tool.kind === 'Bond') {
+			changeBond(raised);
+			raised.color = 'Accent';
+		} else if (preview) over += bondMarkup(toScreen(preview.from), toScreen(preview.to), accent);
+		if (press?.turn && press.moved && pointerWorld) {
+			const at = toScreen(pointerWorld);
+			const text = `${press.turn.degree ?? 0}°`;
+			over += `<rect x="${number(at.x + 16)}" y="${number(at.y + 12)}" width="${text.length * 8 + 12}" height="22" rx="6" fill="currentColor" stroke="none"/><text x="${number(at.x + 22 + text.length * 4)}" y="${number(at.y + 27)}" text-anchor="middle" font-size="12" font-weight="600" style="fill: var(--oi-color-background)">${text}</text>`;
 		}
 		for (const end of arrowSnap) if (end.atom || end.bond) over += endMarkup(end);
 		lastSnapKey = snapKey(arrowSnap);
@@ -878,27 +1038,82 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			const y = Math.min(band.from.y, band.to.y);
 			over += `<rect x="${number(x)}" y="${number(y)}" width="${number(Math.abs(band.to.x - band.from.x))}" height="${number(Math.abs(band.to.y - band.from.y))}" fill="${accent}" fill-opacity="0.08" stroke="${accent}" stroke-dasharray="4 3"/>`;
 		}
-		const nothing = graph.atomList.length === 0 && blockList().length === 0;
-		const emptyText = boardMode ? (chemistry ? t('Draw a structure, or pick Arrow or Text on the left.') : t('Pick Arrow or Text on the left.')) : t('Click anywhere to start: a bond, or pick a ring on the left.');
+		const nothing = !place && graph.atomList.length === 0 && blockList().length === 0;
+		const emptyText = boardMode ? t('Draw a structure, or pick Arrow or Text on the left.') : t('Click anywhere to start: a bond, or pick a ring on the left.');
 		const empty = nothing ? `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" font-size="14" opacity="0.55">${emptyText}</text>` : '';
-		svg.innerHTML = `<g>${under}</g>${moleculeMarkup()}<g>${arrowLayer}</g><g>${over}</g>${empty}`;
+		svg.innerHTML = `<g>${under}</g>${moleculeMarkup()}<g>${arrowLayer}</g><g>${over}</g><g data-ghost opacity="0.55"></g>${empty}`;
+		if (raised && raisedWas) {
+			Object.assign(raised, raisedWas);
+			if (raisedWas.color === undefined) delete raised.color;
+			drawnCache = undefined;
+		}
+		ghostRing();
 		if (boardMode) drawLayer();
-		if (source.value !== currentText() && document.activeElement !== source) source.value = currentText();
+		if (!place && source.value !== currentText() && document.activeElement !== source) source.value = currentText();
 		hint.textContent =
 			notice ||
 			(problem
 				? `Problem: ${problem}`
-				: coarse
+				: // on the Board itself only what can't wait is said
+					place
+					? ''
+					: coarse
 					? t('Hold a tool for more. Hold on something to undo the tool there, or for a menu. Two fingers move and zoom; double-tap text to change it.')
 					: boardMode
-						? `Select: ${chemistry ? 'a bond picks up its structure; ' : ''}drag a box around a chunk; double-click text. Right-click: the tool undone, or a menu. Right-drag or two fingers: move around.`
+						? `Select: a bond picks up its structure; drag a box around a chunk; double-click text. Right-click: the tool undone, or a menu. Right-drag or two fingers: move around.`
 						: t('Draw with the tools on the left (hold one for more). Right-click undoes the tool on what it touches; right-drag moves around. Enter or Done puts it into the note.'));
 		hint.title = hint.textContent;
 		hint.classList.toggle('oi-draw-problem', notice === '' && problem !== '');
-		for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-group]')) button.classList.toggle('active', groupOf(toolId)?.id === button.dataset.group);
-		for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-element]')) button.classList.toggle('active', tool.kind === 'Atom' && (button.dataset.element === 'Other' ? tool.label !== undefined || !elementButtonList.includes(tool.element) : tool.label === undefined && button.dataset.element === tool.element));
+		for (const button of control.querySelectorAll<HTMLButtonElement>('[data-group]')) button.classList.toggle('active', groupOf(toolId)?.id === button.dataset.group);
+		for (const button of control.querySelectorAll<HTMLButtonElement>('[data-element]')) button.classList.toggle('active', tool.kind === 'Atom' && (button.dataset.element === 'Other' ? tool.label !== undefined || !elementButtonList.includes(tool.element) : tool.label === undefined && button.dataset.element === tool.element));
 		dialog.querySelector<HTMLButtonElement>('[data-action="Undo"]')!.disabled = undoList.length === 0;
 		dialog.querySelector<HTMLButtonElement>('[data-action="Redo"]')!.disabled = redoList.length === 0;
+	};
+
+	/** A bond between two points on screen, as the tool draws it. */
+	const bondMarkup = (from: Point, to: Point, color: string): string => {
+		const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+		const normal = { x: -(to.y - from.y) / length, y: (to.x - from.x) / length };
+		const line = (off: number): string => `<line x1="${number(from.x + normal.x * off)}" y1="${number(from.y + normal.y * off)}" x2="${number(to.x + normal.x * off)}" y2="${number(to.y + normal.y * off)}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+		const gapOf = 0.13 * scale;
+		if (tool.kind === 'Bond' && tool.stereo !== 'None') {
+			const wide = 0.1 * scale;
+			return `<polygon points="${number(from.x)},${number(from.y)} ${number(to.x + normal.x * wide)},${number(to.y + normal.y * wide)} ${number(to.x - normal.x * wide)},${number(to.y - normal.y * wide)}" fill="${color}" fill-opacity="${tool.stereo === 'Wedge' ? 1 : 0.3}" stroke="${color}" stroke-width="1"/>`;
+		}
+		const order = tool.kind === 'Bond' ? tool.order : 1;
+		return `${order === 2 ? line(gapOf / 2) + line(-gapOf / 2) : order === 3 ? line(gapOf) + line(0) + line(-gapOf) : line(0)}<circle cx="${number(to.x)}" cy="${number(to.y)}" r="4" fill="${color}" stroke="none"/>`;
+	};
+
+	/** The ring a click would draw where the pointer is. */
+	const ghostRing = (): void => {
+		const ghost = svg.querySelector('[data-ghost]');
+		if (!ghost) return;
+		if (tool.kind !== 'Ring' || !pointerWorld || press || touch) {
+			if (ghost.childElementCount > 0) ghost.replaceChildren();
+			return;
+		}
+		const known = new Set(graph.bondList.map((bond) => bond.id));
+		const own: DrawGraph = { ...graph, atomList: graph.atomList.map((atom) => ({ ...atom })), bondList: graph.bondList.map((bond) => ({ ...bond })) };
+		putRing(own, tool, pointerWorld, hover.atom, hover.bond);
+		ghost.innerHTML = own.bondList
+			.filter((bond) => !known.has(bond.id))
+			.map((bond) => {
+				const a = toScreen(atomById(own, bond.from)!);
+				const b = toScreen(atomById(own, bond.to)!);
+				return `<line x1="${number(a.x)}" y1="${number(a.y)}" x2="${number(b.x)}" y2="${number(b.y)}" stroke="var(--oi-color-accent)" stroke-width="${bond.order === 2 ? 4 : 1.8}" stroke-linecap="round"/>`;
+			})
+			.join('');
+	};
+	const putRing = (to: DrawGraph, ring: Extract<Tool, { kind: 'Ring' }>, world: Point, atom: DrawAtom | undefined, bond: DrawBond | undefined): void =>
+		void addRing(to, ring.size, ring.aromatic, atom ? { kind: 'Atom', id: atom.id } : bond ? { kind: 'Bond', id: bond.id } : { kind: 'Point', point: world }, atom ? scaleOfAtom(atom) : 1);
+
+	/** The round handle over two or more picked atoms: they turn around their middle (screen). */
+	const turnHandle = (): Point | undefined => {
+		if (tool.kind !== 'Select' || selection.size < 2 || band || (press && !press.turn)) return undefined;
+		const pointList = [...selection].flatMap((id) => atomById(graph, id) ?? []).map(toScreen);
+		if (pointList.length < 2) return undefined;
+		const xList = pointList.map((point) => point.x);
+		return { x: (Math.min(...xList) + Math.max(...xList)) / 2, y: Math.min(...pointList.map((point) => point.y)) - 34 };
 	};
 
 	// ------------------------------------------------------------ editing
@@ -936,7 +1151,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	const edit = (): void => {
 		paintNew();
 		knownSet = idSetOf();
-		if (!dirty) pending = snapshot();
+		if (!dirty && !place) pending = snapshot();
 		dirty = true;
 		typing = false;
 		notice = '';
@@ -948,7 +1163,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		redoList.length = 0;
 	};
 
-	const textOf = (state: Snapshot): string => ('body' in state ? state.body : writeBoard(state.board));
+	const textOf = (state: Snapshot): string => ('body' in state ? state.body : boardText(state.board));
 
 	/** Writes the note's text after an edit: structures joined, split, or new, each with its text and place. */
 	const sync = (): void => {
@@ -957,7 +1172,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		else structure = syncStructure(structure!, sceneOption);
 		const before = pending;
 		pending = undefined;
-		if (before && textOf(before) !== currentText()) remember(before);
+		if (place && board) place.change(board);
+		else if (before && textOf(before) !== currentText()) remember(before);
 		selection = new Set([...selection].filter((id) => atomById(graph, id)));
 		blockSelection = new Set([...blockSelection].filter((id) => blockById(id)));
 	};
@@ -1020,9 +1236,9 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		const at = toScreen(world);
 		// a lone pair when the pointer is nearer its dots than its atom's centre, so either can be picked
 		let pairBest: { atom: DrawAtom; angle: number; distance: number } | undefined;
-		for (const [index, atom] of graph.atomList.entries()) {
+		for (const atom of graph.atomList) {
 			if (atom.lonePair === 0) continue;
-			for (const pair of pairPlaceList(index)) {
+			for (const pair of pairPlaceList(atom.id)) {
 				const distance = Math.hypot(pair.point.x - at.x, pair.point.y - at.y);
 				if (distance < reach(10) && (!pairBest || distance < pairBest.distance)) pairBest = { atom, angle: pair.angle, distance };
 			}
@@ -1038,8 +1254,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	/** Where an arrow end that lands on this would start (screen): the pair's dots, the atom, the bond's middle, or the point. */
 	const endScreen = (end: ReturnType<typeof endAt>, world: Point): Point => {
 		if (end.atom && end.pair !== undefined) {
-			const index = graph.atomList.indexOf(end.atom);
-			return pairPlaceList(index).find((pair) => pair.angle === end.pair)?.point ?? toScreen(end.atom);
+			return pairPlaceList(end.atom.id).find((pair) => pair.angle === end.pair)?.point ?? toScreen(end.atom);
 		}
 		if (end.atom) return toScreen(end.atom);
 		const a = end.bond ? atomById(graph, end.bond.from) : undefined;
@@ -1053,11 +1268,10 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		const accent = 'var(--oi-color-accent)';
 		const k = scale / unit;
 		if (end.atom && end.pair !== undefined) {
-			const index = graph.atomList.indexOf(end.atom);
-			const atom = drawn().molecule.atomList[index];
-			if (!atom) return '';
-			const [a, b] = electronDotList(atom, emPlace(atom.x, atom.y), { angle: end.pair, kind: 'Pair' }).map(emToScreen) as [Point, Point];
-			return `<line x1="${number(a.x)}" y1="${number(a.y)}" x2="${number(b.x)}" y2="${number(b.y)}" stroke="${accent}" stroke-width="${number(2 * dotRadius * k + 7)}" stroke-linecap="round" opacity="0.32"/>`;
+			const found = drawnAtom(end.atom.id);
+			if (!found) return '';
+			const [a, b] = electronDotList(found.atom, found.at, { angle: end.pair, kind: 'Pair' }).map(found.toScreen) as [Point, Point];
+			return `<line x1="${number(a.x)}" y1="${number(a.y)}" x2="${number(b.x)}" y2="${number(b.y)}" stroke="${accent}" stroke-width="${number(2 * dotRadius * k * found.factor + 7)}" stroke-linecap="round" opacity="0.32"/>`;
 		}
 		if (end.atom) {
 			const at = toScreen(end.atom);
@@ -1154,11 +1368,15 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 
 	const step = (from: Point, degree: number, length = 1): Point => ({ x: from.x + Math.cos((degree * Math.PI) / 180) * length, y: from.y + Math.sin((degree * Math.PI) / 180) * length });
 
-	/** Adds a bond from an atom to a new atom (or to an atom already at that spot). */
+	/** Adds a bond from an atom to a new atom (or to an atom already at that spot); over a bond that is there, that bond changes. */
 	const grow = (from: DrawAtom, to: Point, element = 'C', label?: string): void => {
-		const existing = nearestAtom(graph, to, 0.3, from.id);
+		const existing = nearestAtom(graph, to, 0.3 * scaleOfAtom(from), from.id);
 		const target = existing ?? addAtom(graph, to.x, to.y, label === undefined ? element : '', label !== undefined ? { showLabel: true, label } : element === 'C' ? {} : { showLabel: true });
-		if (existing && bondBetween(graph, from.id, existing.id)) return;
+		const drawnOver = existing && bondBetween(graph, from.id, existing.id);
+		if (drawnOver) {
+			changeBond(drawnOver);
+			return;
+		}
 		const order = tool.kind === 'Bond' ? tool.order : 1;
 		const stereo = tool.kind === 'Bond' ? tool.stereo : 'None';
 		addBond(graph, from.id, target.id, order, { stereo });
@@ -1179,10 +1397,15 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		else bond.order = bond.order === tool.order ? 1 : tool.order;
 	};
 
+	/**
+	 * An atom made this element, its letters shown, carbon's too (CH₃), as any other's: C on a corner of the drawing writes it
+	 * out, and C again on a carbon written out makes it a corner again.
+	 */
 	const setElement = (atom: DrawAtom, element: string): void => {
+		const shown = atom.element === 'C' && atom.label === undefined && atom.showLabel;
 		atom.element = element;
 		delete atom.label;
-		atom.showLabel = element !== 'C';
+		atom.showLabel = element !== 'C' || !shown;
 	};
 
 	/** An element (its hydrogens and charge worked out), or any other text drawn as written. */
@@ -1285,7 +1508,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				return;
 			case 'Bond':
 				edit();
-				if (atom) grow(atom, step(atom, freeAngle(graph, atom)));
+				if (atom) grow(atom, step(atom, freeAngle(graph, atom), scaleOfAtom(atom)));
 				else if (bond) changeBond(bond);
 				else {
 					const first = addAtom(graph, world.x, world.y);
@@ -1299,7 +1522,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				return;
 			case 'Ring':
 				edit();
-				addRing(graph, tool.size, tool.aromatic, atom ? { kind: 'Atom', id: atom.id } : bond ? { kind: 'Bond', id: bond.id } : { kind: 'Point', point: world });
+				putRing(graph, tool, world, atom, bond);
 				return;
 			case 'Charge':
 				if (!atom) return;
@@ -1371,7 +1594,9 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			case 'Atom':
 				if (!atom) break;
 				edit();
+				// (the opposite of an element: a plain corner)
 				setElement(atom, 'C');
+				atom.showLabel = false;
 				render();
 				return;
 			case 'Color':
@@ -1418,7 +1643,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			});
 		}
 		menu.hidden = false;
-		const area = stage.getBoundingClientRect();
+		const area = menu.parentElement!.getBoundingClientRect();
 		const left = Math.min(client.x - area.left, Math.max(0, area.width - menu.offsetWidth - 4));
 		const top = Math.min(client.y - area.top, Math.max(0, area.height - menu.offsetHeight - 4));
 		menu.style.left = `${number(Math.max(4, left))}px`;
@@ -1471,7 +1696,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				{ label: t('Curved'), check: curved, run: set('Curve', 45) },
 				{ label: t('Straight'), check: !curved, run: set('Curve', 0) },
 				{ title: t('Kind') },
-				...(Object.keys(kindLabel) as ArrowKind[]).filter((value) => chemistry || value === 'Single' || value === 'Line' || value === kind).map((value): MenuEntry => ({ label: kindLabel[value], check: kind === value, run: set('Kind', value === 'Single' ? undefined : value) })),
+				...(Object.keys(kindLabel) as ArrowKind[]).map((value): MenuEntry => ({ label: kindLabel[value], check: kind === value, run: set('Kind', value === 'Single' ? undefined : value) })),
 				{ title: t('Head') },
 				...(['End', 'Start', 'Both'] as const).map((value): MenuEntry => ({ label: { End: 'At the end', Start: 'At the start', Both: 'At both ends' }[value], check: head === value, run: set('Head', value === 'End' ? undefined : value) })),
 				{ label: t('Text along it'), run: () => addArrowText(block) },
@@ -1627,8 +1852,14 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	// ------------------------------------------------------------ pointer
 
 	/** What is under the pointer: a handle of the picked arrow, an atom, a bond, an arrow, or a block. */
-	const hitTest = (world: Point): { atom?: DrawAtom; bond?: DrawBond; block?: BoardBlock; handle?: { block: BoardBlock; which: 'From' | 'To' | 'Curve' } } => {
+	const hitTest = (world: Point): { atom?: DrawAtom; bond?: DrawBond; block?: BoardBlock; handle?: { block: BoardBlock; which: 'From' | 'To' | 'Curve' }; turn?: { center: Point; start: number; origin: Map<number, Point> } } => {
 		const at = toScreen(world);
+		const turning = turnHandle();
+		if (turning && Math.hypot(turning.x - at.x, turning.y - at.y) < reach(11)) {
+			const pickedList = [...selection].flatMap((id) => atomById(graph, id) ?? []);
+			const center = { x: (Math.min(...pickedList.map((atom) => atom.x)) + Math.max(...pickedList.map((atom) => atom.x))) / 2, y: (Math.min(...pickedList.map((atom) => atom.y)) + Math.max(...pickedList.map((atom) => atom.y))) / 2 };
+			return { turn: { center, start: Math.atan2(world.y - center.y, world.x - center.x), origin: new Map(pickedList.map((atom) => [atom.id, { x: atom.x, y: atom.y }])) } };
+		}
 		const arrow = tool.kind === 'Select' ? selectedArrow() : undefined;
 		const curve = arrow ? arrowGeometry(arrow) : undefined;
 		if (arrow && curve) {
@@ -1648,11 +1879,11 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		if (bond) return { bond };
 		// text before arrows: an arrow's band is wide, and its own text sits right next to it
 		for (const { block } of everyBlock()) {
-			const rect = isPlaced(block) && block.type !== 'Arrow' ? blockRectMap.get(block.id) : undefined;
+			const rect = isPlaced(block) && !block.fixed && block.type !== 'Arrow' ? blockRectMap.get(block.id) : undefined;
 			if (rect && at.x >= rect.left - 3 && at.x <= rect.right + 3 && at.y >= rect.top - 3 && at.y <= rect.bottom + 3) return { block };
 		}
 		for (const block of blockList()) {
-			if (block.type !== 'Arrow') continue;
+			if (block.type !== 'Arrow' || block.fixed) continue;
 			const curve = arrowGeometry(block);
 			const pointList = curve ? sampleCurve(curve, 24) : [];
 			for (let index = 1; index < pointList.length; index++) {
@@ -1687,6 +1918,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		touch = event.pointerType === 'touch';
 		closeMenu();
 		closeFlyout();
+		// (over a canvas the middle button pans it, two fingers pan and zoom it: the page's own)
+		if (place && event.button === 1) return;
 		if (event.button === 1 || event.button === 2) {
 			closeInline(true);
 			panPress = { screen: { x: event.clientX, y: event.clientY }, pan: { ...pan }, moved: false, pointerId: event.pointerId };
@@ -1717,6 +1950,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		fingerMap.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		svg.setPointerCapture?.(event.pointerId);
 		event.preventDefault();
+		if (place && fingerMap.size > 1) return;
 		if (fingerMap.size === 2) {
 			// a second finger: zoom and pan instead of drawing
 			const { distance, center } = fingerPair();
@@ -1732,7 +1966,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		const hit = hitTest(world);
 		press = { screen: { x: event.clientX, y: event.clientY }, world, ...hit, moved: false, pointerId: event.pointerId };
 		if (tool.kind === 'Arrow') press.arrowStart = 'pending';
-		if (tool.kind !== 'Select' || hit.handle) return;
+		if (tool.kind !== 'Select' || hit.handle || hit.turn) return;
 		if (hit.atom) {
 			if (!selection.has(hit.atom.id)) {
 				selection = event.shiftKey ? new Set([...selection, hit.atom.id]) : new Set([hit.atom.id]);
@@ -1782,8 +2016,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	};
 
 	/** A block joins an arrow: at that spot along it, on that side (X and Y no longer apply). */
-	const attachToArrow = (block: BoardBlock, arrow: BoardBlock, at: number, side: 'Above' | 'Below'): void => {
-		const rounded = Math.round(at * 20) / 20;
+	const attachToArrow = (block: BoardBlock, arrow: BoardBlock, at: number, side: 'Above' | 'Below', free: boolean): void => {
+		const rounded = settleAt(at, free);
 		block.property.delete('X');
 		block.property.delete('Y');
 		block.property.set('Side', side);
@@ -1794,9 +2028,10 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 
 	/**
 	 * Where a dragged block lands: an arrow's text near an arrow stays on one (where it was let go), far
-	 * away it becomes free text there; free text let go right on an arrow joins it.
+	 * away it becomes free text there; free text let go right on an arrow joins it. The arrow's middle pulls from close by;
+	 * `free` (Ctrl, or ⌘): exactly where it was let go.
 	 */
-	const land = (current: NonNullable<typeof press>): void => {
+	const land = (current: NonNullable<typeof press>, free: boolean): void => {
 		const lone = loneLabel(current);
 		if (lone) {
 			const rect = blockRectMap.get(lone.id);
@@ -1808,13 +2043,15 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			const center = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
 			const near = arrowNear(center, 2.5);
 			removeBlock(lone.id);
-			if (near) attachToArrow(lone, near.arrow, near.at, near.side);
+			if (near) attachToArrow(lone, near.arrow, near.at, near.side, free);
 			else {
 				const topLeft = screenToPx({ x: rect.left, y: rect.top });
 				lone.property.delete('Side');
 				lone.property.delete('At');
 				lone.property.set('X', roundPx(topLeft.x));
 				lone.property.set('Y', roundPx(topLeft.y));
+				// (on the Board itself, free text is the Board's)
+				if (place) lone.fixed = true;
 				board?.blockList.push(lone);
 			}
 			return;
@@ -1828,7 +2065,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		const near = arrowNear({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 }, 1);
 		if (!near) return;
 		removeBlock(block.id);
-		attachToArrow(block, near.arrow, near.at, near.side);
+		attachToArrow(block, near.arrow, near.at, near.side, free);
 	};
 
 	/** Moves a block by (dx, dy) Board px from where it was: its X/Y, and the ends that are points. */
@@ -1846,6 +2083,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			const dy = event.clientY - panPress.screen.y;
 			if (!panPress.moved && Math.hypot(dx, dy) < 5) return;
 			panPress.moved = true;
+			if (place) return;
 			pan = { x: panPress.pan.x + dx, y: panPress.pan.y + dy };
 			render();
 			return;
@@ -1871,12 +2109,29 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				hover = { ...(hit.atom ? { atom: hit.atom } : {}), ...(hit.bond ? { bond: hit.bond } : {}) };
 				render();
 			} else if (snapKey() !== lastSnapKey) render();
+			else if (tool.kind === 'Ring') ghostRing();
 			svg.style.cursor = tool.kind === 'Select' && (hit.handle || hit.block || hit.atom || hit.bond) ? 'move' : toolCursorNow();
 			return;
 		}
 		if (!press.moved && Math.hypot(event.clientX - press.screen.x, event.clientY - press.screen.y) < 6) return;
 		const first = !press.moved;
 		press.moved = true;
+		if (press.turn) {
+			if (first) edit();
+			const { center, start, origin } = press.turn;
+			let angle = Math.atan2(world.y - center.y, world.x - center.x) - start;
+			// in 15° steps; with Alt or Ctrl, any angle
+			if (!event.altKey && !event.ctrlKey && !event.metaKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
+			press.turn.degree = (((Math.round((-angle * 180) / Math.PI) + 180) % 360) + 360) % 360 - 180;
+			for (const [id, from] of origin) {
+				const atom = atomById(graph, id);
+				if (!atom) continue;
+				atom.x = center.x + (from.x - center.x) * Math.cos(angle) - (from.y - center.y) * Math.sin(angle);
+				atom.y = center.y + (from.x - center.x) * Math.sin(angle) + (from.y - center.y) * Math.cos(angle);
+			}
+			render();
+			return;
+		}
 		if (press.handle) {
 			if (first) edit();
 			const { block, which } = press.handle;
@@ -1941,9 +2196,17 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			// a bond from the pressed atom (or from where the drag began), in 30° steps
 			const from: Point = press.atom ?? press.world;
 			const target = nearestAtom(graph, world, 12 / scale, press.atom?.id);
-			const degree = snapDegree((Math.atan2(world.y - from.y, world.x - from.x) * 180) / Math.PI);
-			preview = { from, to: target ?? step(from, degree) };
-			hover = target ? { atom: target } : {};
+			const toward = Math.atan2(world.y - from.y, world.x - from.x);
+			const degree = snapDegree((toward * 180) / Math.PI);
+			// along a bond that is there: to its other end, whatever its length and angle
+			const along = press.atom
+				? graph.bondList
+						.flatMap((bond) => (bond.from === press!.atom!.id ? (atomById(graph, bond.to) ?? []) : bond.to === press!.atom!.id ? (atomById(graph, bond.from) ?? []) : []))
+						.find((other) => Math.abs(Math.sin((Math.atan2(other.y - from.y, other.x - from.x) - toward) / 2)) < Math.sin(Math.PI / 20))
+				: undefined;
+			const end = target ?? along;
+			preview = { from, to: end ?? step(from, degree, press.atom ? scaleOfAtom(press.atom) : 1) };
+			hover = end ? { atom: end } : {};
 			render();
 		}
 	});
@@ -2014,8 +2277,11 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			selection = new Set();
 			arrowPreview = undefined;
 			choose('Select', { kind: 'Select' }, false);
-		} else if (!current.moved) clickAt(current.world, current.atom, current.bond, current.block);
-		else if (tool.kind === 'Select' && !band && current.blockOrigin) land(current);
+		} else if (!current.moved || !['Select', 'Bond', 'Atom'].includes(tool.kind)) {
+			// (a ring, a charge, the eraser: a hand that moved a little still clicked)
+			clickAt(current.world, current.atom, current.bond, current.block);
+		}
+		else if (tool.kind === 'Select' && !band && current.blockOrigin) land(current, event.ctrlKey || event.metaKey);
 		else if (tool.kind === 'Select' && band) {
 			const from = { x: Math.min(band.from.x, band.to.x), y: Math.min(band.from.y, band.to.y) };
 			const to = { x: Math.max(band.from.x, band.to.x), y: Math.max(band.from.y, band.to.y) };
@@ -2024,7 +2290,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			blockSelection = new Set(
 				everyBlock()
 					.filter(({ block }) => {
-						if (!isPlaced(block)) return false;
+						if (!isPlaced(block) || block.fixed) return false;
 						if (block.type === 'Arrow') {
 							const curve = arrowGeometry(block);
 							return curve ? inside(bezierPoint(curve, 0.5)) : false;
@@ -2052,6 +2318,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		if (press) return;
 		const lit = lastSnapKey !== '';
 		pointerWorld = undefined;
+		ghostRing();
 		if (hover.atom || hover.bond || lit) {
 			hover = {};
 			render();
@@ -2069,6 +2336,8 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	svg.addEventListener(
 		'wheel',
 		(event) => {
+			// over the Board itself: the page scrolls, or the canvas moves
+			if (place) return;
 			event.preventDefault();
 			closeInline(true);
 			if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
@@ -2089,7 +2358,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	source.addEventListener('input', () => {
 		const before = snapshot();
 		if (boardMode) {
-			const read = readBoardText(source.value, metric);
+			const read = option.one && !/^\s*Board\b/.test(source.value) ? oneStructureBoard(source.value, new Map(), metric) : readBoardText(source.value, metric);
 			if (!read) {
 				notice = 'The text has to be one Board: a line "Board:" with its blocks indented under it.';
 				render();
@@ -2129,7 +2398,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	/** Shows a group's tools beside its button (above it when the bar runs along the bottom). */
 	function openFlyout(group: ToolGroup): void {
 		closeMenu();
-		const button = dialog.querySelector<HTMLElement>(`[data-group="${group.id}"]`)!;
+		const button = control.querySelector<HTMLElement>(`[data-group="${group.id}"]`)!;
 		flyout.innerHTML = group.memberList
 			.map((member) => `<button type="button" role="menuitem" data-member="${member.id}" title="${escapeXml(member.title)}"${member.id === toolId ? ' class="active"' : ''}>${member.icon}<span>${escapeXml(member.title.split(/[:(]/)[0]!.trim())}</span></button>`)
 			.join('');
@@ -2150,11 +2419,14 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		const main = flyout.parentElement!.getBoundingClientRect();
 		const rect = button.getBoundingClientRect();
 		const row = getComputedStyle(button.parentElement!).flexDirection === 'row';
-		flyout.style.left = `${number(Math.max(4, Math.min((row ? rect.left : rect.right + 6) - main.left, main.width - flyout.offsetWidth - 4)))}px`;
-		flyout.style.top = `${number(row ? Math.max(4, rect.top - main.top - flyout.offsetHeight - 6) : Math.max(4, Math.min(rect.top - main.top, main.height - flyout.offsetHeight - 4)))}px`;
+		// beside the button, on the side of it that has the room (the bar may be at any side of the page)
+		const beside = rect.right + 6 + flyout.offsetWidth < main.right ? rect.right + 6 : rect.left - 6 - flyout.offsetWidth;
+		const over = rect.top - 6 - flyout.offsetHeight > main.top ? rect.top - 6 - flyout.offsetHeight : rect.bottom + 6;
+		flyout.style.left = `${number(Math.max(4, Math.min((row ? rect.left : beside) - main.left, main.width - flyout.offsetWidth - 4)))}px`;
+		flyout.style.top = `${number(Math.max(4, Math.min((row ? over : rect.top) - main.top, main.height - flyout.offsetHeight - 4)))}px`;
 	}
 
-	for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-group]')) {
+	for (const button of control.querySelectorAll<HTMLButtonElement>('[data-group]')) {
 		const group = groupList.find((item): item is ToolGroup => item !== 'Separator' && item.id === button.dataset.group)!;
 		let held: number | undefined;
 		let opened = false;
@@ -2189,7 +2461,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	function choose(id: string, next: Tool, draw = true): void {
 		if (id === 'Color' && next.kind === 'Color' && next.color === '') {
 			// first the color (each click on the button asks again), then the tool paints with it
-			const button = dialog.querySelector<HTMLElement>('[data-group="Color"]');
+			const button = control.querySelector<HTMLElement>('[data-group="Color"]');
 			const rect = button?.getBoundingClientRect();
 			pickColor({ x: rect ? rect.right + 6 : 80, y: rect ? rect.top : 80 }, tool.kind === 'Color' && tool.color.startsWith('#') ? tool.color : undefined, (color) => {
 				// None: the pen draws in the text color again
@@ -2214,7 +2486,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		if (group) {
 			groupChoice.set(group.id, id);
 			const member = group.memberList.find((entry) => entry.id === id)!;
-			const button = dialog.querySelector<HTMLElement>(`[data-group="${group.id}"]`);
+			const button = control.querySelector<HTMLElement>(`[data-group="${group.id}"]`);
 			if (button) {
 				// a color of your own shows as itself
 				const own = next.kind === 'Color' && next.color !== '' ? (option.resolveColor?.(next.color) ?? normalizeHex(next.color)) : undefined;
@@ -2238,7 +2510,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			else choose(`Label:${text}`, { kind: 'Atom', element: '', label: text });
 		});
 	}
-	for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-element]')) {
+	for (const button of control.querySelectorAll<HTMLButtonElement>('[data-element]')) {
 		button.addEventListener('click', () => {
 			const element = button.dataset.element!;
 			if (element === 'Other') {
@@ -2258,9 +2530,11 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		document.removeEventListener('keydown', onKey, true);
 		resizeObserver?.disconnect();
 		backdrop.remove();
-		if (save) {
+		stage.remove();
+		bar.remove();
+		if (save && !place) {
 			const text = currentText();
-			if (!boardMode || option.board!.changed || text !== startText) option.onDone(text);
+			if (!boardMode || text !== startText) option.onDone(text);
 		}
 		option.onClose?.();
 	};
@@ -2286,7 +2560,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 	dialog.querySelector('[data-action="Cancel"]')!.addEventListener('click', () => close(false));
 	dialog.querySelector('[data-action="Done"]')!.addEventListener('click', () => close(true));
 	backdrop.addEventListener('pointerdown', (event) => {
-		if (event.target === backdrop && !dirty && currentText() === startText && !option.board?.changed) close(false);
+		if (event.target === backdrop && !dirty && currentText() === startText) close(false);
 	});
 
 	/** Picks a tool of this mode by its id; false when there is no such tool here. */
@@ -2302,19 +2576,19 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 		if (pickTool(tool)) render();
 	});
 
-	const onKey = (event: KeyboardEvent): void => {
+	const onKey = (event: KeyboardEvent): boolean => {
 		const target = event.target as HTMLElement;
 		const primary = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? event.metaKey : event.ctrlKey;
 		if (target === source) {
 			// typing stays in the text; Esc goes back to the drawing, Ctrl+Enter is Done
 			if (event.key === 'Escape') svg.focus({ preventScroll: true });
 			else if (event.key === 'Enter' && primary) close(true);
-			else return;
+			else return false;
 			event.preventDefault();
 			event.stopPropagation();
-			return;
+			return true;
 		}
-		if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+		if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return false;
 		let used = true;
 		if (event.key === 'Escape') {
 			// one step at a time: a menu, then what is picked, then the tool
@@ -2324,8 +2598,10 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			else if (selection.size > 0 || blockSelection.size > 0) {
 				selection = new Set();
 				blockSelection = new Set();
-			} else close(false);
-		} else if (event.key === 'Enter') close(true);
+			} else if (place) used = false;
+			else close(false);
+		} else if (place && (event.key === 'Enter' || historyForKey(event, primary))) used = false;
+		else if (event.key === 'Enter') close(true);
 		else if (historyForKey(event, primary)) history(historyForKey(event, primary)!);
 		else if (event.key === 'Delete' || event.key === 'Backspace') {
 			if (!removeSelection()) {
@@ -2338,7 +2614,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 				} else used = false;
 				hover = {};
 			}
-		} else if (chemistry && !primary && !event.altKey && hover.atom && hotkeyElement[event.key.toLowerCase()]) {
+		} else if (!primary && !event.altKey && hover.atom && hotkeyElement[event.key.toLowerCase()]) {
 			edit();
 			setElement(hover.atom, hotkeyElement[event.key.toLowerCase()]!);
 		} else if (!primary && hover.atom && (event.key === '+' || event.key === '-')) {
@@ -2348,7 +2624,7 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			edit();
 			hover.bond.order = Number(event.key) as 1 | 2 | 3;
 			hover.bond.stereo = 'None';
-		} else if (!primary && !event.altKey && pickTool(toolForKey(event))) {
+		} else if (!primary && !event.altKey && !hiddenInPlace(toolForKey(event)) && pickTool(toolForKey(event))) {
 			// a key that picks a tool (nothing to do on what the pointer is over)
 		} else used = false;
 		if (used) {
@@ -2356,13 +2632,54 @@ export function openStructureEditor(option: StructureEditorOption): () => void {
 			event.stopPropagation();
 			if (!closed) render();
 		}
+		return used;
 	};
-	document.addEventListener('keydown', onKey, true);
+	// on the Board itself, the bar asks (it hears keys first)
+	if (!place) document.addEventListener('keydown', onKey, true);
 
 	const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => render()) : undefined;
-	resizeObserver?.observe(svg);
-	fit();
-	render();
+	if (place) follow();
+	else {
+		resizeObserver?.observe(svg);
+		fit();
+		render();
+	}
 	svg.focus({ preventScroll: true });
-	return () => close(false);
+	const cancel = (): void => {
+		window.clearTimeout(longPressTimer);
+		press = undefined;
+		preview = undefined;
+		arrowPreview = undefined;
+		band = undefined;
+		labelShift = undefined;
+		fingerMap.clear();
+		render();
+	};
+	return {
+		close: (save = false) => close(save),
+		bar,
+		follow,
+		reload(itemList) {
+			board = readBoard(option.board?.property ?? new Map(), itemList);
+			graph = board.graph;
+			knownSet = idSetOf();
+			selection = new Set();
+			blockSelection = new Set();
+			hover = {};
+			dirty = false;
+			render();
+		},
+		key: onKey,
+		press: (event) => void svg.dispatchEvent(new PointerEvent(event.type, event)),
+		cancel,
+		choose: (id) => void pickTool(id),
+		tool: () => toolId,
+		click(at) {
+			const world = toWorld(at.x, at.y);
+			const hit = hitTest(world);
+			clickAt(world, hit.atom, hit.bond, hit.block);
+			render();
+			return Boolean(hit.atom ?? hit.bond ?? hit.block);
+		},
+	};
 }

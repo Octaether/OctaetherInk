@@ -3,13 +3,13 @@
 
 import { applyHeader, applyRibbon, applyThemeOption } from './theme-button';
 import { applyThemeVariable, choiceTokenMap, classicLayout, clearThemeVariable, layoutChoice, pictureUrl, sanitizeTokenValue } from '@octaether/core-render';
-import { t, tr, normalizeHex, type ThemeLibrary, themeLibraryExtension } from '@octaether/core-sdk';
+import { t, tr, normalizeHex, readStoredJson, storageOf, type ThemeLibrary, themeLibraryExtension } from '@octaether/core-sdk';
 import { layoutGrid } from './layout-grid';
 import { applyTabLook } from './favicon';
 import { bestFuzzyScore, openPicker } from './palette';
 import { canBend } from './platform';
 import { toast } from './ui';
-import { defaultThemeName, themeSetting } from './setting-definition';
+import { defaultThemeName, dockPlaceKey, themeSetting } from './setting-definition';
 import { holdsMode, modeMoved, themeChoiceOf } from './migration';
 import type { AppContext } from './app-context';
 
@@ -135,6 +135,9 @@ export function installChromeTheme(app: AppContext): ChromeThemeApi {
 			const value = theme.layout?.[key] ?? classicLayout[key]!;
 			document.documentElement.setAttribute(`data-oi-${key.toLowerCase()}`, choiceList.includes(value) ? value : choiceList[0]!);
 		}
+		// where you moved the dock to in this theme, over the theme's own place
+		const dock = readStoredJson<Record<string, string>>(storageOf({ extension: (name: string) => registry.extension(name) }), dockPlaceKey, {})[theme.name];
+		if (typeof dock === 'string' && layoutChoice.DockSide!.includes(dock)) document.documentElement.dataset.oiDockside = dock;
 		// where the ribbon and the sidebar sit: the window's grid (layout.css)
 		const grid = layoutGrid(document.documentElement.dataset.oiRibbon ?? 'Left', document.documentElement.dataset.oiSidebar ?? 'Left', { ribbon: 'auto', sidebar: 'auto', main: 'minmax(0, 1fr)' });
 		document.documentElement.style.setProperty('--oi-app-columns', grid.columns);

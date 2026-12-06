@@ -22,7 +22,7 @@ Property:
 
 - Add one with **+ Add property** under the name, with `/property` where you are writing, or with `Ctrl+;`.
 - It is a block like any other, so it can sit anywhere: drag its ⋮⋮ handle to move it, even into a callout or a column. Tags and search find it wherever it is.
-- Each field has a type: Text, List, Number, Checkbox, Date, or Date & time. Click its icon to change the type, and drag the icon to move the field.
+- Each field has a type: Text, List, Number, Checkbox, Date, or Date & time. Click its icon to change the type. `Alt` + drag moves the field, as it moves any block: within the block, or out of it to make a Property block of its own. `Shift` + click icons to move several.
 - Tags are pills: click one to edit it, drag it to move it, and press **+** to add one. `Enter` or a comma starts the next.
 - The fields are plain `Key: value` lines in the basic types of YAML, so other tools can read them.
 

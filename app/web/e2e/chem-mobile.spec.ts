@@ -46,6 +46,7 @@ test('on a phone: a held block drags its arrow along on a Board shrunk to fit, a
 
 	// the drawing tool: Other is in the Elements group, and asks in the tool's own popover
 	await board.locator('.oi-board-edit').click();
+	await page.locator('.oi-tool-bar [data-tool="Chem"]').click();
 	await page.locator('.oi-draw-molecule').waitFor();
 	const group = page.locator('[data-group="Element"]');
 	await group.click();

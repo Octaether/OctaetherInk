@@ -2,7 +2,7 @@
 import { NoteModel } from '@octaether/core-model';
 import { Registry, RenderHost, ThemeRegistry } from '@octaether/core-render';
 import { textModule } from '@octaether/module-text';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
 	convert,
 	dateTimeInput,
@@ -63,6 +63,14 @@ describe('Property body', () => {
 });
 
 describe('Property block', () => {
+	// (its view is loaded with the first Property block)
+	beforeAll(async () => {
+		const registry = new Registry();
+		registry.add(propertyModule, true);
+		new RenderHost(document.createElement('div'), registry, new ThemeRegistry()).mount(NoteModel.fromText('Property:\n\tA: 1\n', registry.formatOption()));
+		await import('../src/view');
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	});
 	function mount(text: string) {
 		document.body.innerHTML = '<div id="note"></div>';
 		const registry = new Registry();
@@ -106,7 +114,12 @@ describe('Property block', () => {
 
 	it('adds a property of a chosen type from the form', () => {
 		const { model, frame } = mount('Property:\n');
-		// an empty block opens with the form
+		// an empty one waits, its name shown; its button opens the form, and Cancel leaves the block
+		expect(frame.querySelector('.oi-property-form')).toBeNull();
+		frame.querySelector<HTMLElement>('.oi-property-add')!.click();
+		frame.querySelector<HTMLElement>('[data-action="AddCancel"]')!.click();
+		expect(model.serialize()).toBe('Property:\n');
+		frame.querySelector<HTMLElement>('.oi-property-add')!.click();
 		const name = frame.querySelector<HTMLInputElement>('.oi-property-new')!;
 		name.value = 'Due';
 		name.dispatchEvent(new Event('input', { bubbles: true }));
@@ -133,7 +146,7 @@ describe('Property block', () => {
 		key.dispatchEvent(new Event('change', { bubbles: true }));
 		expect(model.serialize()).toBe('Property:\n\tClass: CHEM 2310\n\tDone: True\n');
 		frame.querySelector<HTMLElement>('.oi-property-row[data-key="Class"] .oi-property-kind')!.click();
-		frame.querySelector<HTMLElement>('[data-kind-choice="List"]')!.click();
+		document.querySelector<HTMLElement>('[data-kind-choice="List"]')!.click();
 		expect(model.serialize()).toBe('Property:\n\tClass: [CHEM 2310]\n\tDone: True\n');
 	});
 

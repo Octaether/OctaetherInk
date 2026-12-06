@@ -116,16 +116,21 @@ export function installNoteTarget(app: AppContext) {
 		const type = key ? note.get(key)?.type : undefined;
 		/** Under a block; when closing its editor dropped it (an empty line), where it was. */
 		const insertUnder = (anchor: string | undefined, text: string): boolean => {
-			let parentKey: string | null = null;
-			let afterKey: string | null = note.document.itemList.at(-1)?.key ?? null;
-			if (anchor && note.get(anchor)) {
-				const place = note.placeOf(anchor);
-				const fallback = place.list[place.index - 1]?.key ?? null;
-				app.session.close();
-				parentKey = place.parentKey;
-				afterKey = note.get(anchor) ? anchor : fallback;
-			} else app.session.close();
-			show(insertTemplate(note, parentKey, afterKey, text)[0]);
+			const node = anchor === undefined ? undefined : note.get(anchor);
+			const place = node && note.placeOf(node.key);
+			const above = place ? (place.list[place.index - 1]?.key ?? null) : (note.document.itemList.at(-1)?.key ?? null);
+			// an empty line being written in: the answer takes its place, with the space above it
+			const blank = node?.type === 'Text' && node.implicit && node.body.trim() === '' && node.childList.length === 0 ? node.key : undefined;
+			if (!blank) app.session.close();
+			let made: string | undefined;
+			note.transact(() => {
+				made = insertTemplate(note, place?.parentKey ?? null, node && note.get(node.key) ? node.key : above, text)[0];
+				if (!blank) return;
+				if (made) note.setSpace(made, note.spaceOf(blank));
+				note.delete(blank);
+			});
+			if (blank) app.session.close();
+			show(made);
 			return true;
 		};
 		const make = (made: NoteScope): NoteTarget => ({

@@ -1,16 +1,22 @@
 {
 	"name": "@octaether/module-board",
-	"version": "1.2.1",
+	"version": "1.5.0",
 	"private": true,
 	"description": "OI Board module: blocks placed freely by X and Y, and Arrow blocks between named points",
 	"license": "MIT",
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./tool": "./src/tool.ts",
+		"./bound": "./src/bound.ts",
+		"./document": "./src/document.ts",
+		"./pptx": "./src/pptx.ts"
 	},
 	"dependencies": {
 		"@octaether/core-format": "*",
-		"@octaether/core-sdk": "*"
+		"@octaether/core-model": "*",
+		"@octaether/core-sdk": "*",
+		"pdfjs-dist": "6.5.438"
 	}
 }

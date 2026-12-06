@@ -61,6 +61,8 @@ function draw(frame: HTMLElement, body: string, context: RenderContext): void {
 
 const markdownBlockType: BlockTypeDefinition = {
 	name: 'Markdown',
+	textBody: true,
+	emptyName: true,
 	content: 'Raw',
 	guide: () => import('./guide').then((module) => module.markdownGuide),
 	render: {

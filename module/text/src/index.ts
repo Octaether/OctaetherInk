@@ -98,6 +98,8 @@ function textTokenSample(): string {
 
 const textBlockType: BlockTypeDefinition = {
 	name: 'Text',
+	textBody: true,
+	emptyName: 'Fixed',
 	// a line of markup for other blocks (a table's Text column): drawn as a paragraph's line is
 	inlineMarkup: (text, option, offset) => renderInline(text, option, offset),
 	// its parts a theme's CSS may name (Hook 1)

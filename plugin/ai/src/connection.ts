@@ -17,6 +17,8 @@ export interface Provider {
 	baseUrl: string;
 	/** The model a new connection starts with ('' = pick one from the provider's list). */
 	model: string;
+	/** A small one that reads a picture well (Ink's Convert); none: the connection's own. */
+	readModel?: string;
 	/** Where you make a key. */
 	keyUrl?: string;
 	/** Runs on this computer: no key, and the address can be changed. */
@@ -27,7 +29,7 @@ export interface Provider {
 }
 
 export const providerList: readonly Provider[] = [
-	{ name: 'Anthropic', title: 'Anthropic (Claude)', protocol: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-opus-5-5', keyUrl: 'https://platform.claude.com/settings/keys' },
+	{ name: 'Anthropic', title: 'Anthropic (Claude)', protocol: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-opus-5-5', readModel: 'claude-haiku-5-5', keyUrl: 'https://platform.claude.com/settings/keys' },
 	{ name: 'OpenAI', title: 'OpenAI', protocol: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: '', keyUrl: 'https://platform.openai.com/api-keys' },
 	{ name: 'Gemini', title: 'Google Gemini', protocol: 'OpenAI', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '', keyUrl: 'https://aistudio.google.com/apikey' },
 	{ name: 'DeepSeek', title: 'DeepSeek', protocol: 'OpenAI', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-pro', keyUrl: 'https://platform.deepseek.com/api_keys' },
@@ -65,6 +67,8 @@ export interface Connection {
 	/** The most the model writes in one answer, when the provider said so. */
 	outputLimit?: number;
 	effort?: Effort;
+	/** The model Ink's Convert reads handwriting with ('' : the same one; not chosen: the provider's small one). */
+	readModel?: string;
 	/** What List models gave last, to switch models without asking again. */
 	modelList?: ModelEntry[];
 	/** Models that refused an effort setting (asked once, then left without). */
@@ -111,6 +115,7 @@ function readStored(): { current: string; map: Map<string, Connection> } {
 				baseUrl: (provider.local || provider.custom) && typeof item.baseUrl === 'string' ? item.baseUrl : provider.baseUrl,
 				...(typeof item.outputLimit === 'number' ? { outputLimit: item.outputLimit } : {}),
 				...(effortList.includes(item.effort as Effort) ? { effort: item.effort as Effort } : {}),
+				...(typeof item.readModel === 'string' ? { readModel: item.readModel } : {}),
 				...(Array.isArray(item.modelList) ? { modelList: item.modelList.filter((model): model is ModelEntry => typeof model?.id === 'string').map((model) => ({ id: model.id, title: typeof model.title === 'string' ? model.title : model.id, ...(typeof model.outputLimit === 'number' ? { outputLimit: model.outputLimit } : {}) })) } : {}),
 				...(Array.isArray(item.noEffortList) ? { noEffortList: item.noEffortList.filter((model): model is string => typeof model === 'string') } : {}),
 			});
@@ -141,6 +146,14 @@ export function currentConnection(): Connection | undefined {
 	const { current, map } = readStored();
 	const connection = map.get(current);
 	return connection && isReady(connection) ? connection : undefined;
+}
+
+/** The connection as a picture is read with it: the model chosen for that, at its own effort. */
+export function readConnection(): Connection | undefined {
+	const connection = currentConnection();
+	const model = connection && (connection.readModel ?? providerOf(connection.provider).readModel);
+	if (!connection || !model || model === connection.model) return connection;
+	return { ...connection, model, effort: 'Default', outputLimit: connection.modelList?.find((item) => item.id === model)?.outputLimit };
 }
 
 /** The provider chosen last, ready or not. */

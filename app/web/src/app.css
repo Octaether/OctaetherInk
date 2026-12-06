@@ -1019,6 +1019,7 @@ body[data-view='Read'] .page {
 /* an empty note's page layout: a document or a wall of cards */
 .note-head-layout {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
 	margin-top: 10px;
@@ -1524,6 +1525,33 @@ body.oi-inner-dragging .hover-box {
 	font-size: var(--app-note-size, 16px);
 }
 
+/* a PDF or slides on their own: their pages, and a way to write on them */
+.file-view-pages .file-view-data-note {
+	max-width: var(--oi-page-width, 820px);
+	margin: 0 auto;
+}
+
+.file-view-pages-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	max-width: var(--oi-page-width, 820px);
+	margin: 0 auto 12px;
+	color: var(--oi-color-text-muted);
+}
+
+.file-view-write {
+	height: 30px;
+	padding: 0 14px;
+	border: 1px solid var(--oi-color-accent);
+	border-radius: var(--oi-radius-control, 6px);
+	background: var(--oi-color-accent);
+	color: var(--oi-color-background);
+	font: 500 13px/1 var(--oi-font-body);
+	cursor: pointer;
+}
+
 /* a long note: blocks far off screen are not laid out or painted until they come near (the browser
    keeps the size each was last drawn at); what they draw past their edge, a little, still shows. Not a
    Board: its arrows measure the blocks on it, which a skipped block can't give */
@@ -1545,6 +1573,54 @@ body.oi-inner-dragging .hover-box {
 .page.wide,
 .page.readable.wide {
 	max-width: 1400px;
+}
+
+/* the page is a canvas: its name and what can be added under it stand small at the top left, over it */
+.page[data-oi-canvas] > .note-head {
+	position: absolute;
+	top: 10px;
+	left: 14px;
+	z-index: 6;
+	width: max-content;
+	max-width: min(520px, calc(100% - 180px));
+	margin: 0;
+	pointer-events: none;
+}
+
+.page[data-oi-canvas] > .note-head > * {
+	pointer-events: auto;
+}
+
+.page[data-oi-canvas] .inline-title {
+	width: 100%;
+	min-width: 260px;
+	margin: 0 0 4px;
+	font-size: 1.05em;
+	text-align: start;
+}
+
+.page[data-oi-canvas] .note-head-action {
+	margin: 0;
+}
+
+/* what stands over the canvas has the page's own ground: its dots don't show through */
+.page[data-oi-canvas] :is(.layout-choice, .note-head-add) {
+	background: var(--oi-color-background);
+}
+
+.page[data-oi-canvas] .layout-choice.active {
+	background: linear-gradient(var(--oi-color-accent-soft), var(--oi-color-accent-soft)), var(--oi-color-background);
+}
+
+/* while a tool draws, the page is paper: nothing lights up under the pointer */
+html[data-oi-tool]:not([data-oi-tool='Select']) :is(#gutter, .hover-box:not(.hover-box-strong, .oi-tool-where), .hover-character) {
+	display: none !important;
+}
+
+/* text dragged near an arrow goes along it */
+#note .oi-frame.oi-arrow-near > .oi-content {
+	color: var(--oi-color-accent);
+	filter: drop-shadow(0 0 2px var(--oi-color-accent));
 }
 
 /* a block moving on its Board: the block itself, over the others */
@@ -2797,6 +2873,11 @@ mark.s-find-current span {
 	pointer-events: none;
 }
 
+/* the Board's tools are at the bottom: above them */
+html[data-oi-tool-dock='Bottom'] .toast-stack {
+	bottom: 132px;
+}
+
 .toast {
 	padding: 9px 16px;
 	border-radius: var(--oi-radius-menu, 8px);
@@ -3881,6 +3962,27 @@ mark.s-find-current span {
 
 .pane-note > .oi-note {
 	font-size: var(--app-note-size, 16px);
+}
+
+/* a canvas in a pane without the focus: the whole pane is its window, the name over it */
+.pane-page:has(> .pane-note[data-oi-canvas]) {
+	position: relative;
+	box-sizing: border-box;
+	height: 100%;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+.pane-page:has(> .pane-note[data-oi-canvas]) > .pane-note-title {
+	position: absolute;
+	top: 10px;
+	left: 14px;
+	z-index: 1;
+	width: max-content;
+	margin: 0;
+	font-size: 1.05em;
 }
 
 .page.readable:not(.wide) .pane-note > .oi-note > .oi-frame.oi-wide {

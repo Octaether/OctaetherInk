@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { PropertyMap } from '@octaether/core-format';
-import type { BoardItem } from '@octaether/core-sdk';
+import type { BoardItem } from '../src/drawing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openStructureEditor } from '../src/editor';
 
@@ -63,6 +63,33 @@ describe('drawing tool on one structure', () => {
 	});
 });
 
+describe('a bond drawn over a bond', () => {
+	const drag = (svg: SVGSVGElement, from: { x: number; y: number }, to: { x: number; y: number }): void => {
+		svg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, buttons: 1, clientX: from.x, clientY: from.y, pointerId: 1, bubbles: true }));
+		svg.dispatchEvent(new PointerEvent('pointermove', { buttons: 1, clientX: to.x, clientY: to.y, pointerId: 1, bubbles: true }));
+		svg.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: to.x, clientY: to.y, pointerId: 1, bubbles: true }));
+	};
+
+	it('makes a single bond double, a double one triple; another tool makes it its own', () => {
+		openStructureEditor({ body: 'C@a -0@b C', onDone: () => {} });
+		const svg = canvas();
+		const line = svg.querySelector('.oi-draw-molecule [data-bond]')!;
+		expect(line).not.toBeNull();
+		// the two atoms: a bond of 38 px at the start, in the middle of the 200 × 200 canvas
+		const from = { x: 81, y: 100 };
+		const to = { x: 119, y: 100 };
+		drag(svg, from, to);
+		expect(source().value).toContain('=0');
+		// not quite along it, and not to its end: still that bond
+		drag(svg, to, { x: from.x + 12, y: from.y + 3 });
+		expect(source().value).toContain('#0');
+		document.querySelector<HTMLButtonElement>('[data-group="Bond"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+		document.querySelector<HTMLButtonElement>('.oi-draw-flyout [data-member="Wedge"]')!.click();
+		drag(svg, from, to);
+		expect(source().value).toMatch(/[<>]0/);
+	});
+});
+
 describe('drawing tool on a Board', () => {
 	const board = (): { property: PropertyMap; itemList: BoardItem[] } => ({
 		property: new Map(),
@@ -78,7 +105,7 @@ describe('drawing tool on a Board', () => {
 	it('draws every block: structures and arrows on the canvas, text over it', () => {
 		const result: string[] = [];
 		openStructureEditor({ board: board(), renderBlock: (_type, body) => `<p>${body}</p>`, onDone: (text) => result.push(text) });
-		expect(document.querySelector('.oi-draw-title')!.textContent).toBe('Board');
+		expect(document.querySelector('.oi-draw-title')!.textContent).toBe('Chemistry');
 		expect(document.querySelectorAll('.oi-draw-tool [data-group="Arrow"], .oi-draw-tool [data-group="Text"]')).toHaveLength(2);
 		expect(canvas().querySelectorAll('.oi-arrow-shape')).toHaveLength(2);
 		expect([...document.querySelectorAll('.oi-draw-layer [data-block]')].map((element) => element.textContent)).toEqual(['backside attack', 'slow']);
@@ -86,16 +113,6 @@ describe('drawing tool on a Board', () => {
 		// untouched, Done changes nothing in the note
 		button('Done').click();
 		expect(result).toEqual([]);
-	});
-
-	it('writes a new Board even untouched (a chemfig block turned into one), with its notice shown', () => {
-		const result: string[] = [];
-		openStructureEditor({ board: { ...board(), notice: 'Now a Board', changed: true }, onDone: (text) => result.push(text) });
-		expect(document.querySelector('.oi-draw-text')!.textContent).toBe('Now a Board');
-		button('Done').click();
-		expect(result).toHaveLength(1);
-		expect(result[0]).toContain('\tChem {X: 120, Y: 0}: C@c -0@cb Br@br');
-		expect(result[0]).toContain('\tArrow {From: o.lp, To: c}:');
 	});
 
 	it('reads the Board from its text, and Clear empties it', () => {
@@ -218,7 +235,7 @@ describe('drawing tool on a Board', () => {
 		const angleOf = (alt: boolean): number => {
 			document.body.innerHTML = '';
 			const result: string[] = [];
-			openStructureEditor({ board: { property: new Map(), itemList: [] }, chemistry: false, onDone: (text) => result.push(text) });
+			openStructureEditor({ board: { property: new Map(), itemList: [] }, onDone: (text) => result.push(text) });
 			// the straight arrow: the second of the arrow group
 			const arrow = document.querySelector<HTMLButtonElement>('[data-group="Arrow"]')!;
 			arrow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
@@ -337,17 +354,6 @@ describe('drawing tool on a Board', () => {
 		// nothing there: nothing lit
 		move({ x: 199, y: 5 });
 		expect(svg.querySelectorAll('line[opacity="0.32"], circle[fill-opacity="0.16"]')).toHaveLength(0);
-	});
-
-	it('edits a plain Board without chemistry: arrows, text, and no elements, bonds, or Color without the Palette', () => {
-		openStructureEditor({ board: { property: new Map(), itemList: [{ type: 'Text', property: new Map([['X', 0], ['Y', 0]]), body: 'Idea', childList: [] }] }, chemistry: false, onDone: () => {} });
-		const groupList = [...document.querySelectorAll<HTMLElement>('[data-group]')].map((element) => element.dataset.group);
-		expect(groupList).toEqual(['Select', 'Erase', 'Arrow', 'Text']);
-		expect(document.querySelector<HTMLElement>('.oi-draw-element')!.hidden).toBe(true);
-		// the arrow group: curved and straight only
-		const arrow = document.querySelector<HTMLButtonElement>('[data-group="Arrow"]')!;
-		arrow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
-		expect([...document.querySelectorAll<HTMLElement>('.oi-draw-flyout [data-member]')].map((element) => element.dataset.member)).toEqual(['Curved', 'Reaction']);
 	});
 
 	it('picks tools by key: the defaults, or your own keys from the app, shown in the titles', () => {

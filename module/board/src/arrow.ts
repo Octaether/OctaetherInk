@@ -3,6 +3,7 @@
 //
 //   Kind  Single (a full head)  Fishhook (half a head: one electron)  Equilibrium (two harpoons, ⇌)
 //         Retro (a hollow double arrow, ⇒)  NoReaction (crossed through)  Line (no head)
+//   Tip   Filled (a dart), Open (two lines)
 //   Curve degrees the arrow bows to the left of where it goes (negative: to the right)
 
 export interface Point {
@@ -25,8 +26,12 @@ export interface ArrowCurve {
 export interface ArrowStyle {
 	kind: ArrowKind;
 	head: ArrowHead;
+	/** How its heads are drawn: a filled dart, or two lines. */
+	tip?: 'Filled' | 'Open';
 	/** 1em in px. */
 	size: number;
+	/** Between shapes: as strong as their edges, with a head to match (chemistry's are as fine as its bonds). */
+	bold?: boolean;
 	dash?: 'Dashed' | 'Dotted';
 	/** A safe CSS color (already resolved), or undefined for the text color. */
 	color?: string;
@@ -39,6 +44,8 @@ export function readKind(value: unknown): ArrowKind {
 export function readHead(value: unknown): ArrowHead {
 	return value === 'Start' || value === 'Both' ? value : 'End';
 }
+
+export const readTip = (value: unknown): 'Filled' | 'Open' => (value === 'Open' ? 'Open' : 'Filled');
 
 /** Rotates a vector by `degree` to the left as seen on screen (y down). */
 function turnLeft(vector: Point, degree: number): Point {
@@ -241,21 +248,23 @@ export const headLength = 0.4;
 export const headWidth = 0.15;
 export const barbLength = 0.46;
 export const barbWidth = 0.21;
+const lineHead = 0.46;
 
 /**
  * An arrowhead's markup at `tip`, pointing away from `back`: a whole dart (Pair), one barb (Half: a fishhook or a
- * harpoon) on the left of where it goes (`side` -1: the right), or an open V (a retrosynthesis arrow). `size` is 1em.
+ * harpoon) on the left of where it goes (`side` -1: the right), or an open V (Open: a retrosynthesis arrow's, wide;
+ * Line: any arrow with `Tip: Open`). `size` is 1em.
  */
-export function headShape(tip: Point, back: Point, kind: 'Pair' | 'Half' | 'Open', size: number, side = 1): string {
+export function headShape(tip: Point, back: Point, kind: 'Pair' | 'Half' | 'Open' | 'Line', size: number, side = 1): string {
 	const length = Math.hypot(tip.x - back.x, tip.y - back.y) || 1;
 	const ux = (tip.x - back.x) / length;
 	const uy = (tip.y - back.y) / length;
-	const long = (kind === 'Half' ? barbLength : headLength) * size;
-	const wide = (kind === 'Half' ? barbWidth : kind === 'Open' ? 0.29 : headWidth) * size;
+	const long = (kind === 'Half' ? barbLength : kind === 'Line' ? lineHead : headLength) * size;
+	const wide = (kind === 'Half' ? barbWidth : kind === 'Open' ? 0.29 : kind === 'Line' ? lineHead * 0.62 : headWidth) * size;
 	const base = { x: tip.x - ux * long, y: tip.y - uy * long };
 	const left = { x: base.x + uy * wide, y: base.y - ux * wide };
 	const right = { x: base.x - uy * wide, y: base.y + ux * wide };
-	if (kind === 'Open') return `<path d="M ${number(left.x)} ${number(left.y)} L ${number(tip.x)} ${number(tip.y)} L ${number(right.x)} ${number(right.y)}" fill="none"/>`;
+	if (kind === 'Open' || kind === 'Line') return `<path d="M ${number(left.x)} ${number(left.y)} L ${number(tip.x)} ${number(tip.y)} L ${number(right.x)} ${number(right.y)}" fill="none" stroke-linejoin="round"/>`;
 	// a whole head is a dart, its back cut in a little; a fishhook is one barb on the left of where it goes
 	const notch = { x: tip.x - ux * long * 0.82, y: tip.y - uy * long * 0.82 };
 	const pointList = kind === 'Pair' ? [tip, left, notch, right] : [tip, side > 0 ? left : right, notch];
@@ -323,6 +332,10 @@ function line(from: Point, to: Point): string {
 	return `<line x1="${number(from.x)}" y1="${number(from.y)}" x2="${number(to.x)}" y2="${number(to.y)}"/>`;
 }
 
+/** How much bigger a bold arrow's head is, and how wide its line (em). */
+export const boldHead = 1.4;
+export const boldLine = 0.092;
+
 /** SVG markup for an arrow (a <g> in the plane's own px; strokes in currentColor). */
 export function arrowMarkup(curve: ArrowCurve, style: ArrowStyle, extra = ''): string {
 	const { size } = style;
@@ -330,7 +343,7 @@ export function arrowMarkup(curve: ArrowCurve, style: ArrowStyle, extra = ''): s
 	const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
 	const normal = { x: (to.y - from.y) / length, y: -(to.x - from.x) / length };
 	const shift = (point: Point, distance: number): Point => ({ x: point.x + normal.x * distance, y: point.y + normal.y * distance });
-	const dash = style.dash === 'Dashed' ? ` stroke-dasharray="${number(0.16 * size)} ${number(0.12 * size)}"` : style.dash === 'Dotted' ? ` stroke-dasharray="0.01 ${number(0.14 * size)}"` : '';
+	const dash = style.dash === 'Dashed' ? ` stroke-dasharray="${number((style.bold ? 0.3 : 0.16) * size)} ${number((style.bold ? 0.24 : 0.12) * size)}"` : style.dash === 'Dotted' ? ` stroke-dasharray="0.01 ${number((style.bold ? 0.22 : 0.14) * size)}"` : '';
 	const color = style.color ? ` style="color: ${style.color.replace(/["<>]/g, '')}"` : '';
 	const partList: string[] = [];
 	if (style.kind === 'Equilibrium') {
@@ -345,14 +358,16 @@ export function arrowMarkup(curve: ArrowCurve, style: ArrowStyle, extra = ''): s
 		partList.push(line(shift(from, 0.08 * size), shift(stop, 0.08 * size)), line(shift(from, -0.08 * size), shift(stop, -0.08 * size)), headShape(to, from, 'Open', size));
 	} else {
 		const headed = style.kind !== 'Line';
-		const inset = (style.kind === 'Fishhook' ? barbLength : headLength) * size * 0.7;
+		const open = style.tip === 'Open' && style.kind !== 'Fishhook';
+		const headSize = style.bold ? size * boldHead : size;
+		const inset = open ? 0 : (style.kind === 'Fishhook' ? barbLength : headLength) * headSize * 0.7;
 		const shaft = trimCurve(curve, headed && style.head !== 'End' ? inset : 0, headed && style.head !== 'Start' ? inset : 0);
 		partList.push(`<path d="M ${number(shaft.from.x)} ${number(shaft.from.y)} C ${number(shaft.control1.x)} ${number(shaft.control1.y)} ${number(shaft.control2.x)} ${number(shaft.control2.y)} ${number(shaft.to.x)} ${number(shaft.to.y)}" fill="none"${dash}/>`);
 		if (headed) {
-			const head = style.kind === 'Fishhook' ? 'Half' : 'Pair';
-			const long = (head === 'Half' ? barbLength : headLength) * size;
-			if (style.head !== 'Start') partList.push(headShape(to, headBack(curve, long, true), head, size));
-			if (style.head !== 'End') partList.push(headShape(from, headBack(curve, long, false), head, size));
+			const head = style.kind === 'Fishhook' ? 'Half' : open ? 'Line' : 'Pair';
+			const long = (head === 'Half' ? barbLength : headLength) * headSize;
+			if (style.head !== 'Start') partList.push(headShape(to, headBack(curve, long, true), head, headSize));
+			if (style.head !== 'End') partList.push(headShape(from, headBack(curve, long, false), head, headSize));
 		}
 		if (style.kind === 'NoReaction') {
 			const middle = bezierPoint(curve, 0.5);
@@ -362,7 +377,7 @@ export function arrowMarkup(curve: ArrowCurve, style: ArrowStyle, extra = ''): s
 			partList.push(line({ x: middle.x - across.x, y: middle.y - across.y }, { x: middle.x + across.x, y: middle.y + across.y }));
 		}
 	}
-	return `<g class="oi-arrow-shape" stroke="currentColor" stroke-width="${number(0.058 * size)}" stroke-linecap="round"${color}${extra}>${partList.join('')}</g>`;
+	return `<g class="oi-arrow-shape" stroke="currentColor" stroke-width="${number((style.bold ? boldLine : 0.058) * size)}" stroke-linecap="round"${color}${extra}>${partList.join('')}</g>`;
 }
 
 /** The way an arrow's Above points: the left of where it goes; a curved arrow's Above is the outside of its bow. */
@@ -380,21 +395,28 @@ export function readAt(value: unknown): number {
 	return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.5;
 }
 
+/** Where words along an arrow stand: over it, under it, or on it (`Center`: the line stops for them). */
+export type LabelSide = 'Above' | 'Below' | 'Center';
+export const readSide = (value: unknown): LabelSide => (value === 'Below' || value === 'Center' ? value : 'Above');
+
 /**
- * Where a block attached to the arrow (`Side: Above` or `Below`, `At` along it) goes: a point next to
+ * Where a block attached to the arrow (`Side: Above`, `Below`, or `Center`, `At` along it) goes: a point next to
  * the arrow, and the CSS translate that puts the block's near edge on it. Above is the left of where the
  * arrow goes (up for an arrow going right); a curved arrow's Above is the outside of its bow. `out` px
- * more keeps blocks on the same side and spot from covering each other.
+ * more keeps blocks on the same side and spot from covering each other. With the block's own size (`box`), its middle
+ * stands straight out from that point of the arrow, just far enough to clear it at any slope.
  */
-export function arrowLabelPlace(curve: ArrowCurve, side: 'Above' | 'Below', size: number, at = 0.5, out = 0): { point: Point; translate: string } {
+export function arrowLabelPlace(curve: ArrowCurve, side: LabelSide, size: number, at = 0.5, out = 0, box?: { width: number; height: number }): { point: Point; translate: string; depth: number } {
 	const on = bezierPoint(curve, at);
+	if (side === 'Center') return { point: on, translate: 'translate(-50%, -50%)', depth: 0 };
 	let normal = aboveNormal(curve, size);
 	if (side === 'Below') normal = { x: -normal.x, y: -normal.y };
-	const gap = 0.14 * size + out;
+	const depth = box ? Math.abs(normal.x) * box.width + Math.abs(normal.y) * box.height : 0;
+	const gap = 0.14 * size + out + depth / 2;
 	const point = { x: on.x + normal.x * gap, y: on.y + normal.y * gap };
 	const translate =
 		Math.abs(normal.y) >= Math.abs(normal.x) ? (normal.y < 0 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)') : normal.x < 0 ? 'translate(-100%, -50%)' : 'translate(0, -50%)';
-	return { point, translate };
+	return { point, translate: box ? 'translate(-50%, -50%)' : translate, depth };
 }
 
 /** The point of an arrow nearest to `point`: how far along (0–1), how far away (px), and on which side. */
