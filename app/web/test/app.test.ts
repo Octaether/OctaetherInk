@@ -131,8 +131,9 @@ describe('web app', () => {
 		expect(document.getElementById('startScreen')!.hidden).toBe(true);
 		expect(document.querySelector<HTMLTextAreaElement>('.inline-title')!.value).toBe('Welcome');
 		expect(tabTitleList()).toEqual(['Welcome']);
-		const pillList = [...frameOfType('Property').querySelectorAll('.oi-pill')].map((pill) => pill.firstChild!.textContent);
-		expect(pillList).toEqual(['Guide', 'Start Here']);
+		// (the Property block's drawing loads the first time one is shown: waited for, a slow machine takes longer)
+		const pillList = (): (string | null)[] => [...frameOfType('Property').querySelectorAll('.oi-pill')].map((pill) => pill.firstChild!.textContent);
+		await vi.waitFor(() => expect(pillList()).toEqual(['Guide', 'Start Here']), { timeout: 5000 });
 		const treeList = [...document.querySelectorAll('.file-tree .tree-item')].map((row) => row.textContent);
 		// the guide in three folders under Welcome: the basics, a note per block, examples
 		for (const name of ['Basic', 'Block', 'Example', 'Welcome']) expect(treeList).toContain(name);
@@ -420,8 +421,8 @@ describe('web app', () => {
 		expect([...document.querySelectorAll('.palette-list .palette-title, .palette-list [role="option"]')].length).toBeGreaterThan(0);
 		type(input, 'Paper');
 		press('Enter', input);
-		await settle();
-		expect(root.dataset.oiTheme).toBe('Paper');
+		// (waited for: a slow machine is still loading the theme)
+		await vi.waitFor(() => expect(root.dataset.oiTheme).toBe('Paper'), { timeout: 5000 });
 		expect(app.setting.get('Theme.Active')).toBe('Paper');
 		// the Theme plugin only adds themes: its page has no theme setting of its own
 		document.querySelector<HTMLButtonElement>('[data-command="Setting.Open"]')!.click();

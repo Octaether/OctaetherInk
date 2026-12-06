@@ -198,8 +198,9 @@ class CalendarView {
 	private linkedFrom: string | undefined;
 	private linkState: 'Loading' | 'Ready' | 'Missing' = 'Ready';
 	private unsubscribeLinked: (() => void) | undefined;
-	/** When a click outside last closed the popover (that click doesn't also make an event). */
-	private closedAt = 0;
+	/** When a click outside last closed the popover (that click doesn't also make an event); never at first, so a click
+	 * in the first half second after the page loads opens one too. */
+	private closedAt = -Infinity;
 	private readonly onOutside = (event: PointerEvent): void => {
 		const target = event.target as Node;
 		if (this.popover && !this.popover.contains(target) && !(target instanceof Element && target.closest('.menu'))) {

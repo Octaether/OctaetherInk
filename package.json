@@ -1,6 +1,6 @@
 {
 	"name": "octaether-ink",
-	"version": "1.5.1",
+	"version": "1.5.2",
 	"private": true,
 	"description": "Octaether Ink (OI): local-first, block-based notes",
 	"license": "MIT",
