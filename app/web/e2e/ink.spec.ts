@@ -195,6 +195,7 @@ test('ink on a paragraph follows its word: typing before it carries it along, Ct
 	await paragraph.scrollIntoViewIfNeeded();
 	const box = (await paragraph.boundingBox())!;
 	await page.keyboard.press('Control+Alt+p');
+	await expect(page.locator('.oi-tool-bar')).toBeVisible();
 	// under "study"
 	await draw(page, [
 		[box.x + 120, box.y + box.height - 2],
@@ -207,19 +208,19 @@ test('ink on a paragraph follows its word: typing before it carries it along, Ct
 	const ink = page.locator('#note > .oi-frame[data-oi-type="Ink"]').last();
 	const before = (await ink.boundingBox())!;
 	expect(Math.abs(before.x - (box.x + 120))).toBeLessThan(6);
-	// the pen off, words typed at the paragraph's start: the underline moves with "study"
+	// the pen off, words typed at the paragraph's start: the underline moves with "study" (waited for, not timed: a
+	// slow machine is still putting the tools away, or redrawing)
 	await page.keyboard.press('Control+Alt+p');
+	await expect(page.locator('.oi-tool-bar')).toBeHidden();
 	await page.mouse.click(box.x + 1, box.y + box.height / 2);
+	await expect(page.locator('#note > .oi-frame[data-oi-editing]')).toHaveCount(1);
 	await page.keyboard.press('Home');
 	await page.keyboard.type('Chemical ');
 	await page.keyboard.press('Escape');
-	await page.waitForTimeout(400);
-	const after = (await ink.boundingBox())!;
-	expect(after.x - before.x).toBeGreaterThan(30);
+	const inkX = async (): Promise<number> => (await ink.boundingBox())!.x;
+	await expect.poll(async () => (await inkX()) - before.x).toBeGreaterThan(30);
 	await undo(page);
-	await page.waitForTimeout(300);
-	const back = (await ink.boundingBox())!;
-	expect(Math.abs(back.x - before.x)).toBeLessThan(3);
+	await expect.poll(async () => Math.abs((await inkX()) - before.x)).toBeLessThan(3);
 	noError(errorList);
 });
 

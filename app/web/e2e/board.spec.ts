@@ -466,12 +466,15 @@ test('a Board wider than its column scrolls at its own size, and the bar’s too
 	expect(await board.locator('.oi-board-area').evaluate((element) => (element as HTMLElement).style.zoom)).toBe('');
 	await board.hover();
 	await board.locator('.oi-board-edit').click();
+	// (waited for, not timed: a slow machine is still opening the tools)
+	await expect(page.locator('.oi-tool-bar')).toBeVisible();
 	await page.keyboard.press('t');
+	await expect(page.locator('.oi-tool-bar [data-tool="Text"]')).toHaveAttribute('aria-pressed', 'true');
 	const area = (await board.boundingBox())!;
 	await page.mouse.click(area.x + 200, area.y + 12);
 	await page.keyboard.type('typed here');
 	await page.keyboard.press('Escape');
-	expect(await sourceText(page)).toMatch(/\n\ttyped here \{X: [\d.]+, Y: -?[\d.]+\}/);
+	await expect.poll(() => sourceText(page)).toMatch(/\n\ttyped here \{X: [\d.]+, Y: -?[\d.]+\}/);
 	noError(errorList);
 });
 
@@ -503,10 +506,9 @@ test('on a document every tool draws over the page: a shape over a paragraph sta
 	await page.keyboard.press('Home');
 	await page.keyboard.press('Enter');
 	await page.keyboard.press('Escape');
-	await page.waitForTimeout(400);
-	const after = (await page.locator('.oi-frame[data-oi-type="Shape"]').boundingBox())!;
-	expect(after.y - before.y).toBeGreaterThan(20);
-	expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+	const shape = page.locator('.oi-frame[data-oi-type="Shape"]');
+	await expect.poll(async () => (await shape.boundingBox())!.y - before.y).toBeGreaterThan(20);
+	expect(Math.abs((await shape.boundingBox())!.x - before.x)).toBeLessThan(2);
 	noError(errorList);
 });
 
