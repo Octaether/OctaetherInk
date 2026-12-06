@@ -470,8 +470,8 @@ test('a Board wider than its column scrolls at its own size, and the bar’s too
 	await expect(page.locator('.oi-tool-bar')).toBeVisible();
 	await page.keyboard.press('t');
 	await expect(page.locator('.oi-tool-bar [data-tool="Text"]')).toHaveAttribute('aria-pressed', 'true');
-	const area = (await board.boundingBox())!;
-	await page.mouse.click(area.x + 200, area.y + 12);
+	// (on the Board as it is now, nothing over it)
+	await board.click({ position: { x: 200, y: 12 } });
 	await page.keyboard.type('typed here');
 	await page.keyboard.press('Escape');
 	await expect.poll(() => sourceText(page)).toMatch(/\n\ttyped here \{X: [\d.]+, Y: -?[\d.]+\}/);

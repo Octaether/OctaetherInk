@@ -212,8 +212,9 @@ test('ink on a paragraph follows its word: typing before it carries it along, Ct
 	// slow machine is still putting the tools away, or redrawing)
 	await page.keyboard.press('Control+Alt+p');
 	await expect(page.locator('.oi-tool-bar')).toBeHidden();
-	await page.mouse.click(box.x + 1, box.y + box.height / 2);
-	await expect(page.locator('#note > .oi-frame[data-oi-editing]')).toHaveCount(1);
+	// (where the paragraph is now: the page may have scrolled since, by more where the text is drawn taller, as on Linux)
+	await paragraph.click({ position: { x: 1, y: (await paragraph.boundingBox())!.height / 2 } });
+	await expect(page.locator('#note > .oi-frame[data-oi-editing]')).toContainText('Kinetics');
 	await page.keyboard.press('Home');
 	await page.keyboard.type('Chemical ');
 	await page.keyboard.press('Escape');
