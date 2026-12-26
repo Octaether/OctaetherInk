@@ -40,6 +40,9 @@ async function settle(): Promise<void> {
 	for (let index = 0; index < 6; index++) await new Promise((done) => setTimeout(done, 0));
 }
 
+/** Waits for a merge: its code loads the first time it is needed, which takes a slow machine a while. */
+const merged = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 4000, interval: 10 });
+
 afterEach(() => {
 	vi.useRealTimers();
 	localStorage.clear();
@@ -417,8 +420,7 @@ describe('a file changed by another app', () => {
 		await workspace.openNote('Lab.oi');
 		workspace.note!.model.setText('First, typed here\n\nSecond\n\nThird\n');
 		fs.changeOutside('Lab.oi', 'First\n\nSecond\n\nThird, from Claude Code\n');
-		await settle();
-		expect(workspace.note!.model.serialize()).toBe('First, typed here\n\nSecond\n\nThird, from Claude Code\n');
+		await merged(() => expect(workspace.note!.model.serialize()).toBe('First, typed here\n\nSecond\n\nThird, from Claude Code\n'));
 		expect(messageList).toEqual([]);
 		// the merged note is saved
 		await workspace.save();
@@ -430,9 +432,8 @@ describe('a file changed by another app', () => {
 		await workspace.openNote('Lab.oi');
 		workspace.note!.model.setText('Mine\n');
 		fs.changeOutside('Lab.oi', 'Theirs\n');
-		await settle();
+		await merged(() => expect(messageList).toHaveLength(1));
 		expect(workspace.note!.model.serialize()).toBe('Mine\n');
-		expect(messageList).toHaveLength(1);
 		expect(messageList[0]).toMatch(/You and another app changed the same lines/);
 		expect(actionList[0]!.key).toBe('Outside:Lab.oi');
 		actionList.at(-1)!.run();

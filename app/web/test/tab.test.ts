@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type PanelHost, type VaultFile, panelExtension, vaultFileExtension } from '@octaether/core-sdk';
 import { MemoryFileSystem } from '@octaether/core-vault';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let app: (typeof import('../src/main'))['app'];
@@ -141,7 +141,9 @@ describe('plugin pages in tabs', () => {
 	it('opens the AI chat beside the note, and the AI’s memory, kept hidden in the vault', async () => {
 		const workspace = app.workspace;
 		app.commandRegistry.run('AI.Chat');
-		await settle(40);
+		// (its code loads when it is first opened)
+		await vi.waitFor(() => expect(document.querySelector('#panelHost .oi-chat .oi-composer-mode')).not.toBeNull());
+		await settle();
 		// a pane of its own on the right, with the focus; everything at the bottom
 		expect(workspace.paneList).toHaveLength(2);
 		expect(workspace.paneId).toBe(workspace.paneList[1]!.id);
@@ -154,7 +156,8 @@ describe('plugin pages in tabs', () => {
 		await settle(20);
 		expect(workspace.paneList).toHaveLength(2);
 		app.commandRegistry.run('AI.Memory');
-		await settle(40);
+		await vi.waitFor(() => expect(workspace.note?.path).toBe('.oi/AI/Memory.oi'));
+		await settle();
 		expect(workspace.note!.path).toBe('.oi/AI/Memory.oi');
 		expect(noteText()).toMatch(/^# Memory\n\n/);
 		// back to one pane for what follows

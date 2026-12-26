@@ -1,6 +1,6 @@
 {
 	"name": "octaether-ink",
-	"version": "1.5.4",
+	"version": "1.5.5",
 	"private": true,
 	"description": "Octaether Ink (OI): local-first, block-based notes",
 	"license": "MIT",
@@ -21,7 +21,9 @@
 		"preview": "npm run preview -w @octaether/app-web",
 		"test": "vitest run",
 		"test:watch": "vitest",
+		"test:slow": "node app/web/script/test-slow.mjs",
 		"check": "tsc -p tsconfig.json",
+		"check:linux": "node app/web/script/check-linux.mjs",
 		"size": "node app/web/script/bundle-size.mjs",
 		"single": "node app/web/script/single-file.mjs",
 		"e2e": "playwright test -c app/web/playwright.config.ts"

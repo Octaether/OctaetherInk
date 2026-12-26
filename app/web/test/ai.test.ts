@@ -8,7 +8,7 @@ import { type BlockGuide, type HostContext, type LookAccess, type NoteEditor, ty
 import { choiceTokenMap, classicTheme } from '@octaether/core-render';
 import { themeGuide } from '../../../plugin/ai/src/tool';
 import { buildSkill, skillInputOf, toolNamePattern } from '../../../plugin/ai/src/skill';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let app: (typeof import('../src/main'))['app'];
@@ -145,8 +145,8 @@ describe('AI in the app', () => {
 		expect(body.textContent).toContain('Kept in this browser only');
 		expect(body.querySelector('[data-setting="AI.Mode"]')).not.toBeNull();
 		expect(body.querySelector('[data-run="AI.Memory"]')).not.toBeNull();
-		// the connection is drawn on this page: provider, key, model, effort
-		await settle(30);
+		// the connection is drawn on this page, once its code has loaded: provider, key, model, effort
+		await vi.waitFor(() => expect(body.querySelector('[data-custom="AI.Connection"] [data-action="Provider"]')).not.toBeNull());
 		const form = body.querySelector<HTMLElement>('[data-custom="AI.Connection"]')!;
 		expect(form.querySelector('[data-action="Provider"]')!.textContent).toContain('Anthropic (Claude)');
 		expect(form.querySelector('#oi-ai-key')).not.toBeNull();
@@ -154,8 +154,7 @@ describe('AI in the app', () => {
 		document.querySelector<HTMLButtonElement>('.setting-modal .modal-close')!.click();
 		// Connect an AI opens this page
 		app.commandRegistry.run('AI.Connect');
-		await settle(30);
-		expect(document.querySelector('.setting-body [data-custom="AI.Connection"] .oi-ai-form')).not.toBeNull();
+		await vi.waitFor(() => expect(document.querySelector('.setting-body [data-custom="AI.Connection"] .oi-ai-form')).not.toBeNull());
 		document.querySelector<HTMLButtonElement>('.setting-modal .modal-close')!.click();
 		expect(document.querySelector('.setting-modal')).toBeNull();
 		// the key is not a setting, so it can't reach a vault's Setting.oi
@@ -249,7 +248,8 @@ describe('AI in the app', () => {
 	it('works on the selection of the Source view', async () => {
 		await openNote('Callout {Kind: Tip}: Rate\n\tx squared\n\nAfter.\n');
 		app.setView('Source');
-		await settle();
+		// its code loads when it is first opened
+		await vi.waitFor(() => expect(app.sourceEditor).toBeDefined());
 		const area = (app.sourceEditor as import('../src/source-editor').SourceEditor).textarea;
 		const start = area.value.indexOf('x squared');
 		area.setSelectionRange(start, start + 9);

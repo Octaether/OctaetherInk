@@ -197,7 +197,9 @@ test('cells dragged move (the cells they leave cleared); dropped on a cell they 
 	await addSource(page, ['Table {Column: {Formula: {Type: Chem}}}:', '\tItem,Formula', '\tWater,H_2O', '\tSalt,'].join('\n'));
 	await page.waitForTimeout(1200);
 	const table = page.locator('#note .oi-frame[data-oi-type="Table"]').last();
-	await table.scrollIntoViewIfNeeded();
+	// (in the middle of the window: a drag begun near its edge scrolls the page, and the places measured move)
+	const center = () => table.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+	await center();
 	const middleOf = async (row: number, column: number) => {
 		const box = (await table.locator(`tbody tr[data-row="${row}"] td[data-column="${column}"]`).boundingBox())!;
 		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -215,12 +217,12 @@ test('cells dragged move (the cells they leave cleared); dropped on a cell they 
 	await altDrag(await middleOf(0, 1), await middleOf(1, 1));
 	await expect.poll(() => sourceText(page)).toContain('\tWater\n\tSalt,H_2O');
 	// out below the table: a Chem block, the cell cleared
-	await table.scrollIntoViewIfNeeded();
+	await center();
 	const box = (await table.boundingBox())!;
 	await altDrag(await middleOf(1, 1), { x: box.x + box.width / 2, y: box.y + box.height - 6 });
 	await expect.poll(() => sourceText(page)).toMatch(/\tWater\n\tSalt\n+Chem: H_2O\n?$/);
 	// the Chem block dragged onto a cell: in it (its body, the column being Chem), the block gone
-	await table.scrollIntoViewIfNeeded();
+	await center();
 	const block = page.locator('#note > .oi-frame[data-oi-type="Chem"]').last();
 	const blockBox = (await block.boundingBox())!;
 	await altDrag({ x: blockBox.x + 20, y: blockBox.y + blockBox.height / 2 }, await middleOf(0, 1));

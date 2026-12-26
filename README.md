@@ -22,7 +22,7 @@
 
 ![A note about the SN2 reaction in a vault: file sidebar, properties at the top, a callout, and an electron-pushing mechanism](doc/Edit.png)
 
-> **Current version: 1.5.4**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
+> **Current version: 1.5.5**, file format `Format: Oi 1`. See the [roadmap](#roadmap--todo) for future plans.
 
 ## Contents
 
@@ -167,12 +167,14 @@
 ```bash
 npm install
 npm run dev       # web app at http://localhost:5173
-npm test          # 804 tests: format, model, vault, expressions, editing, every module and plugin, render host, app
+npm test          # 825 tests: format, model, vault, expressions, editing, every module and plugin, render host, app
+npm run test:slow # the same tests with every part that loads when first needed coming late: a test that reads too early always fails
 npm run check     # TypeScript type-check of every package
+npm run check:linux # before a push: all that CI runs, on Linux in Docker as on GitHub, side by side (Docker Desktop open)
 npm run build     # production build of the web app → app/web/dist
 npm run size      # the main bundle's size, gzipped (fails over 200 kB)
 npm run single    # the whole app as one HTML file (app/web/dist-single/OctaetherInk.html): send it to try a version before it is deployed
-npm run e2e       # 148 browser tests on the build (Playwright, Chromium); -- --update-snapshots writes the color references
+npm run e2e       # 172 browser tests on the build (Playwright, Chromium); -- --update-snapshots writes the color references
 npm run preview   # serve the production build locally
 ```
 

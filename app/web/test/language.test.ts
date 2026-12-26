@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { missingTextList, t, tr } from '@octaether/core-sdk';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { languageList, loadDictionary, resolveLanguage } from '../src/language';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -147,7 +147,7 @@ describe('language', () => {
 		await settle(2);
 		expect(document.querySelector('.setting-body h2')!.textContent).toBe('外观');
 		// the language is chosen in the theme editor's Type part (the editor comes a moment after the page)
-		for (let wait = 0; wait < 50 && !document.querySelector('.theme-editor-nav [data-part="Type"]'); wait++) await settle(2);
+		await vi.waitFor(() => expect(document.querySelector('.theme-editor-nav [data-part="Type"]')).not.toBeNull(), { timeout: 4000 });
 		document.querySelector<HTMLButtonElement>('.theme-editor-nav [data-part="Type"]')!.click();
 		await settle(2);
 		// each language is listed under its own name, whatever language is shown
@@ -186,14 +186,12 @@ describe('language', () => {
 		await settle(4);
 		app.commandRegistry.run('Graph.Open');
 		app.commandRegistry.run('AI.Connect');
-		await settle(30);
-		// the connection, on the AI's page in Setting
-		expect(document.querySelector('.setting-body [data-custom="AI.Connection"] .oi-ai-form label')!.textContent).toBe('服务商');
+		// the connection, on the AI's page in Setting (its code loads when first needed, as the box's below)
+		await vi.waitFor(() => expect(document.querySelector('.setting-body [data-custom="AI.Connection"] .oi-ai-form label')?.textContent).toBe('服务商'));
 		document.querySelector<HTMLButtonElement>('.setting-modal .modal-close')!.click();
 		// the Ask AI box: its bottom row, in the language
 		app.commandRegistry.run('AI.Ask');
-		await settle(30);
-		expect(document.querySelector('.oi-ai [data-action="Model"]')!.textContent).toBe('连接 AI');
+		await vi.waitFor(() => expect(document.querySelector('.oi-ai [data-action="Model"]')?.textContent).toBe('连接 AI'));
 		document.querySelector<HTMLElement>('.oi-ai')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 		// what was drawn and had no translation: none, apart from names (yours, a module's, a theme's, a key's)
 		const nameSet = new Set<string>([

@@ -3,7 +3,7 @@ import { NoteModel } from '@octaether/core-model';
 import { type HostService, Registry, RenderHost, ThemeRegistry, readLayout, themeContext } from '@octaether/core-render';
 import { chemModule } from '@octaether/module-chem';
 import { textModule } from '@octaether/module-text';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { layoutModule } from '@octaether/module-layout';
 import { type ArrowEnd, type Point, arrowCurve, arrowHandle, arrowLabelPlace, arrowMarkup, autoCurve, bezierPoint, boardLayoutEvent, boardModule, curveForHandle, trimCurve, nearestOnArrow, placeArrow, readAt, readKind, sampleCurve, toPx } from '../src';
 
@@ -252,9 +252,8 @@ describe('arrow text along the arrow', () => {
 describe('Masonry', () => {
 	// (a wall's layout is loaded with the first wall)
 	beforeAll(async () => {
-		mount('Board {Arrange: Masonry}:\n\ta\n');
-		await import('../src/masonry');
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		const { root } = mount('Board {Arrange: Masonry}:\n\ta\n');
+		await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.oi-masonry > .oi-frame')!.dataset.oiColumn).toBeDefined());
 	});
 	/** happy-dom lays nothing out: each card's height comes from its text's length. */
 	function stubHeight(): () => void {

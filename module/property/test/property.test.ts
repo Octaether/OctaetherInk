@@ -2,7 +2,7 @@
 import { NoteModel } from '@octaether/core-model';
 import { Registry, RenderHost, ThemeRegistry } from '@octaether/core-render';
 import { textModule } from '@octaether/module-text';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
 	convert,
 	dateTimeInput,
@@ -67,9 +67,9 @@ describe('Property block', () => {
 	beforeAll(async () => {
 		const registry = new Registry();
 		registry.add(propertyModule, true);
-		new RenderHost(document.createElement('div'), registry, new ThemeRegistry()).mount(NoteModel.fromText('Property:\n\tA: 1\n', registry.formatOption()));
-		await import('../src/view');
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		const root = document.createElement('div');
+		new RenderHost(root, registry, new ThemeRegistry()).mount(NoteModel.fromText('Property:\n\tA: 1\n', registry.formatOption()));
+		await vi.waitFor(() => expect(root.querySelector('.oi-property-row')).not.toBeNull());
 	});
 	function mount(text: string) {
 		document.body.innerHTML = '<div id="note"></div>';

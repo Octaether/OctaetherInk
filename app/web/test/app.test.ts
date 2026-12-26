@@ -222,7 +222,7 @@ describe('web app', () => {
 	it('switches between the Source, Edit, and Read views', async () => {
 		document.getElementById('modeSource')!.click();
 		// its code loads when it is first opened
-		await settle();
+		await vi.waitFor(() => expect(document.querySelector('#sourceHost .source-input')).not.toBeNull());
 		const source = document.querySelector<HTMLTextAreaElement>('#sourceHost .source-input')!;
 		expect(document.getElementById('note')!.hidden).toBe(true);
 		expect(source.value).toContain('Callout {Kind: Tip}: Click anywhere to edit, exactly there');

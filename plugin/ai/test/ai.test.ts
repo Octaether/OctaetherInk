@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { BlockGuideEntry, HostContext, NoteEditor, NoteTarget } from '@octaether/core-sdk';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiPlugin } from '../src';
 import { type Connection, connectionOf, currentConnection, forgetConnection, isReady, providerList, saveConnection } from '../src/connection';
 import { mountConnectionForm } from '../src/connection-form';
@@ -482,8 +482,7 @@ describe('AI panel', () => {
 		commandMap.get('AI.Connect')!();
 		expect(ranList).toEqual([['Setting.Open', 'Module:AI']]);
 		commandMap.get('AI.Ask')!();
-		await settle(40);
-		expect(document.querySelector('.oi-ai')).not.toBeNull();
+		await vi.waitFor(() => expect(document.querySelector('.oi-ai')).not.toBeNull());
 		// the key again closes a waiting panel
 		commandMap.get('AI.Ask')!();
 		expect(document.querySelector('.oi-ai')).toBeNull();
