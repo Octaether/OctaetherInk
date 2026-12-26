@@ -10,7 +10,7 @@ import { type BlockNode, aliasOf, blockSource, createBlockNode, createTextNode, 
 import type { Change, NoteModel } from '@octaether/core-model';
 import { type Registry, type RenderHost, kebab, readLayout } from '@octaether/core-render';
 import { type EditorKind, type TextField, type TextFieldEngine, loadAssetImage } from '@octaether/core-sdk';
-import { blockAcrossBackward, indentBlock, insertTemplate, mergeBackward, mergeForward, neighbourKey, nextMarker, outdentBlock, placeKeyList, splitMarker, splitText, wrapColumn } from './action';
+import { blockAcrossBackward, indentBlock, insertTemplate, isListItem, mergeBackward, mergeForward, neighbourKey, nextMarker, outdentBlock, placeKeyList, splitMarker, splitText, wrapColumn } from './action';
 import { sourceOffsetAtPoint, sourceRangeOfSelection } from './caret';
 import { isApplePlatform } from './hotkey';
 import { plainFieldEngine } from './plain-field';
@@ -84,6 +84,9 @@ const escapeText = (text: string): string => text.replace(/&/g, '&amp;').replace
 
 /** Elements marked data-oi-keep-editor (menus, the format bar) don't close the editor when focused. */
 const keepSelector = '[data-oi-keep-editor]';
+/** A bulleted, numbered, or to-do item's mark. */
+const listMarkPattern = /^([-*+]|\d{1,9}[.)])[ \t]/;
+
 /** A line that starts a block with `Type:` (its body goes on the indented lines after it). */
 const headerLinePattern = /^[A-Z][A-Za-z0-9]*(?:@\d+)?(?:[ \t]+\^[a-z0-9]+)?(?:[ \t]*\{.*\})?:(?:[ \t]|$)/;
 
@@ -227,7 +230,14 @@ export class EditSession {
 			// out a level: the block around the selected one (a column, a callout, a Board), then nothing
 			const parentKey = model?.parentOf(this.selectedKey)?.key;
 			this.select(parentKey);
-			if (parentKey) this.host.frameOf(parentKey)?.scrollIntoView({ block: 'nearest' });
+			if (parentKey) this.reveal(parentKey);
+			return true;
+		}
+		if (event.key === 'Enter' && event.shiftKey && this.selectedKey && model?.get(this.selectedKey)) {
+			// Shift+Enter on a selected block: a paragraph right below it (text under a table)
+			event.preventDefault();
+			const place = model.placeOf(this.selectedKey);
+			this.insertParagraph(place.parentKey, this.selectedKey);
 			return true;
 		}
 		if (event.key === 'Enter' && this.selectedKey) {
@@ -249,7 +259,7 @@ export class EditSession {
 			const next = event.key === 'ArrowDown' ? Math.min(index + 1, keyList.length - 1) : Math.max(index - 1, 0);
 			event.preventDefault();
 			this.select(keyList[next]);
-			this.host.frameOf(keyList[next]!)?.scrollIntoView({ block: 'nearest' });
+			this.reveal(keyList[next]!);
 			return true;
 		}
 		return false;
@@ -519,6 +529,66 @@ export class EditSession {
 		return true;
 	}
 
+	/**
+	 * The note changed from elsewhere (another app's edit taken in): the open editor shows its block as it
+	 * is now, the caret kept where it was; it closes when its block went. Text typed here and not yet
+	 * written into the note (a block as text still being put together) stays as it is.
+	 */
+	followModel(): void {
+		const open = this.open;
+		const model = this.model();
+		if (!open || !model) return;
+		const node = model.get(open.key);
+		if (!node) {
+			this.close();
+			return;
+		}
+		if (open.space || open.full?.tree || open.full?.pending || open.composing) return;
+		const source = open.full ? blockSource(node, model.option) : undefined;
+		const text = source ? source.text : node.body;
+		if (text === open.field.value) return;
+		const { selectionStart, selectionEnd } = open.field;
+		open.field.setValue(text);
+		if (open.full && source) open.full = { lineStartList: source.lineStartList, written: source.text, pending: false };
+		this.repaint();
+		open.field.setSelectionRange(Math.min(selectionStart, text.length), Math.min(selectionEnd, text.length));
+	}
+
+	/** Whether the block being typed in is a list item (a bulleted, numbered, or to-do line). */
+	editingListItem(): boolean {
+		const open = this.open;
+		return open !== undefined && !open.full && isListItem(this.model()?.get(open.key));
+	}
+
+	/** Tab (1) or Shift+Tab (-1) for the block being typed in, as the keys do (a phone's list bar). */
+	nest(step: 1 | -1): boolean {
+		const open = this.open;
+		const model = this.model();
+		if (!open || !model) return false;
+		const { selectionStart, selectionEnd } = open.field;
+		const moved = step < 0 ? outdentBlock(model, open.key) : indentBlock(model, open.key);
+		if (moved) this.settleList(selectionStart, selectionEnd);
+		return moved;
+	}
+
+	/** Paragraphs opened between two blocks (insertParagraph): left empty, they go without a trace. */
+	private readonly placedSet = new Set<string>();
+
+	/**
+	 * An empty paragraph between two blocks (after `afterKey` in `parentKey`; null: first), opened to type in:
+	 * text below a table, or between two tables. Left empty, it goes again.
+	 */
+	insertParagraph(parentKey: string | null, afterKey: string | null): string | undefined {
+		const model = this.model();
+		if (!model || this.option.readOnly?.()) return undefined;
+		this.close();
+		const key = insertTemplate(model, parentKey, afterKey, '')[0];
+		if (!key) return undefined;
+		this.placedSet.add(key);
+		this.edit(key, { start: 0, end: 0 });
+		return key;
+	}
+
 	/** `going`: the same block opens again right after (it only just became one, and is empty yet). */
 	close(going = false): void {
 		const open = this.open;
@@ -551,11 +621,14 @@ export class EditSession {
 			}
 		}
 		const node = model?.get(open.key);
+		const placed = this.placedSet.delete(open.key);
 		if (model && node && !going && node.type === 'Text' && node.body.trim() === '' && node.childList.length === 0 && node.propertyText === undefined) {
 			this.converted = undefined;
 			const parent = model.parentOf(open.key);
+			// a paragraph opened between two blocks (the gap line, Shift+Enter) and left empty goes, leaving no blank line
+			if (placed && !this.writtenSet.has(open.key)) model.discard(open.key);
 			// between two blocks an empty paragraph is space above the second (blank lines in the file), not a block of its own
-			if (this.host.coordinateOf(parent?.key ?? null) === 'Flow') model.discard(open.key, this.belowKey(open.key));
+			else if (this.host.coordinateOf(parent?.key ?? null) === 'Flow') model.discard(open.key, this.belowKey(open.key));
 			// on a Board it stays where it was put, as any block declared and left empty does (the page names it); a stray
 			// double-click leaves none
 			else if (parent?.type === 'Arrow' || (model.isNew(open.key) && !this.writtenSet.has(open.key))) model.discard(open.key);
@@ -574,13 +647,54 @@ export class EditSession {
 
 	// ------------------------------------------------------------ internals
 
+	/**
+	 * Brings a block into view only as far as needed. A block taller than the view (a long table, a
+	 * calendar, a long paragraph being typed) is never snapped to its top or bottom while part of it shows:
+	 * that was the page jumping by itself.
+	 */
+	reveal(key: string): void {
+		const frame = this.host.frameOf(key);
+		if (!frame) return;
+		let box: HTMLElement | null = frame.parentElement;
+		while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+		const view = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+		const rect = frame.getBoundingClientRect();
+		if (rect.height <= view.bottom - view.top) {
+			frame.scrollIntoView({ block: 'nearest' });
+			return;
+		}
+		if (rect.bottom > view.top && rect.top < view.bottom) return;
+		frame.scrollIntoView({ block: rect.top >= view.bottom ? 'start' : 'end' });
+	}
+
+	/**
+	 * After a list key (Tab, Shift+Tab, Backspace on a mark): the open item shows its text as it is now (its
+	 * number may have changed, 9 to 10), the caret kept on the same words; `exact`: the caret goes just there.
+	 */
+	private settleList(start: number, end: number, exact = false): void {
+		const open = this.open;
+		const model = this.model();
+		if (!open || !model?.get(open.key)) return;
+		const before = open.field.value;
+		const body = model.bodyOf(open.key);
+		const markBefore = splitMarker(before).marker.length;
+		const shift = splitMarker(body).marker.length - markBefore;
+		const move = (at: number): number => Math.max(0, Math.min(body.length, exact || at < markBefore ? at : at + shift));
+		if (body !== before) {
+			open.field.setValue(body);
+			this.repaint();
+		}
+		open.field.focus({ preventScroll: true });
+		open.field.setSelectionRange(move(start), move(end));
+	}
+
 	/** One line of space more (1) or less (-1) above a block in the flow; false when there is none to take, or it is placed by itself. */
 	private widen(key: string, by: 1 | -1): boolean {
 		const model = this.model()!;
 		const space = model.spaceOf(key) + by;
 		if (space < 0 || this.host.coordinateOf(model.placeOf(key).parentKey) !== 'Flow') return false;
 		model.setSpace(key, space);
-		this.host.frameOf(this.open?.key ?? key)?.scrollIntoView({ block: 'nearest' });
+		this.reveal(this.open?.key ?? key);
 		return true;
 	}
 
@@ -987,7 +1101,11 @@ export class EditSession {
 		const field = open.field;
 		const { selectionStart, selectionEnd, value } = field;
 		const collapsed = selectionStart === selectionEnd;
-		if (open.slash && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'].includes(event.key)) return; // the slash menu handles these
+		if (open.slash && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'].includes(event.key)) {
+			// the slash menu handles these; a Tab it doesn't take still never leaves the page
+			if (event.key === 'Tab') event.preventDefault();
+			return;
+		}
 		if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
 			event.preventDefault();
 			event.stopPropagation();
@@ -1004,7 +1122,7 @@ export class EditSession {
 				field.setRangeText('\n', selectionStart, selectionEnd, 'end');
 				this.repaint();
 				this.writeSpace();
-				this.host.frameOf(open.key)?.scrollIntoView({ block: 'nearest' });
+				this.reveal(open.key);
 			} else if (event.key === 'Tab') {
 				if (value === '' && (event.shiftKey ? outdentBlock(model, open.key) : indentBlock(model, open.key))) field.focus({ preventScroll: true });
 			} else if (!this.leaveSpace(event.key === 'Backspace' ? -1 : 1) && event.key === 'Backspace' && value !== '') {
@@ -1080,6 +1198,23 @@ export class EditSession {
 			return;
 		}
 		const free = this.freeKeyOf(open.key);
+		// a list item, as in Obsidian: Backspace right after its bullet or number takes the mark away (the line
+		// keeps its place in the list); once more at its start, it comes out a level
+		if (event.key === 'Backspace' && collapsed && plainText && !open.full && free === undefined) {
+			const { marker } = splitMarker(value);
+			if (marker !== '' && listMarkPattern.test(marker) && selectionStart > 0 && selectionStart <= marker.length) {
+				event.preventDefault();
+				mergeBackward(model, open.key);
+				this.settleList(0, 0, true);
+				return;
+			}
+			if (marker === '' && selectionStart === 0 && isListItem(model.parentOf(open.key) ?? undefined)) {
+				event.preventDefault();
+				outdentBlock(model, open.key);
+				this.settleList(0, 0);
+				return;
+			}
+		}
 		if (event.key === 'Backspace' && collapsed && selectionStart === 0) {
 			if (!open.full && free !== undefined && splitMarker(value).marker === '') {
 				// on a Board: an empty text goes; one with words stays by itself (inside a box, its lines join)
@@ -1104,13 +1239,14 @@ export class EditSession {
 					const node = model.get(key);
 					if (node && node.body.trim() === '' && node.childList.length === 0) model.delete(key);
 					this.select(across);
-					this.host.frameOf(across)?.scrollIntoView({ block: 'nearest' });
+					this.reveal(across);
 					return;
 				}
 				const target = mergeBackward(model, open.key);
 				if (target) {
 					event.preventDefault();
-					this.edit(target.key, { start: target.caret, end: target.caret });
+					if (target.key === open.key) this.settleList(target.caret, target.caret, true);
+					else this.edit(target.key, { start: target.caret, end: target.caret });
 				}
 			} else if (value === '') {
 				event.preventDefault();
@@ -1148,7 +1284,7 @@ export class EditSession {
 				if ('select' in result) {
 					this.close();
 					this.select(result.select);
-					this.host.frameOf(result.select)?.scrollIntoView({ block: 'nearest' });
+					this.reveal(result.select);
 				} else this.edit(result.key, { start: result.caret, end: result.caret });
 			}
 			return;
@@ -1159,10 +1295,7 @@ export class EditSession {
 			if (text) {
 				// in a paragraph or a title, Tab nests the block under the one above
 				const moved = event.shiftKey ? outdentBlock(model, open.key) : indentBlock(model, open.key);
-				if (moved) {
-					field.focus({ preventScroll: true });
-					field.setSelectionRange(selectionStart, selectionEnd);
-				}
+				if (moved) this.settleList(selectionStart, selectionEnd);
 			} else if (!event.shiftKey) {
 				field.setRangeText('\t', selectionStart, selectionEnd, 'end');
 				this.repaint();
@@ -1267,7 +1400,7 @@ export class EditSession {
 		if (this.takesFocus(key)) this.arriveAt(key);
 		else if (event.key === 'Home') this.edit(key, { start: 0, end: 0 });
 		else this.edit(key);
-		this.host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+		this.reveal(key);
 		return true;
 	}
 
@@ -1278,7 +1411,7 @@ export class EditSession {
 		}
 		this.close();
 		this.select(key);
-		this.host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+		this.reveal(key);
 	}
 
 	/**

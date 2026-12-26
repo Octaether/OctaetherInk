@@ -24,6 +24,7 @@ import { type FormatOption, type PropertyValue, newNoteText, nowText, walkNode }
 import { NoteModel } from '@octaether/core-model';
 import { type FileChange, type FileSystem, Vault, VaultError, type VaultSnapshot, baseName, extensionOf, isInside, isNote, joinPath, nameProblem, parentPath, stemOf } from '@octaether/core-vault';
 import { downloadText, writeHandle } from './file-system';
+import { type NoteSpot, anchorOf } from './scroll-anchor';
 import { storage, storageKey } from './storage';
 
 export type WorkspaceKind = 'None' | 'Vault' | 'File';
@@ -48,7 +49,7 @@ export interface OpenNote {
 
 /** A place a tab can show, for Back and Forward. */
 /** Panel: a page a plugin draws in the tab (the AI's chat), named by the panel's id and a state of its own (which chat). */
-export type TabPlace = { kind: 'Note'; path: string } | { kind: 'File'; path: string } | { kind: 'Graph' } | { kind: 'Panel'; id: string; state: string };
+export type TabPlace = { kind: 'Note'; path: string; spot?: NoteSpot } | { kind: 'File'; path: string } | { kind: 'Graph' } | { kind: 'Panel'; id: string; state: string };
 
 /** What a tab of a plugin's page shows: the panel, its state, and the title the panel gave it. */
 export interface TabPanel {
@@ -93,6 +94,10 @@ export interface Tab {
 	historyIndex: number;
 	/** Where the note was scrolled to (the app keeps it up to date). */
 	scroll: number;
+	/** The same by the block at the top of the view (comes back right while blocks still draw). */
+	anchor?: { key: string | undefined; offset: number; top: number };
+	/** The tab it was opened from, until you go to another tab: tabs opened from one line up after it in the order opened, as in Chrome. */
+	opener?: string;
 }
 
 export interface VaultSource {
@@ -107,6 +112,8 @@ export interface VaultSource {
 export interface NotifyAction {
 	title: string;
 	run(): void;
+	/** A message with the same key takes the place of the one still shown (no stack of the same message). */
+	key?: string;
 }
 
 export interface WorkspaceOption {
@@ -115,6 +122,10 @@ export interface WorkspaceOption {
 	/** Asks a yes/no question; resolves false to cancel. */
 	confirm(message: string, action: string, danger?: boolean): Promise<boolean>;
 	notify(message: string, action?: NotifyAction): void;
+	/** Another app's change goes into an open note: `apply` does it (the app keeps the view and the editor where they were). */
+	aroundOutside?(note: OpenNote, apply: () => void): void;
+	/** Where the tab in front is in its note now (undefined: not shown), kept in its history when it moves on. */
+	spotOf?(tab: Tab): NoteSpot | undefined;
 	/**
 	 * Called when the open vault changes (undefined: none), before anything of it shows, so the
 	 * app reads its settings first and draws its notes once.
@@ -458,34 +469,61 @@ export class Workspace {
 	}
 
 	/**
-	 * Notes open here that another app changed: one without changes of yours shows the file as it is
-	 * now (a step of its Ctrl+Z, so what it showed comes back); one with changes keeps yours, and a
-	 * message offers the file's. What the app itself just wrote is no change.
+	 * Notes open here that another app changed (Claude Code, a sync client): see takeOutside. In the save
+	 * queue, so a save and a merge never cross.
 	 */
 	private async changedOutside(changeList: readonly FileChange[]): Promise<void> {
 		const vault = this.vault;
 		if (!vault) return;
 		for (const change of changeList) {
-			if (change.kind !== 'Changed' || !isNote(change.path)) continue;
+			if (change.kind === 'Removed' || !isNote(change.path)) continue;
 			for (const note of this.openNoteList()) {
 				if (note.external || note.path !== change.path) continue;
-				let text: string;
-				try {
-					text = await vault.fs.read(change.path);
-				} catch {
-					continue;
-				}
-				if (this.vault !== vault || text === note.savedText || text === note.model.serialize()) continue;
-				const load = (): void => {
-					note.savedText = text;
-					note.model.setText(text);
-					this.setSaveState(note, 'Saved');
-				};
-				if (!this.isDirty(note)) load();
-				// says what happened, what is on screen, and what the next save does; the button takes the file instead
-				else this.option.notify(tr`The file “${stemOf(note.path)}” was changed outside the app while you had edits here not yet saved. You still see your version, and the next save will replace the file with it.`, { title: t('Use the file instead'), run: load });
+				this.saving = this.saving
+					.then(async () => {
+						if (this.vault !== vault) return;
+						const text = await vault.fs.read(change.path);
+						await this.takeOutside(note, text);
+					})
+					.catch(() => undefined);
+				await this.saving;
 			}
 		}
+	}
+
+	/**
+	 * The file of an open note as another app left it. A note without changes of yours shows it (a step
+	 * of its Ctrl+Z, so what it showed comes back). One with changes takes theirs line by line beside
+	 * yours (a three-way merge from what was last saved); where both changed the same lines yours stay,
+	 * and one message offers the file's. What the app itself wrote lately is no change.
+	 */
+	private async takeOutside(note: OpenNote, text: string): Promise<void> {
+		const vault = this.vault;
+		if (!vault || text === note.savedText || vault.isOwnWrite(note.path, text)) return;
+		if (text === note.model.serialize()) {
+			note.savedText = text;
+			this.setSaveState(note, 'Saved');
+			return;
+		}
+		const around = (apply: () => void): void => (this.option.aroundOutside ? this.option.aroundOutside(note, apply) : apply());
+		const useFile = (): void => {
+			note.savedText = text;
+			around(() => note.model.setText(text));
+			this.setSaveState(note, 'Saved');
+		};
+		if (!this.isDirty(note) || note.savedText === undefined) {
+			if (!this.isDirty(note)) useFile();
+			return;
+		}
+		// (loaded the first time another app changes an open note)
+		const { mergeText } = await import('@octaether/core-format/merge');
+		const yours = note.model.serialize();
+		const result = mergeText(note.savedText, yours, text);
+		note.savedText = text;
+		if (result.text === yours) this.onModelChange(note);
+		else around(() => note.model.setText(result.text));
+		if (result.conflict)
+			this.option.notify(tr`You and another app changed the same lines in “${stemOf(note.path)}”. Yours were kept there; the rest of theirs is in.`, { title: t('Use the file’s version'), run: useFile, key: `Outside:${note.path}` });
 	}
 
 	/** Leaves every tab (saving, or dropping blank Untitled notes) and closes the vault or files. */
@@ -533,15 +571,20 @@ export class Workspace {
 
 	// ------------------------------------------------------------ tabs
 
-	private createTab(note: OpenNote | undefined, place: TabPlace | undefined, afterId = this.activeTabId, paneId = this.paneId): Tab {
+	/**
+	 * A new tab, as Chrome places them: one opened from the tab in front goes after it and after the tabs opened
+	 * from it before (the first opened stays nearest); a new note's (`last`), or one with no tab in front, goes last.
+	 */
+	private createTab(note: OpenNote | undefined, place: TabPlace | undefined, afterId: string | undefined = this.activeTabId, paneId = this.paneId, last = false): Tab {
 		const tab: Tab = { id: `t${++tabCounter}`, pane: paneId, note, file: undefined, view: 'Note', historyList: place ? [place] : [], historyIndex: place ? 0 : -1, scroll: 0 };
-		// after the tab in front, or last in its pane
-		let at = this.tabList.findIndex((item) => item.id === afterId);
-		if (at < 0) {
-			const last = this.paneTabList(paneId).at(-1);
-			at = last ? this.tabList.indexOf(last) : this.tabList.length - 1;
-		}
-		this.tabList.splice(at + 1, 0, tab);
+		const siblingList = this.paneTabList(paneId);
+		let index = last ? -1 : siblingList.findIndex((item) => item.id === afterId);
+		if (index >= 0) {
+			tab.opener = afterId;
+			while (siblingList[index + 1]?.opener === afterId) index++;
+		} else index = siblingList.length - 1;
+		const before = siblingList[index];
+		this.tabList.splice(before ? this.tabList.indexOf(before) + 1 : this.tabList.length, 0, tab);
 		if (note) this.watch(note);
 		return tab;
 	}
@@ -550,6 +593,8 @@ export class Workspace {
 	activateTab(id: string): void {
 		const tab = this.tabList.find((item) => item.id === id);
 		if (!tab || (this.activeTabId === id && tab.pane === this.paneId)) return;
+		// another tab in front: tabs opened from now on line up after it afresh
+		for (const item of this.tabList) delete item.opener;
 		this.paneId = tab.pane;
 		this.activeTabId = id;
 		this.remember();
@@ -631,14 +676,15 @@ export class Workspace {
 	}
 
 	/** Shows `note` in the tab in front (or a new tab): the tab's old note is saved and let go. */
-	private async place(note: OpenNote, newTab: boolean, history: boolean, background = false): Promise<boolean> {
+	private async place(note: OpenNote, newTab: boolean, history: boolean, background = false, last = false, spot?: NoteSpot): Promise<boolean> {
 		const tab = this.tab;
 		if (!tab || newTab) {
-			const created = this.createTab(note, { kind: 'Note', path: note.path });
+			const created = this.createTab(note, { kind: 'Note', path: note.path }, this.activeTabId, this.paneId, last);
 			// in the background (Ctrl+click, a middle-click): it waits beside the tab in front
 			if (!background || !tab) this.activeTabId = created.id;
 		} else {
 			if (tab.note !== note) {
+				this.keepSpot(tab);
 				if (!(await this.release(tab))) return false;
 				const before = tab.note;
 				tab.note = note;
@@ -646,7 +692,9 @@ export class Workspace {
 				this.watch(note);
 			}
 			tab.view = 'Note';
-			tab.scroll = 0;
+			// back where it was (from its history), or its top
+			tab.scroll = spot?.top ?? 0;
+			tab.anchor = spot ? anchorOf(note.model.document.itemList, spot) : undefined;
 			if (history) this.push(tab, { kind: 'Note', path: note.path });
 		}
 		this.remember();
@@ -657,6 +705,13 @@ export class Workspace {
 		return true;
 	}
 
+	/** The tab in front leaves its note: where it was goes into its history, for Back. */
+	private keepSpot(tab: Tab): void {
+		const place = tab.historyList[tab.historyIndex];
+		if (tab !== this.tab || tab.view !== 'Note' || place?.kind !== 'Note' || place.path !== tab.note?.path) return;
+		place.spot = this.option.spotOf?.(tab);
+	}
+
 	private push(tab: Tab, place: TabPlace): void {
 		if (samePlace(tab.historyList[tab.historyIndex], place)) return;
 		tab.historyList.splice(tab.historyIndex + 1);
@@ -665,13 +720,13 @@ export class Workspace {
 	}
 
 	/** Opens a note of the vault: in its tab if it is open, else here (or in a new tab). */
-	async openNote(path: string, option: { newTab?: boolean; history?: boolean; background?: boolean } = {}): Promise<boolean> {
+	async openNote(path: string, option: { newTab?: boolean; history?: boolean; background?: boolean; spot?: NoteSpot } = {}): Promise<boolean> {
 		const vault = this.vault;
 		if (!vault) return false;
 		const open = this.tabOfPath(path);
 		// open in another pane: the same note shows here too (read from the vault, it would be a second copy)
 		const shared = open ? undefined : this.openNoteOf(path);
-		if (shared) return this.place(shared, option.newTab === true, option.history !== false, option.background === true);
+		if (shared) return this.place(shared, option.newTab === true, option.history !== false, option.background === true, false, option.spot);
 		if (open) {
 			// open already: in the background that is all there is to do
 			if (option.background && open.id !== this.activeTabId) return true;
@@ -694,7 +749,7 @@ export class Workspace {
 		}
 		// the note may have been opened meanwhile (two quick clicks), here or in another pane
 		if (this.tabOfPath(path)) return this.openNote(path, option);
-		return this.place(this.openNoteOf(path) ?? this.makeNote(path, text), option.newTab === true, option.history !== false, option.background === true);
+		return this.place(this.openNoteOf(path) ?? this.makeNote(path, text), option.newTab === true, option.history !== false, option.background === true, false, option.spot);
 	}
 
 	/**
@@ -803,7 +858,8 @@ export class Workspace {
 			this.kind = 'File';
 			note = this.makeNote(this.freePath('', untitledName()), text, { savedText: undefined, autoNamed: true, external: true });
 		}
-		await this.place(note, true, true);
+		// a new note's tab goes last, as Chrome's new tab does
+		await this.place(note, true, true, false, true);
 		if (!this.vault) this.emit('Vault');
 		if (option.history !== false) this.recordMadeNote(note, folder);
 		return note;
@@ -877,7 +933,7 @@ export class Workspace {
 
 	private async saveNow(note: OpenNote, explicit: boolean): Promise<void> {
 		clearTimeout(this.saveTimerMap.get(note));
-		const text = note.model.serialize();
+		let text = note.model.serialize();
 		if (this.kind === 'Vault' && this.vault && !note.external) {
 			if (note.autoNamed && isBlankNote(note.model)) {
 				// a blank Untitled note is never kept, not even in the trash
@@ -892,6 +948,20 @@ export class Workspace {
 			}
 			this.setSaveState(note, 'Saving');
 			try {
+				// another app may have written the file since (before its change was told): take that in first,
+				// so a save never writes over it
+				if (note.savedText !== undefined) {
+					const disk = await this.vault.fs.read(note.path).catch(() => undefined);
+					if (disk !== undefined && disk !== note.savedText && !this.vault.isOwnWrite(note.path, disk)) {
+						await this.takeOutside(note, disk);
+						clearTimeout(this.saveTimerMap.get(note));
+						text = note.model.serialize();
+						if (text === note.savedText) {
+							this.setSaveState(note, 'Saved');
+							return;
+						}
+					}
+				}
 				await this.vault.write(note.path, text);
 				note.savedText = text;
 				this.setSaveState(note, note.model.serialize() !== text ? 'Unsaved' : 'Saved');
@@ -1353,6 +1423,7 @@ export class Workspace {
 		const tab = this.tab;
 		const place = tab?.historyList[index];
 		if (!tab || !place) return;
+		this.keepSpot(tab);
 		if (place.kind === 'Panel') {
 			tab.historyIndex = index;
 			tab.view = 'Panel';
@@ -1392,7 +1463,7 @@ export class Workspace {
 		}
 		const index0 = tab.historyIndex;
 		tab.historyIndex = index;
-		if (!(await this.openNote(place.path, { history: false }))) tab.historyIndex = index0;
+		if (!(await this.openNote(place.path, { history: false, spot: place.spot }))) tab.historyIndex = index0;
 	}
 
 	async goBack(): Promise<void> {

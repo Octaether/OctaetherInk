@@ -101,7 +101,6 @@ const dictionary: Readonly<Record<string, string>> = {
 	"Kept in its own note, {0}: the time is in that note's properties.": "保存在单独的笔记 {0} 中：时间在那篇笔记的属性里。",
 	"Folder for event notes": "日程笔记所在的文件夹",
 	"Save": "保存",
-	"Notes": "备注",
 	"A note": "单独的笔记",
 	// the calendar tokens in the theme editor (1.2)
 	"Weekday row": "星期行",
@@ -113,6 +112,12 @@ const dictionary: Readonly<Record<string, string>> = {
 	"No other folder or tag": "没有其他文件夹或标签",
 	"Show notes from a folder or tag": "显示某个文件夹或标签的笔记",
 	"Notes with a Start date appear as events": "带 Start 日期的笔记会显示为事件",
+	"Write notes": "写备注",
+	"Close": "关闭",
+	"Hide": "收起",
+	"Go to the notes of {0}": "前往{0}的备注",
+	"A calendar can’t go inside an event.": "日程里不能再放日历。",
+	"Drag to make it taller; double-click for the whole day": "拖动可调高；双击显示整天",
 };
 
 export default dictionary;

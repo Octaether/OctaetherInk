@@ -452,6 +452,16 @@ export const dropTextEvent = 'oi-drop-text';
  * is the one picked (a cell picked inside it, so keys act on the cell).
  */
 export const selectBlockEvent = 'oi-select-block';
+
+/**
+ * Sent (bubbling) from inside a block to open an empty paragraph to type in, inside `parentKey` after
+ * `afterKey` (null: first): an event's notes, started from the calendar. Left empty, it goes again.
+ */
+export const insertTextEvent = 'oi-insert-text';
+export interface InsertText {
+	parentKey: string | null;
+	afterKey: string | null;
+}
 export interface DropText {
 	/** Rows of cells, from the cell let go on (one cell: `[['Chem: H_2O']]`). */
 	grid: string[][];
@@ -797,6 +807,8 @@ export interface BlockTypeDefinition {
 	plainText?(block: ResolvedBlock): string;
 	/** The page uses the window's whole width when this is the note's only block (a Property block aside): a Table, a Calendar. */
 	fillPage?: boolean;
+	/** Its `Height` is its own to read (a Calendar's hours), not its frame's: the blocks it holds still show below it. */
+	ownHeight?: boolean;
 	/** Left empty it would hardly be seen: in the Edit view the page shows its name then (`Math:`), in a dashed box. `Fixed`: only where blocks are placed freely. */
 	emptyName?: true | 'Fixed';
 }

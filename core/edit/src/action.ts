@@ -58,20 +58,27 @@ export function splitText(model: NoteModel, key: string, at: number): { key: str
 			outdentBlock(model, key);
 			return { key, caret: model.bodyOf(key).length };
 		}
-		model.setBody(key, '');
+		model.transact(() => {
+			model.setBody(key, '');
+			renumber(model, place.parentKey);
+		});
 		return { key, caret: 0 };
 	}
 	if (at <= marker.length && body !== '') {
 		// caret before the words: open an empty block above and stay here
 		const above = listLikePattern.test(marker) ? nextMarker(marker).replace(/^\d+/, (number) => String(Number(number) - 1)) : '';
-		model.insert(place.parentKey, place.index > 0 ? place.list[place.index - 1]!.key : null, createTextNode(above));
-		return { key, caret: at };
+		model.transact(() => {
+			model.insert(place.parentKey, place.index > 0 ? place.list[place.index - 1]!.key : null, createTextNode(above));
+			renumber(model, place.parentKey);
+		});
+		return { key, caret: model.bodyOf(key).length - body.length + at };
 	}
 	const carry = nextMarker(marker);
 	let newKey = '';
 	model.transact(() => {
 		if (at < body.length) model.setBody(key, body.slice(0, at));
 		newKey = model.insert(place.parentKey, key, createTextNode(carry + body.slice(at)));
+		renumber(model, place.parentKey);
 	});
 	return { key: newKey, caret: carry.length };
 }
@@ -82,8 +89,11 @@ export function mergeBackward(model: NoteModel, key: string): { key: string; car
 	if (!node) return undefined;
 	const { marker, text } = splitMarker(node.body);
 	if (marker) {
-		// first remove the marker: a list item or heading becomes a paragraph
-		model.setBody(key, text);
+		// first remove the marker: a list item or heading becomes a paragraph (in a list, still in its place there)
+		model.transact(() => {
+			model.setBody(key, text);
+			renumber(model, model.placeOf(key).parentKey);
+		});
 		return { key, caret: 0 };
 	}
 	const previousKey = neighbourKey(model, key, -1, (candidate) => candidate.type === 'Text');
@@ -143,22 +153,73 @@ export function mergeForward(model: NoteModel, key: string): { key: string; care
 	return { key, caret };
 }
 
-/** Tab: nest the block under the block above it. */
+/** Tab: nest the block under the block above it (a numbered item that starts a list there counts from 1). */
 export function indentBlock(model: NoteModel, key: string): boolean {
 	const place = model.placeOf(key);
 	const previous = place.list[place.index - 1];
 	if (!previous || previous.content !== 'Item') return false;
-	model.move(key, previous.key, previous.childList.at(-1)?.key ?? null);
+	model.transact(() => {
+		const last = previous.childList.at(-1);
+		model.move(key, previous.key, last?.key ?? null);
+		renumber(model, place.parentKey);
+		renumber(model, previous.key, last && orderedPattern.test(last.type === 'Text' ? last.body : '') ? undefined : key);
+	});
 	return true;
 }
 
-/** Shift+Tab: move the block out of its parent, right after it. */
+/**
+ * Shift+Tab: move the block out of its parent, right after it. Out of a list item, the items after it in
+ * that list go with it, under it (as in Markdown), so nothing changes its order; numbers follow.
+ */
 export function outdentBlock(model: NoteModel, key: string): boolean {
 	const parent = model.parentOf(key);
 	if (!parent) return false;
 	const grand = model.parentOf(parent.key);
-	model.move(key, grand?.key ?? null, parent.key);
+	model.transact(() => {
+		const node = model.get(key)!;
+		const place = model.placeOf(key);
+		if (isListItem(parent) && node.content === 'Item') {
+			let afterKey: string | null = node.childList.at(-1)?.key ?? null;
+			for (const sibling of place.list.slice(place.index + 1)) {
+				if (isBound(sibling)) continue;
+				model.move(sibling.key, key, afterKey);
+				afterKey = sibling.key;
+			}
+		}
+		model.move(key, grand?.key ?? null, parent.key);
+		renumber(model, parent.key);
+		renumber(model, key);
+		renumber(model, grand?.key ?? null);
+	});
 	return true;
+}
+
+/** A Text block that is a bulleted, numbered, or to-do list item. */
+export function isListItem(node: BlockNode | undefined): boolean {
+	return node?.type === 'Text' && listLikePattern.test(node.body);
+}
+
+const orderedPattern = /^(\d{1,9})([.)])([ \t]+)/;
+
+/**
+ * Numbered items in a row (in one parent) count up from the first one's number; `restartKey`: an item
+ * that starts its row at 1 (a list just made by Tab). Nothing changes when the numbers are right.
+ */
+export function renumber(model: NoteModel, parentKey: string | null, restartKey?: string): void {
+	const list = parentKey === null ? model.document.itemList : model.get(parentKey)?.childList;
+	if (!list) return;
+	let next: number | undefined;
+	for (const node of [...list]) {
+		if (isBound(node)) continue;
+		const match = node.type === 'Text' ? orderedPattern.exec(node.body) : null;
+		if (!match) {
+			next = undefined;
+			continue;
+		}
+		const number = next ?? (node.key === restartKey ? 1 : Number(match[1]));
+		if (Number(match[1]) !== number) model.setBody(node.key, `${number}${match[2]}${match[3]}${node.body.slice(match[0].length)}`);
+		next = number + 1;
+	}
 }
 
 export function moveBlock(model: NoteModel, key: string, step: -1 | 1): boolean {

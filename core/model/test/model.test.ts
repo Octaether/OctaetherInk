@@ -133,6 +133,18 @@ describe('NoteModel', () => {
 		expect(model.canRedo()).toBe(true);
 	});
 
+	it('keeps the keys of a block and of what stayed inside it when one block inside changed', () => {
+		const model = NoteModel.fromText('Calendar:\n\tEvent {Start: 2026-12-01 09:00}: One\n\t\tNotes of one\n\tEvent {Start: 2026-12-02 09:00}: Two\n');
+		const calendar = model.document.itemList[0]!;
+		const [one, two] = calendar.childList.map((node) => node.key);
+		const oneNote = calendar.childList[0]!.childList[0]!.key;
+		model.setText('Calendar:\n\tEvent {Start: 2026-12-01 09:00}: One\n\t\tNotes of one\n\tEvent {Start: 2026-12-02 09:00}: Two\n\t\tNew notes of two\n');
+		const after = model.document.itemList[0]!;
+		expect(after.key).toBe(calendar.key);
+		expect(after.childList.map((node) => node.key)).toEqual([one, two]);
+		expect(after.childList[0]!.childList[0]!.key).toBe(oneNote);
+	});
+
 	it('adds new note properties above the system fields', () => {
 		const model = NoteModel.fromText('---\nId: 01k6b9x2m4q7r8s3t5v6w9y0za\nFormat: Oi 1\n---\n\nHello\n');
 		model.setNoteProperty('Tag', ['Chem']);
@@ -213,7 +225,8 @@ describe('NoteModel', () => {
 		aliasOn = false;
 		model.reparse();
 		expect(model.document.itemList.map((node) => node.type)).toEqual(['Text', 'Text']);
-		expect(model.document.itemList[0]!.key).not.toBe(intro);
+		// a block that reads the same keeps its key, even one changed since it was read
+		expect(model.document.itemList[0]!.key).toBe(intro);
 		// the history spoke of blocks that read differently now
 		expect(model.canUndo()).toBe(false);
 		expect(model.serialize()).toBe('Intro, edited\n\n$$x$$\n');

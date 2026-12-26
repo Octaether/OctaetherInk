@@ -1554,11 +1554,15 @@ body.oi-inner-dragging .hover-box {
 
 /* a long note: blocks far off screen are not laid out or painted until they come near (the browser
    keeps the size each was last drawn at); what they draw past their edge, a little, still shows. Not a
-   Board: its arrows measure the blocks on it, which a skipped block can't give */
-.oi-note[data-oi-lazy] > .oi-frame:not([data-oi-type="Board"]) {
-	content-visibility: auto;
-	contain-intrinsic-size: auto 4em;
-	overflow-clip-margin: 2em;
+   Board: its arrows measure the blocks on it, which a skipped block can't give. Only where the browser
+   keeps the view in place when a block above takes its real size (scroll anchoring): Safari doesn't, and
+   the page would jump there as you scroll up */
+@supports (overflow-anchor: auto) {
+	.oi-note[data-oi-lazy] > .oi-frame:not([data-oi-type="Board"]) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 4em;
+		overflow-clip-margin: 2em;
+	}
 }
 
 /* a block set to Full width (Wide: True): wider than the text around it, centered on it */
@@ -4081,4 +4085,71 @@ html[data-oi-tool-dock='Bottom'] .toast-stack {
 /* left out by the theme (its RibbonButton or HeaderButton list) */
 [data-oi-off] { display: none !important; }
 .ribbon-glyph { font-size: 16px; line-height: 1; }
+}
+
+/* between two blocks that aren't text (gap-line.ts): where a paragraph opens on a click, while the pointer is there */
+.gap-line {
+	position: fixed;
+	z-index: 4;
+	height: 0;
+	border-top: 1.5px solid color-mix(in srgb, var(--oi-color-accent) 45%, transparent);
+	pointer-events: none;
+}
+
+.gap-line[hidden] {
+	display: none;
+}
+
+/* the gap's own area while the line shows: a click there opens the paragraph (the line lets the pointer through) */
+.gap-hand {
+	cursor: pointer;
+}
+
+.gap-line-plus {
+	position: absolute;
+	left: 50%;
+	top: 0;
+	transform: translate(-50%, -50%);
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	border: 1.5px solid color-mix(in srgb, var(--oi-color-accent) 45%, transparent);
+	background: var(--oi-color-background);
+	color: var(--oi-color-accent);
+	font: 600 13px/1 var(--oi-font-ui, inherit);
+}
+
+/* on a touch screen, while typing in a list (list-bar.ts): Outdent and Indent just above the keyboard */
+.list-bar {
+	position: fixed;
+	right: 10px;
+	z-index: 30;
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border: 1px solid var(--oi-color-border);
+	border-radius: var(--oi-radius-menu, 8px);
+	background: var(--oi-color-background);
+	box-shadow: 0 4px 16px color-mix(in srgb, #000 14%, transparent);
+}
+
+.list-bar[hidden] {
+	display: none;
+}
+
+.list-bar button {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 36px;
+	border: 0;
+	border-radius: var(--oi-radius-control, 6px);
+	background: none;
+	color: var(--oi-color-text);
+}
+
+.list-bar button:active {
+	background: var(--oi-color-surface2);
 }

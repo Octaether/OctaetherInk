@@ -104,10 +104,10 @@ export async function addSource(page: Page, text: string): Promise<void> {
 
 /** The note's whole text, as the Source view has it (opened for it, then back to Edit). */
 export async function sourceText(page: Page): Promise<string> {
-	await page.locator('#modeSource').click();
+	await pressMode(page, 'Source');
 	await page.waitForTimeout(400);
 	const text = await page.evaluate(() => (document.querySelector<HTMLTextAreaElement>('#sourceHost textarea') ?? document.querySelector<HTMLTextAreaElement>('#sourceHost .source-editor'))?.value ?? '');
-	await page.locator('#modeEdit').click();
+	await pressMode(page, 'Edit');
 	await page.waitForTimeout(400);
 	return text;
 }
@@ -127,4 +127,31 @@ export async function openNote(page: Page, path: string): Promise<void> {
 
 export function noError(errorList: string[]): void {
 	expect(errorList, errorList.join('\n')).toEqual([]);
+}
+
+/** A new note in the Guide vault with this text (typed in the Source view), shown in the Edit view. */
+export async function newNote(page: Page, text: string): Promise<void> {
+	await click(page, '#ribbonNew');
+	await page.waitForTimeout(500);
+	await pressMode(page, 'Source');
+	const area = page.locator('#sourceHost textarea, #sourceHost .source-live .cm-content').first();
+	await area.waitFor({ state: 'attached' });
+	await area.evaluate((element) => (element as HTMLElement).focus());
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.insertText(text);
+	await page.waitForTimeout(500);
+	await pressMode(page, 'Edit');
+	await page.waitForTimeout(600);
+}
+
+/** The Source or Edit view's button pressed (through the page where it is out of sight: a phone keeps it in a menu). */
+export async function pressMode(page: Page, mode: 'Source' | 'Edit'): Promise<void> {
+	const button = page.locator(`#mode${mode}`);
+	if (await button.isVisible()) await button.click();
+	else await click(page, `#mode${mode}`);
+}
+
+/** The text of the block being edited (its editor's value), or undefined. */
+export function editorValue(page: Page): Promise<string | undefined> {
+	return page.evaluate(() => document.querySelector<HTMLTextAreaElement>('[data-oi-editing] .oi-source')?.value);
 }

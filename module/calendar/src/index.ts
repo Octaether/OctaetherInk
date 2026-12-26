@@ -11,6 +11,7 @@
 
 import { type BlockTypeDefinition, type ModuleDefinition, escapeHtml, lazyRenderer, smoothRectPath } from '@octaether/core-sdk';
 import { calendarCommandList } from './command';
+import { calendarViewMap, markOpenEvent } from './open-event';
 
 export { blockEventList, eventOf, eventSource, occurrenceList, splitFollowing, splitThis } from './event';
 export { durationOf, durationText, momentOf, repeatDayList, repeatOf, skipOf } from './time';
@@ -19,11 +20,15 @@ const calendarStyleOwn = `
 .oi-event-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 10px; border-radius: var(--oi-radius-inline, 4px); background: color-mix(in srgb, var(--oi-calendar-color, var(--oi-color-accent)) 12%, var(--oi-color-background)); border-left: 3px solid var(--oi-calendar-color, var(--oi-color-accent)); }
 .oi-event-card-name { font-weight: 600; }
 .oi-event-card-when, .oi-event-card-repeat { color: var(--oi-color-text-muted); font-size: 0.9em; }
+/* the event picked in a calendar: its notes under it, as a part of the page (they scroll with it and grow with what they hold) */
+.oi-frame.oi-event-open { box-sizing: border-box; width: 100%; max-width: var(--oi-event-width, none); margin-top: 0.8em; margin-left: auto; margin-right: auto; padding: 0 0 0.6em; }
+/* the card is what its head says (view.ts draws the head) */
+.oi-frame.oi-event-open > .oi-content { display: none; }
 @media (max-width: 640px) {
 	.oi-calendar-cell { min-height: 64px; }
 	.oi-calendar-cell .oi-calendar-time { display: none; }
 	.oi-calendar-agenda-day { grid-template-columns: 5em 1fr; }
-	.oi-calendar-popover { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: 8px; }
+	.oi-calendar-popover:not([data-only]) { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: 8px; }
 }
 `;
 
@@ -95,12 +100,17 @@ const calendarType: BlockTypeDefinition = {
 	render: lazyRenderer(() => import('./view').then((module) => module.calendarRenderer)),
 	edit: { kind: 'Structured' },
 	fillPage: true,
-	// its Event blocks are drawn by the calendar; anything else inside shows below it
+	// Height: how tall its hours are (Week, Day), up to Full; its event's notes show below it
+	ownHeight: true,
+	// its Event blocks are drawn by the calendar, the one picked also below it with its notes; anything else inside shows below it
 	layout: {
 		coordinate: 'Flow',
 		childPropertyList: [],
-		arrange(_area, _container, childList) {
-			for (const child of childList) child.element.hidden = child.type === 'Event';
+		arrange(_area, container, childList) {
+			// its events as they are now (the calendar's own line may be the same: it isn't drawn again for them)
+			const view = calendarViewMap.get(container.key);
+			if (view) view.refresh(container);
+			else markOpenEvent(container.key, childList);
 		},
 	},
 	style: calendarStyleOwn,
@@ -134,7 +144,7 @@ export const calendarModule: ModuleDefinition = {
 	name: 'Calendar',
 	publisher: 'Octaether',
 	language: { 'zh-Hans': () => import('./language/zh-Hans').then((module) => module.default) },
-	version: '1.2.0',
+	version: '1.5.4',
 	title: 'Calendar',
 	explain:
 		'Calendars with Month, Week, Day, and Agenda views. Click or drag to make an event, drag to move, its edge to resize, Alt + drag to copy. Events repeat (on some weekdays, until a day) and skip days for breaks; one can move by itself or with the ones after it. Events live in the calendar, or as notes of their own (Start in their properties), and tables with dates show too.',

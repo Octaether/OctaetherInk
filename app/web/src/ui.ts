@@ -435,6 +435,8 @@ export function promptDialog(message: string, value = '', action = t('OK')): Pro
 export interface ToastAction {
 	title: string;
 	run(): void;
+	/** A toast with the same key takes the place of the one still shown (the same message never stacks). */
+	key?: string;
 }
 
 /**
@@ -451,8 +453,10 @@ export function toast(message: string, time?: number, action?: ToastAction): voi
 		stack.className = 'toast-stack';
 		layer().append(stack);
 	}
+	if (action?.key) for (const old of stack.querySelectorAll<HTMLElement>('.toast[data-key]')) if (old.dataset.key === action.key) old.remove();
 	const element = document.createElement('div');
 	element.className = 'toast';
+	if (action?.key) element.dataset.key = action.key;
 	element.setAttribute('role', 'status');
 	element.textContent = message;
 	let timerList: ReturnType<typeof setTimeout>[] = [];

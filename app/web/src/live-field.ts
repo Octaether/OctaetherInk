@@ -45,7 +45,8 @@ const liveStyle = `
 .oi-live-h6 { font-size: var(--oi-heading-h6-size, 1em); color: var(--oi-heading-h6-color, var(--oi-text-heading, inherit)); font-weight: var(--oi-heading-h6-weight, var(--oi-heading-weight, 650)); }
 .oi-source-live .cm-line.oi-live-quote { padding-inline-start: 0.9em; border-inline-start: 3px solid var(--oi-text-quote, var(--oi-color-border)); color: var(--oi-color-text-muted); }
 .oi-source-live .cm-line.oi-live-list { padding-inline-start: 1.5em; }
-.oi-live-marker { display: inline-block; box-sizing: border-box; width: 1.5em; margin-inline-start: -1.5em; padding-inline-end: 0.4em; text-align: end; color: var(--oi-text-bullet, inherit); }
+.oi-live-marker { display: inline-flex; justify-content: flex-end; box-sizing: border-box; width: 1.5em; margin-inline-start: -1.5em; padding-inline-end: 0.4em; white-space: nowrap; overflow-wrap: normal; word-break: normal; color: var(--oi-text-bullet, inherit); }
+/* a longer number (10., 100.) reaches left into the margin, as the drawn list does: the words never move */
 .oi-live-marker input { margin: 0; vertical-align: -0.1em; cursor: pointer; }
 .oi-live-table { font-family: var(--oi-font-code); font-size: 0.88em; }
 .oi-live-mark { color: var(--oi-color-text-muted); font-weight: normal; font-style: normal; text-decoration: none; }

@@ -100,6 +100,22 @@ describe('RenderHost', () => {
 		expect(host.contentOf(top[7]!)?.textContent).toContain('a+b');
 	});
 
+	it('a block replaced by a new one leaves the frames after it where they are (one being typed in keeps its focus)', () => {
+		const { host, model, top } = setup();
+		const after = host.frameOf(top[9]!)!;
+		const text = model.serialize();
+		const first = model.get(top[1]!)!;
+		const moved: Node[] = [];
+		new MutationObserver((list) => {
+			for (const record of list) moved.push(...record.removedNodes);
+		}).observe(host.root, { childList: true });
+		model.setText(text.replace(first.body, `${first.body} (changed elsewhere)`));
+		return Promise.resolve().then(() => {
+			expect(host.frameOf(top[9]!)).toBe(after);
+			expect(moved).not.toContain(after);
+		});
+	});
+
 	it('keeps notes drawn while another tab is in front, redrawing only what changed meanwhile', () => {
 		const { host, model, registry, renderCount, top } = setup();
 		host.setKeep(2);

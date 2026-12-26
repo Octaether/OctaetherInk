@@ -6,7 +6,7 @@ import './layout.css';
 import { formatName } from '@octaether/core-format';
 import { type ClickToEdit, CommandRegistry, EditSession, type HotkeyBinding, insertTemplate, installEditStyle, mouseChord, plainFieldEngine } from '@octaether/core-edit';
 import { type HostService, Registry, RenderHost, ThemeRegistry, installBaseStyle, themeContext } from '@octaether/core-render';
-import { type Definition, type LookAccess, type PageBackground, pageBackgroundExtension, type PopupMenu, type TextFieldEngine, type ThemeLibrary, type VaultFile, lookExtension, menuExtension, normalizeHex, readStoredJson, storageExtension, storageOf, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
+import { type Definition, type InsertText, insertTextEvent, type LookAccess, type PageBackground, pageBackgroundExtension, type PopupMenu, type TextFieldEngine, type ThemeLibrary, type VaultFile, lookExtension, menuExtension, normalizeHex, readStoredJson, storageExtension, storageOf, t, themeLibraryExtension, tr, vaultFileExtension } from '@octaether/core-sdk';
 import { baseName, parentPath, stemOf } from '@octaether/core-vault';
 import { calendarModule } from '@octaether/module-calendar';
 import { chemModule } from '@octaether/module-chem';
@@ -50,6 +50,8 @@ import { themeReferenceText } from './theme-reference';
 import { hotkeyProblemList } from './setting-store';
 import { applyRibbon, drawPluginRibbon, headerButtonList, ribbonItemList } from './theme-button';
 import { holdScroll, scrollBoxTo } from './scroll-hold';
+import { type NoteSpot, captureAnchor, holdAnchor, spotOf } from './scroll-anchor';
+import { blockOfLine, lineOfBlock, startLineList } from './source-place';
 import { cssColorOf, tagColorMap, tagColorSetting } from './tag-color';
 import { folderColorSetting, movedFolderColor, noteColorSetting, pathColorOf } from './folder-color';
 import { Menu, closeAllMenu, confirmDialog, currentMenu, escapeHtml, toast } from './ui';
@@ -293,6 +295,20 @@ const workspace = new Workspace({
 	setting: (id) => setting.get(id),
 	confirm: (message, action, danger) => confirmDialog(message, action, danger),
 	notify: (message, action) => toast(message, undefined, action),
+	// another app's change (Claude Code writing the file): the view stays on the same block, the editor open where it was
+	aroundOutside: (note, apply) => {
+		const shown = note === workspace.note && viewMode !== 'Source' && !pageElement.hidden;
+		const anchor = shown ? captureAnchor(element('viewContent'), noteElement) : undefined;
+		apply();
+		if (note === workspace.note) session.followModel();
+		if (anchor) holdAnchor(element('viewContent'), noteElement, anchor, 800);
+	},
+	// where the tab in front is in its note, kept in its history (Back comes back there)
+	spotOf: (tab) => {
+		const note = workspace.note;
+		if (tab !== shownTab || !note || note.model !== shownModel) return undefined;
+		return currentSpot(note.model);
+	},
 	// a vault's own settings (theme, aliases, hotkeys) apply before its notes show, so they are drawn once
 	prepareVault: async (vault, source) => {
 		await setting.attachVault(source?.kind === 'Guide' ? undefined : vault);
@@ -382,7 +398,11 @@ const session = new EditSession(host, registry, model, {
 		}
 		slashAnchor = anchor;
 		if (!slashMenu) {
-			slashMenu = new Menu(app.templateItemList((template) => app.applySlash(key, template)), {
+			// inside an event (its notes, under a calendar): anything but a Calendar
+			const note = model();
+			let inEvent = false;
+			for (let at = note?.parentOf(key); at && note; at = note.parentOf(at.key)) if (at.type === 'Event') inEvent = true;
+			slashMenu = new Menu(app.templateItemList((template) => app.applySlash(key, template), inEvent ? (template) => template.type !== 'Calendar' : undefined), {
 				x: 0,
 				y: 0,
 				externalQuery: true,
@@ -397,6 +417,12 @@ const session = new EditSession(host, registry, model, {
 		// measured on every keystroke: the block may have moved since the menu opened
 		placeSlashMenu();
 	},
+});
+
+// a block asks for an empty paragraph to type in (a calendar's event: Write notes)
+host.root.addEventListener(insertTextEvent, (event) => {
+	const detail = (event as CustomEvent<InsertText>).detail;
+	if (viewMode === 'Edit') session.insertParagraph(detail.parentKey, detail.afterKey);
 });
 
 // ---------------------------------------------------------------- the features, each in a file of its own
@@ -622,7 +648,7 @@ function arrangePane(): void {
 		const left = workspace.paneList.find((pane) => pane.id === focusedPane);
 		if (left) left.mode = viewMode;
 		// where the tab being left was scrolled to, before its view moves
-		if (shownTab) shownTab.scroll = element('viewContent').scrollTop;
+		if (shownTab) rememberScroll(shownTab);
 		focusedPane = workspace.paneId;
 		const mode = (workspace.pane.mode as ViewMode | undefined) ?? viewMode;
 		if (mode !== viewMode) setView(mode);
@@ -775,7 +801,7 @@ function showTab(): void {
 	const tab = workspace.tab;
 	const note = workspace.note;
 	// the tab being left keeps where it was scrolled to; a tab that moved on to another note starts that one at its own place
-	if (shownTab && shownModel && shownTab.note?.model === shownModel) shownTab.scroll = element('viewContent').scrollTop;
+	if (shownTab && shownModel && shownTab.note?.model === shownModel) rememberScroll(shownTab);
 	if (tab === shownTab && note?.model === shownModel && note) {
 		updateLayout();
 		return;
@@ -855,8 +881,24 @@ function showTab(): void {
 	updateLayout();
 	noteHead.refresh();
 	if (viewMode === 'Source') openSourceEditor();
-	scrollBoxTo(element('viewContent'), tab?.scroll ?? 0);
+	// back to the block that was at the top (blocks drawing late, math or a table, would move a pixel place)
+	if (tab?.anchor && viewMode !== 'Source') holdAnchor(element('viewContent'), noteElement, tab.anchor);
+	else scrollBoxTo(element('viewContent'), tab?.scroll ?? 0);
 	statusBar.schedule();
+}
+
+/** Where the note in front is, by the block at the top of the view (the Edit and Read views; Source: by its line). */
+function currentSpot(note: import('@octaether/core-model').NoteModel): NoteSpot | undefined {
+	if (pageElement.hidden) return undefined;
+	if (viewMode === 'Source') return undefined;
+	return spotOf(note.document.itemList, captureAnchor(element('viewContent'), noteElement));
+}
+
+/** Where a tab's note is scrolled to, as pixels and by the block at the top of the view. */
+function rememberScroll(tab: NonNullable<typeof shownTab>): void {
+	const box = element('viewContent');
+	tab.scroll = box.scrollTop;
+	tab.anchor = tab.view === 'Note' && viewMode !== 'Source' && !pageElement.hidden ? captureAnchor(box, noteElement) : undefined;
 }
 
 
@@ -887,6 +929,8 @@ function openSourceEditor(focus = false): void {
 		sourceEditor = new Editor(element('sourceHost'), sourceOption());
 		sourceEditor.setText(current.serialize());
 		if (focus) sourceEditor.focus();
+		if (pendingSourceLine !== undefined) sourceEditor.showLine(element('viewContent'), pendingSourceLine);
+		pendingSourceLine = undefined;
 		findBar.refresh();
 		statusBar.schedule();
 	};
@@ -940,6 +984,8 @@ function setView(mode: ViewMode): void {
 		return;
 	}
 	const previous = viewMode;
+	// what is at the top of the view stays there: the line in Source, the block in Edit and Read
+	const carry = carryPlace(previous, mode);
 	session.close();
 	session.select(undefined);
 	if (previous === 'Source' && sourceEditor) {
@@ -961,6 +1007,57 @@ function setView(mode: ViewMode): void {
 	findBar.refresh();
 	statusBar.schedule();
 	app.pageChanged();
+	carry?.();
+}
+
+/** The line a Source view being made goes to once it is there (its code may still be loading). */
+let pendingSourceLine: number | undefined;
+
+/**
+ * Read before a view switch: what is at the top of the view, as the other view finds it. Returns what puts
+ * it at the top of the new view (undefined: nothing to carry, Edit and Read are the same page).
+ */
+function carryPlace(from: ViewMode, to: ViewMode): (() => void) | undefined {
+	const note = model();
+	if (!note || (from === 'Source') === (to === 'Source')) return undefined;
+	const box = element('viewContent');
+	const option = registry.formatOption();
+	const startOf = (): { startList: number[]; lineCount: number } => {
+		const text = note.serialize();
+		return { startList: startLineList(text, note.document.itemList, option), lineCount: text.split('\n').length };
+	};
+	if (from === 'Source') {
+		if (!sourceEditor) return undefined;
+		const line = sourceEditor.topLine(box);
+		return () => {
+			if (line === 0) {
+				scrollBoxTo(box, 0);
+				return;
+			}
+			const { startList, lineCount } = startOf();
+			const at = blockOfLine(startList, lineCount, line);
+			const key = at ? note.document.itemList[at.index]?.key : undefined;
+			const frame = key ? noteElement.querySelector<HTMLElement>(`:scope > .oi-frame[data-oi-key="${CSS.escape(key)}"]`) : null;
+			if (!frame || !key) return;
+			holdAnchor(box, noteElement, { key, offset: frame.getBoundingClientRect().height * at!.part, top: box.scrollTop });
+		};
+	}
+	// from the page: the block of the note crossing the view's top (or the first below it)
+	const boxTop = box.getBoundingClientRect().top;
+	let line = 0;
+	if (box.scrollTop > 0) {
+		const frame = [...noteElement.querySelectorAll<HTMLElement>(':scope > .oi-frame[data-oi-key]')].find((item) => item.getBoundingClientRect().bottom > boxTop + 1);
+		const index = frame ? note.document.itemList.findIndex((node) => node.key === frame.dataset.oiKey) : -1;
+		if (frame && index >= 0) {
+			const rect = frame.getBoundingClientRect();
+			const { startList, lineCount } = startOf();
+			line = lineOfBlock(startList, lineCount, index, rect.height > 0 ? (boxTop - rect.top) / rect.height : 0);
+		}
+	}
+	return () => {
+		if (sourceEditor) sourceEditor.showLine(box, line);
+		else pendingSourceLine = line;
+	};
 }
 
 function toggleGraph(): void {
@@ -1326,8 +1423,12 @@ const hoverControl = setupHoverHighlight({
 	style: () => (registry.extension(themeLibraryExtension) ? app.hoverStyleOf(themeRegistry.current().token['Hover.Style']) : setting.get('Appearance.HoverHighlight') === false ? 'None' : 'Character'),
 	// (nor while a block moves a part of itself, a plot's line)
 	// (nor with one of the Board's tools, which take the press)
-	enabled: () => viewMode === 'Edit' && (document.documentElement.dataset.oiTool ?? 'Select') === 'Select' && !document.body.classList.contains('dragging') && !gutterControl.innerDrag(),
+	enabled: () => hoverControlEnabled(),
 });
+/** The Edit view with nothing else taking the pointer: no Board tool out, nothing being dragged. */
+function hoverControlEnabled(): boolean {
+	return viewMode === 'Edit' && (document.documentElement.dataset.oiTool ?? 'Select') === 'Select' && !document.body.classList.contains('dragging') && !gutterControl.innerDrag();
+}
 setupFormatBar({
 	session,
 	model,
@@ -1416,5 +1517,28 @@ export const ready = boot().then(async () => {
 	idle(() => void import('./selection-source').then((module) => (sourceCopy = module)));
 	// and Find, so the first Ctrl+F opens at once and nothing typed right after it goes into the note
 	idle(() => void loadFind());
+	// on a touch screen (no Tab key): Outdent and Indent over the keyboard while typing in a list
+	if (window.matchMedia('(pointer: coarse)').matches) idle(() => void import('./list-bar').then((module) => module.setupListBar(session)));
+	// the line with a + between two blocks that aren't text (a paragraph below a table)
+	idle(
+		() =>
+			void import('./gap-line').then((module) =>
+				module.setupGapLine({
+					note: noteElement,
+					session,
+					model,
+					enabled: () => hoverControlEnabled() && !host.isReadOnly(),
+					flowArea: (parentKey) => {
+						const note = model();
+						if (!note) return false;
+						if (parentKey === null) return note.noteProperty('Layout') === undefined;
+						const parent = note.get(parentKey);
+						if (!parent || host.coordinateOf(parentKey) !== 'Flow') return false;
+						// blocks one under another: a list item's, a column's, an event's notes (not a calendar's or a Board's own)
+						return parent.type === 'Column' || registry.blockType(parent.type)?.layout === undefined;
+					},
+				}),
+			),
+	);
 });
 

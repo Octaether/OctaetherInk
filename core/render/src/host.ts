@@ -478,9 +478,13 @@ export class RenderHost {
 	private renderList(area: HTMLElement, nodeList: readonly BlockNode[], parentKey: string | null): void {
 		const coordinate = this.coordinateOf(parentKey);
 		const seen = new Set<string>();
+		const keySet = new Set(nodeList.map((node) => node.key));
+		/** A frame of a block no longer here (removed below): stepped over, so the frames after it aren't moved (moving the one being typed in loses its focus). */
+		const stale = (element: Element | null): boolean => element instanceof HTMLElement && element.classList.contains('oi-frame') && element.dataset.oiKey !== undefined && !keySet.has(element.dataset.oiKey);
 		let cursor = area.firstElementChild;
 		for (const node of nodeList) {
 			seen.add(node.key);
+			while (stale(cursor)) cursor = cursor!.nextElementSibling;
 			let record = this.recordMap.get(node.key);
 			if (!record) {
 				record = this.createRecord(node.key);
@@ -570,7 +574,12 @@ export class RenderHost {
 	private applyEnvelope(record: FrameRecord, block: ResolvedBlock, definition: BlockTypeDefinition | undefined, coordinate: 'Flow' | 'Fixed'): void {
 		const { element, content } = record;
 		const fallback = definition?.defaultProperty?.((id) => this.registry.setting(id));
-		const style = envelopeStyle(fallback && fallback.size > 0 ? new Map([...fallback, ...block.property]) : block.property, {
+		let property: PropertyMap = fallback && fallback.size > 0 ? new Map([...fallback, ...block.property]) : block.property;
+		if (definition?.ownHeight && property.has('Height')) {
+			property = new Map(property);
+			property.delete('Height');
+		}
+		const style = envelopeStyle(property, {
 			parentCoordinate: coordinate,
 			fontRole: definition?.fontRole,
 			resolveColor: (value) => resolveColor(value, (token) => this.isKnownToken(token)),

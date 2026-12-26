@@ -994,7 +994,7 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 				tidyPlace(model, key, (type) => fixedType(type), fixedType(rootLayout().type));
 			});
 			option.session.select(key);
-			host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+			option.session.reveal(key);
 		} catch {
 			// dropping a block into itself (or into a block that can't hold blocks) changes nothing
 		}

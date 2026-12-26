@@ -283,6 +283,13 @@ export function installBlockAction(app: AppContext): BlockActionApi {
 			run: () => app.session.editAsText(key),
 		});
 		itemList.push({ title: 'Add block below', icon: icon.Plus, itemList: templateItemList((template) => insertBlock(template.source, { parentKey: note.placeOf(key).parentKey, afterKey: key })) });
+		// text right above or below it, where a click can't reach (between two tables)
+		const place = note.placeOf(key);
+		if (app.host.coordinateOf(place.parentKey) === 'Flow' && (place.parentKey !== null || pageLayoutOf(note) === 'Flow'))
+			itemList.push(
+				{ title: 'Add text above', run: () => void app.session.insertParagraph(place.parentKey, place.list[place.index - 1]?.key ?? null) },
+				{ title: 'Add text below', hint: 'Shift+Enter', run: () => void app.session.insertParagraph(place.parentKey, key) },
+			);
 		// anywhere inside a column (or on a grid) a new column can go beside it
 		let columnKey: string | undefined;
 		for (let at: BlockNode | null | undefined = node; at; at = note.parentOf(at.key)) {

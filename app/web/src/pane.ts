@@ -15,6 +15,7 @@ import { TabBar, setPaneDrop, tabTitle } from './tab-bar';
 import { markPage, pageMarkChanged } from './page-mark';
 import { escapeHtml } from './ui';
 import type { PaneLayout, PaneSide, Tab, Workspace } from './workspace';
+import { applyAnchor, captureAnchor } from './scroll-anchor';
 
 export interface PaneHost {
 	workspace: Workspace;
@@ -135,7 +136,10 @@ class PaneView {
 		this.head.innerHTML =
 			`<span class="pane-title">${escapeHtml(tab ? tabTitle(tab) : '')}</span>` +
 			(noMode ? '' : `<span class="pane-mode">${modeList.map((item) => `<button type="button" class="icon-button${item === mode ? ' active' : ''}" data-pane-mode="${item}" aria-pressed="${item === mode}" title="${escapeHtml(t(`${item} view`))}" aria-label="${escapeHtml(t(`${item} view`))}">${icon[item]}</button>`).join('')}</span>`);
-		if (tab !== this.shownTab && this.shownTab) this.shownTab.scroll = this.content.scrollTop;
+		if (tab !== this.shownTab && this.shownTab) {
+			this.shownTab.scroll = this.content.scrollTop;
+			this.shownTab.anchor = mode === 'Source' ? undefined : captureAnchor(this.content, this.noteRoot);
+		}
 		const model = note?.model;
 		if (model !== this.shownModel || tab !== this.shownTab) {
 			this.unsubscribe?.();
@@ -150,7 +154,14 @@ class PaneView {
 				});
 			} else this.renderHost.unmount();
 			markPage(this.page, model, note?.path);
-			requestAnimationFrame(() => (this.content.scrollTop = tab?.scroll ?? 0));
+			// back to the block that was at the top, again once late blocks (math, tables) have drawn
+			const anchor = tab?.anchor;
+			const restore = (): void => {
+				if (anchor && mode !== 'Source') applyAnchor(this.content, this.noteRoot, anchor);
+				else this.content.scrollTop = tab?.scroll ?? 0;
+			};
+			restore();
+			setTimeout(restore, 300);
 		}
 		this.page.hidden = !note;
 		this.page.dataset.paneMode = mode;

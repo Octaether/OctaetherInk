@@ -7,6 +7,7 @@ import { Annotation, EditorSelection, EditorState, Prec, type Range, StateEffect
 import { Decoration, type DecorationSet, EditorView, GutterMarker, ViewPlugin, type ViewUpdate, WidgetType, gutter, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view';
 import { type TextField, registerTextField } from '@octaether/core-sdk';
 import { bracketMarkList } from './bracket';
+import { scrollBoxTo } from './scroll-hold';
 import { basicKey, changeBetween, installLiveStyle } from './live-field';
 import { type SourceEditorOption, type SourceView, type TextMatch, type TokenState, headerPattern, syntaxOf, tokenize } from './source-editor';
 
@@ -408,6 +409,23 @@ export class LiveSourceEditor implements SourceView {
 
 	focus(): void {
 		this.view.contentDOM.focus({ preventScroll: true });
+	}
+
+	topLine(box: HTMLElement): number {
+		const y = box.getBoundingClientRect().top - this.view.documentTop;
+		if (y <= 0) return 0;
+		const block = this.view.lineBlockAtHeight(y);
+		return this.view.state.doc.lineAt(block.from).number - 1;
+	}
+
+	showLine(box: HTMLElement, line: number): void {
+		const doc = this.view.state.doc;
+		if (line <= 0 || line >= doc.lines) {
+			if (line <= 0) scrollBoxTo(box, 0);
+			else this.view.dispatch({ effects: EditorView.scrollIntoView(doc.length, { y: 'end' }) });
+			return;
+		}
+		this.view.dispatch({ effects: EditorView.scrollIntoView(doc.line(line + 1).from, { y: 'start' }) });
 	}
 
 	setMatchList(matchList: TextMatch[], current: number, reveal: boolean): void {

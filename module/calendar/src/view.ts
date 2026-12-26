@@ -11,6 +11,7 @@ import { type BlockNode, type PropertyMap, type PropertyValue, formatInline, ser
 import type { NoteModel } from '@octaether/core-model';
 import {
 	type HotkeyLookup,
+	type InsertText,
 	type LinkedBlock,
 	type MenuEntry,
 	type NoteIndex,
@@ -23,6 +24,7 @@ import {
 	type TableSnapshot,
 	escapeHtml,
 	hotkeyExtension,
+	insertTextEvent,
 	linkedBlock,
 	linkedProperty,
 	menuExtension,
@@ -77,6 +79,8 @@ import {
 	zoneOffset,
 } from './time';
 import { calendarStyle } from './style';
+import { calendarViewMap, markOpenEvent, openEventMap } from './open-event';
+import { flowWheel } from './wheel';
 
 export type Show = 'Day' | 'Week' | 'Month' | 'Agenda';
 export const showList: readonly Show[] = ['Day', 'Week', 'Month', 'Agenda'];
@@ -84,6 +88,8 @@ export const showList: readonly Show[] = ['Day', 'Week', 'Month', 'Agenda'];
 export { calendarCommandList } from './command';
 
 const hourHeight = 44;
+/** The least the hours can be dragged to (px). */
+const edgeLeast = 6 * hourHeight;
 const colorList = ['Accent', '#c0643c', '#3d8a7a', '#7a8a35', '#b5546a', '#8a5a3c', '#5f8a5f', '#a08a5a'];
 const kindColor: Readonly<Record<string, string>> = { Block: 'Accent', Note: '#3d8a7a', Table: '#7a8a35' };
 
@@ -104,6 +110,15 @@ const rightMark = svg('<path d="m9 6 6 6-6 6"/>');
 const plusMark = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const crossMark = '<svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 const repeatMark = svg('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>', 11);
+/** The open event's head: hide (fold up), when, where; the tag that goes down to it. */
+const hideMark = svg('<path d="m6 15 6-6 6 6"/>', 15);
+const clockMark = svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 12);
+const placeMark = svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', 12);
+const downMark = svg('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>', 13);
+
+/** A part of an event its head opens a picker for. */
+type EventPart = 'When' | 'Repeat' | 'Place' | 'Color';
+
 const noteMark = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>', 11);
 
 const textOf = (value: PropertyValue | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
@@ -188,6 +203,8 @@ class CalendarView {
 	private press: Press | undefined;
 	private preview: Preview | undefined;
 	private popover: HTMLElement | undefined;
+	/** The occurrence of the open event that was clicked (its details change that one, or ask). */
+	private panelOccurrence: Occurrence | undefined;
 	private draft: Draft | undefined;
 	private message = '';
 	private readonly snapshotMap = new Map<string, TableSnapshot | undefined>();
@@ -201,6 +218,10 @@ class CalendarView {
 	/** When a click outside last closed the popover (that click doesn't also make an event); never at first, so a click
 	 * in the first half second after the page loads opens one too. */
 	private closedAt = -Infinity;
+	/** A picker stands under a part of the head: the page scrolling takes the part away from it, so it goes. */
+	private readonly onPageScroll = (event: Event): void => {
+		if (this.popover?.dataset.only && !(event.target instanceof Node && this.popover.contains(event.target))) this.closePopover();
+	};
 	private readonly onOutside = (event: PointerEvent): void => {
 		const target = event.target as Node;
 		if (this.popover && !this.popover.contains(target) && !(target instanceof Element && target.closest('.menu'))) {
@@ -223,6 +244,9 @@ class CalendarView {
 		this.show = showList.find((item) => item === showText) ?? 'Month';
 		this.anchor = dayOf(textOf(block.property.get('Date')) ?? '') ?? dayOfMoment(this.now());
 		this.bind();
+		calendarViewMap.set(block.key, this);
+		this.stopWheel = flowWheel(this.root, () => this.root.querySelector<HTMLElement>('.oi-calendar-scroll'), () => scrollBoxOf(this.root));
+		this.eventText = eventTextOf(block.node);
 		document.addEventListener('pointerdown', this.onOutside, true);
 		this.unsubscribeIndex = this.index()?.subscribe(() => {
 			if (this.from()) this.relink();
@@ -231,8 +255,37 @@ class CalendarView {
 		this.render();
 	}
 
+	private readonly stopWheel: () => void;
+	/** What its Events say (their lines, not their notes): drawn again only when that changes. */
+	private eventText = '';
+
+	/** Told by the layout when what is inside it changed: its blocks as they are now (after the note is read again,
+	 * after another app wrote it, they are new ones, with new keys for the events that changed). */
+	refresh(container: ResolvedBlock): void {
+		if (container.key !== this.block.key) return;
+		const text = eventTextOf(container.node);
+		const same = container.node === this.block.node && text === this.eventText;
+		// the open event made anew (its line changed): the panel stays on the one in its place
+		const open = openEventMap.get(this.block.key);
+		if (open && !container.node.childList.some((child) => child.key === open)) {
+			const at = this.block.node.childList.findIndex((child) => child.key === open);
+			const now = at < 0 ? undefined : container.node.childList[at];
+			if (now?.type === 'Event') openEventMap.set(this.block.key, now.key);
+			else openEventMap.delete(this.block.key);
+		}
+		this.block = container;
+		if (!same) {
+			this.eventText = text;
+			this.render();
+		}
+		this.markPanel();
+	}
+
 	update(block: ResolvedBlock, context: RenderContext): void {
 		const before = textOf(this.property().get('Show'));
+		if (calendarViewMap.get(this.block.key) === this) calendarViewMap.delete(this.block.key);
+		calendarViewMap.set(block.key, this);
+		this.eventText = eventTextOf(block.node);
 		this.block = block;
 		this.context = context;
 		const showText = textOf(this.property().get('Show'));
@@ -242,11 +295,20 @@ class CalendarView {
 
 	destroy(): void {
 		if (activeView === this) activeView = undefined;
+		if (calendarViewMap.get(this.block.key) === this) calendarViewMap.delete(this.block.key);
+		this.ownFrame()?.removeEventListener('click', this.onPanelClick);
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		this.unsubscribeIndex?.();
 		this.unsubscribeLinked?.();
 		for (const cleanup of this.watchMap.values()) cleanup();
 		this.closePopover();
+		this.watchPanel(undefined);
+		this.stopWheel();
+		this.stickyObserver?.disconnect();
+		this.widthObserver?.disconnect();
+		this.ownFrame()?.removeEventListener('keydown', this.onPanelKey);
+		this.ownFrame()?.removeEventListener('change', this.onPanelChange);
+		document.removeEventListener('scroll', this.onPageScroll, true);
 		this.root.remove();
 	}
 
@@ -564,7 +626,18 @@ class CalendarView {
 		}
 	}
 
+	/** Inside an event's notes: a calendar there would hold itself, so it shows its text and why instead. */
+	private insideEvent(): boolean {
+		const note = this.context.note;
+		for (let at = note.parentOf(this.block.key); at; at = note.parentOf(at.key)) if (at.type === 'Event') return true;
+		return false;
+	}
+
 	private render(): void {
+		if (this.insideEvent()) {
+			this.root.innerHTML = `<p class="oi-calendar-empty" data-oi-problem>${escapeHtml(t('A calendar can’t go inside an event.'))}</p><pre class="oi-calendar-own-text">${escapeHtml(serializeNode(this.block.node).join('\n'))}</pre>`;
+			return;
+		}
 		if (this.from() !== this.linkedFrom) this.relink();
 		if (this.from() && this.linkState !== 'Ready') {
 			this.root.innerHTML =
@@ -620,7 +693,69 @@ class CalendarView {
 		const source = partList.length ? `<div class="oi-calendar-source">${sourceChipHtml(partList, { readOnly, label: t('Notes from') })}</div>` : '';
 		this.root.innerHTML = toolbar + source + body + status;
 		this.root.dataset.show = this.show;
+		this.measureSticky();
 		if (this.show === 'Week' || this.show === 'Day') this.scrollToHour();
+	}
+
+	/** The bar's height, which the sticky days' names stand under (the bar wraps on a narrow page), and theirs, which the bar leaves with. */
+	private stickyObserver: ResizeObserver | undefined;
+	private measureSticky(): void {
+		const bar = this.root.querySelector<HTMLElement>('.oi-calendar-bar');
+		const head = this.root.querySelector<HTMLElement>('.oi-calendar-week-head, .oi-calendar-month-head');
+		const set = (): void => {
+			this.root.style.setProperty('--oi-calendar-bar-height', `${bar?.offsetHeight ?? 0}px`);
+			// (and the border under them)
+			this.root.style.setProperty('--oi-calendar-bar-hold', `${head ? head.offsetHeight + 1 : 4}px`);
+		};
+		set();
+		if (typeof ResizeObserver !== 'function') return;
+		this.stickyObserver?.disconnect();
+		this.stickyObserver = new ResizeObserver(set);
+		if (bar) this.stickyObserver.observe(bar);
+		if (head) this.stickyObserver.observe(head);
+	}
+
+	/** How tall the Week and Day views' hours are (Height: 600px; Full: the whole day, the page scrolls); undefined: as the page sets. */
+	private heightOf(): number | undefined {
+		const value = this.block.property.get('Height');
+		if (value === 'Full') return Infinity;
+		const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : Number.NaN;
+		return Number.isFinite(number) && number > 0 ? number : undefined;
+	}
+
+	private scrollStyle(): string {
+		const height = this.heightOf();
+		if (height === undefined) return '';
+		if (height >= 24 * hourHeight) return ' style="max-height:none;overflow:visible"';
+		return ` style="max-height:${Math.round(Math.max(edgeLeast, height))}px"`;
+	}
+
+	/** The bottom edge dragged: the hours taller or shorter, up to the whole day (then the page scrolls, not the calendar). */
+	private dragEdge(edge: HTMLElement, event: PointerEvent): void {
+		const scroller = this.root.querySelector<HTMLElement>('.oi-calendar-scroll');
+		if (!scroller || this.readOnly()) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const full = 24 * hourHeight;
+		const start = scroller.getBoundingClientRect().height;
+		const startY = event.clientY;
+		let height = start;
+		edge.setPointerCapture(event.pointerId);
+		const move = (moveEvent: PointerEvent): void => {
+			height = Math.max(edgeLeast, Math.min(full, start + moveEvent.clientY - startY));
+			scroller.style.maxHeight = height >= full ? 'none' : `${Math.round(height)}px`;
+			scroller.style.overflow = height >= full ? 'visible' : '';
+		};
+		const up = (): void => {
+			edge.removeEventListener('pointermove', move);
+			edge.removeEventListener('pointerup', up);
+			edge.removeEventListener('pointercancel', up);
+			if (Math.abs(height - start) < 2) return;
+			this.context.setProperty('Height', height >= full - 4 ? 'Full' : `${Math.round(height)}px`);
+		};
+		edge.addEventListener('pointermove', move);
+		edge.addEventListener('pointerup', up);
+		edge.addEventListener('pointercancel', up);
 	}
 
 	private scrolled = '';
@@ -681,7 +816,9 @@ class CalendarView {
 			else rowEnd[row] = last;
 			allDayHtml += this.eventHtml(item, `grid-column:${first - from + 1} / ${last - from + 2};grid-row:${row + 1};`, true, false);
 		}
-		const allDayCells = Array.from({ length: dayCount }, (_, index) => `<div class="oi-calendar-allday-cell" data-day="${from + index}" style="grid-column:${index + 1};grid-row:1 / ${Math.max(2, rowEnd.length + 2)}"></div>`).join('');
+		// (a thin strip under them stays free, to click for a new one on a day that has some)
+		const rowCount = Math.max(1, rowEnd.length);
+		const allDayCells = Array.from({ length: dayCount }, (_, index) => `<div class="oi-calendar-allday-cell" data-day="${from + index}" style="grid-column:${index + 1};grid-row:1 / ${rowCount + 2}"></div>`).join('');
 		// timed events, each day on its own (one running past midnight shows in both days)
 		let columnHtml = '';
 		for (let index = 0; index < dayCount; index++) {
@@ -708,8 +845,9 @@ class CalendarView {
 		return (
 			`<div class="oi-calendar-week" data-oi-own-alt style="--oi-calendar-days:${dayCount};--oi-calendar-hour:${hourHeight}px">` +
 			`<div class="oi-calendar-week-head"><div class="oi-calendar-gutter"></div>${head}</div>` +
-			`<div class="oi-calendar-allday"><div class="oi-calendar-gutter oi-calendar-allday-label">${t('All day')}</div><div class="oi-calendar-allday-lane">${allDayCells}${allDayHtml}</div></div>` +
-			`<div class="oi-calendar-scroll"><div class="oi-calendar-grid" style="height:${24 * hourHeight}px"><div class="oi-calendar-gutter oi-calendar-hour-list">${hourHtml}</div><div class="oi-calendar-column-list">${columnHtml}</div></div></div>` +
+			`<div class="oi-calendar-allday"><div class="oi-calendar-gutter oi-calendar-allday-label">${t('All day')}</div><div class="oi-calendar-allday-lane" style="--oi-calendar-allday-row:${rowCount}">${allDayCells}${allDayHtml}</div></div>` +
+			`<div class="oi-calendar-scroll"${this.scrollStyle()}><div class="oi-calendar-grid" style="height:${24 * hourHeight}px"><div class="oi-calendar-gutter oi-calendar-hour-list">${hourHtml}</div><div class="oi-calendar-column-list">${columnHtml}</div></div></div>` +
+			(this.readOnly() ? '' : `<div class="oi-calendar-edge" role="separator" aria-orientation="horizontal" title="${escapeHtml(t('Drag to make it taller; double-click for the whole day'))}"></div>`) +
 			`</div>`
 		);
 	}
@@ -781,8 +919,258 @@ class CalendarView {
 
 	// ------------------------------------------------------------ pointer
 
+	/** The calendar's own frame (its Events are in its child area). */
+	private ownFrame(): HTMLElement | null {
+		return this.frame.closest<HTMLElement>('.oi-frame');
+	}
+
+	/** An event of this calendar's own, an Event block here: it opens as the panel under the calendar, not as a card. */
+	private ownsPanel(event: CalendarEvent): event is CalendarEvent & { blockKey: string } {
+		return event.kind === 'Block' && event.blockKey !== undefined && !this.from();
+	}
+
+	/** The open event's frame under the calendar. */
+	private panelFrame(): HTMLElement | null {
+		const key = openEventMap.get(this.block.key);
+		if (!key) return null;
+		return this.ownFrame()?.querySelector<HTMLElement>(`:scope > .oi-child > .oi-frame[data-oi-key="${CSS.escape(key)}"]`) ?? null;
+	}
+
+	/** Shows an event under the calendar, its details and its notes (undefined: none); the occurrence clicked is the
+	 * one its details change. The page doesn't move: when the panel is below the window, a tag at its bottom edge
+	 * says so, and goes there. */
+	private openPanel(key: string | undefined, occurrence?: Occurrence): void {
+		const was = openEventMap.get(this.block.key);
+		if (key !== was) this.closePopover();
+		this.panelOccurrence = occurrence;
+		if (key) openEventMap.set(this.block.key, key);
+		else openEventMap.delete(this.block.key);
+		this.markPanel();
+	}
+
+	/** The Events under the calendar shown as they should be: the open one with its head, the others hidden. */
+	private markPanel(): void {
+		const frame = this.ownFrame();
+		if (!frame) return;
+		const childList = [...frame.querySelectorAll<HTMLElement>(':scope > .oi-child > .oi-frame')].map((element) => ({ key: element.dataset.oiKey ?? '', type: element.dataset.oiType ?? '', element }));
+		markOpenEvent(this.block.key, childList);
+		this.fitPanelWidth();
+		this.drawPanelHead();
+	}
+
+	/**
+	 * A wide calendar's notes as wide as the page's text, not as the calendar (NoteWidth: Wide, as wide as it):
+	 * the column's width, kept as the window changes.
+	 */
+	private widthObserver: ResizeObserver | undefined;
+	private fitPanelWidth(): void {
+		const frame = this.ownFrame();
+		const column = frame?.parentElement;
+		const narrow = frame?.classList.contains('oi-wide') === true && textOf(this.block.property.get('NoteWidth')) !== 'Wide' && openEventMap.has(this.block.key);
+		if (!frame || !column || !narrow) {
+			frame?.style.removeProperty('--oi-event-width');
+			this.widthObserver?.disconnect();
+			this.widthObserver = undefined;
+			return;
+		}
+		const set = (): void => {
+			const style = getComputedStyle(column);
+			const width = column.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+			if (width > 0) frame.style.setProperty('--oi-event-width', `${Math.round(width)}px`);
+		};
+		set();
+		if (this.widthObserver || typeof ResizeObserver !== 'function') return;
+		this.widthObserver = new ResizeObserver(set);
+		this.widthObserver.observe(column);
+	}
+
+	/** The open event, and the occurrence of it its details change. */
+	private panelEvent(): { event: CalendarEvent & { blockKey: string }; occurrence: Occurrence } | undefined {
+		const key = openEventMap.get(this.block.key);
+		const event = this.eventList.find((item) => item.blockKey === key);
+		if (!event || !this.ownsPanel(event)) return undefined;
+		// the one clicked, as it is now; else the first shown; else its first
+		const clicked = this.panelOccurrence ? this.occurrenceMap.get(this.panelOccurrence.key) : undefined;
+		const occurrence =
+			(clicked?.event.blockKey === key ? clicked : undefined) ??
+			[...this.occurrenceMap.values()].find((item) => item.event.blockKey === key) ?? { event, start: event.start, end: event.start + event.duration, key: `${event.id}@${dayOfMoment(event.start)}` };
+		return { event, occurrence };
+	}
+
+	/**
+	 * The open event's head, on its panel: a color dot, its name to type over, ⋯ (its menu), ⌃ (hide), and below
+	 * them when it is, how it repeats, and where, each opening a small picker for itself; Write notes while it has
+	 * none. What is being typed in it stays as it is.
+	 */
+	private drawPanelHead(): void {
+		const panel = this.panelFrame();
+		const open = this.panelEvent();
+		if (!panel || !open) {
+			this.watchPanel(undefined);
+			return;
+		}
+		const { event, occurrence } = open;
+		const locked = event.readOnly || this.readOnly();
+		let head = panel.querySelector<HTMLElement>(':scope > .oi-event-head');
+		if (!head) {
+			head = document.createElement('div');
+			head.className = 'oi-event-head';
+			head.dataset.oiInteractive = '';
+			head.dataset.oiKeepEditor = '';
+			head.innerHTML =
+				`<div class="oi-event-head-row">` +
+				`<button type="button" class="oi-event-dot" data-panel="Color" aria-label="${t('Color')}" title="${t('Color')}"></button>` +
+				`<input class="oi-event-name" aria-label="${t('Name')}" placeholder="${t('Untitled')}" autocomplete="off">` +
+				`<button type="button" class="oi-event-icon" data-panel="More" aria-label="${t('More')}" title="${t('More')}">${moreMark}</button>` +
+				`<button type="button" class="oi-event-icon" data-panel="Hide" aria-label="${t('Hide')}" title="${t('Hide')} (Esc)">${hideMark}</button>` +
+				`</div><div class="oi-event-chip-row"></div>` +
+				`<button type="button" class="oi-event-write" data-panel="Notes">${t('Write notes')}</button>`;
+			panel.insertBefore(head, panel.firstChild);
+		}
+		const color = event.color ? (this.context.resolveColor(event.color) ?? event.color) : '';
+		if (color) head.style.setProperty('--oi-calendar-color', color);
+		else head.style.removeProperty('--oi-calendar-color');
+		const name = head.querySelector<HTMLInputElement>('.oi-event-name')!;
+		if (document.activeElement !== name) name.value = event.title;
+		name.readOnly = locked;
+		const day = dayOfMoment(occurrence.start);
+		let when = dateText(day, { weekday: 'short', year: day !== dayOfMoment(this.now()) && partOf(day).year !== partOf(dayOfMoment(this.now())).year });
+		if (!event.allDay) when += ` · ${clockText(occurrence.start - day * minutePerDay)}–${clockText((occurrence.end - day * minutePerDay) % minutePerDay)}`;
+		else if (occurrence.end - occurrence.start > minutePerDay) when += ` – ${dateText(dayOfMoment(occurrence.end - 1))}`;
+		const chip = (part: string, mark: string, text: string | undefined, empty: string): string =>
+			`<button type="button" class="oi-event-chip${text ? '' : ' empty'}" data-panel="${part}"${locked ? ' disabled' : ''}>${mark}<span>${escapeHtml(text ?? empty)}</span></button>`;
+		head.querySelector('.oi-event-chip-row')!.innerHTML =
+			chip('When', clockMark, when, '') +
+			(event.repeat || !locked ? chip('Repeat', repeatMark, event.repeat ? repeatTitle(event.repeat, dayOfMoment(event.start)) : undefined, `+ ${t('Repeat')}`) : '') +
+			(event.place || !locked ? chip('Place', placeMark, event.place, `+ ${t('Place')}`) : '');
+		for (const button of head.querySelectorAll<HTMLButtonElement>('[data-panel="Color"], [data-panel="More"]')) button.disabled = locked;
+		// Write notes while it has none (the gap line and the keys take it from there)
+		head.querySelector<HTMLElement>('[data-panel="Notes"]')!.hidden = locked || panel.querySelector(':scope > .oi-child > .oi-frame') !== null;
+		this.watchPanel(panel);
+	}
+
+	/** The tag at the window's bottom edge while the open panel's head is below it and the calendar is in view. */
+	private panelTag: HTMLButtonElement | undefined;
+	private panelWatch: IntersectionObserver | undefined;
+	private watched: HTMLElement | undefined;
+	private watchPanel(panel: HTMLElement | undefined): void {
+		const head = panel?.querySelector<HTMLElement>(':scope > .oi-event-head') ?? undefined;
+		if (head && head === this.watched) return;
+		this.panelWatch?.disconnect();
+		this.panelWatch = undefined;
+		this.watched = head;
+		this.panelTag?.remove();
+		this.panelTag = undefined;
+		if (!head || typeof IntersectionObserver !== 'function') return;
+		const seen = new Map<Element, IntersectionObserverEntry>();
+		this.panelWatch = new IntersectionObserver((entryList) => {
+			for (const entry of entryList) seen.set(entry.target, entry);
+			const headEntry = seen.get(head);
+			const below = headEntry !== undefined && !headEntry.isIntersecting && headEntry.boundingClientRect.top > (headEntry.rootBounds?.bottom ?? innerHeight) - 1;
+			this.showPanelTag(below && seen.get(this.root)?.isIntersecting === true ? head : undefined);
+		});
+		this.panelWatch.observe(head);
+		this.panelWatch.observe(this.root);
+	}
+
+	private showPanelTag(head: HTMLElement | undefined): void {
+		if (!head) {
+			this.panelTag?.remove();
+			this.panelTag = undefined;
+			return;
+		}
+		const open = this.panelEvent();
+		if (!this.panelTag) {
+			this.panelTag = document.createElement('button');
+			this.panelTag.type = 'button';
+			this.panelTag.className = 'oi-event-tag';
+			this.panelTag.addEventListener('click', () => {
+				this.watched?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+				this.showPanelTag(undefined);
+			});
+			document.body.append(this.panelTag);
+		}
+		this.panelTag.innerHTML = `${downMark}<span>${escapeHtml(open?.event.title || t('Untitled'))}</span>`;
+		this.panelTag.setAttribute('aria-label', tr`Go to the notes of ${open?.event.title || t('Untitled')}`);
+		// at the bottom of the page's own box (a phone's bar of buttons is below it), across from the calendar
+		const box = this.root.getBoundingClientRect();
+		const page = scrollBoxOf(this.root)?.getBoundingClientRect();
+		this.panelTag.style.left = `${box.left + box.width / 2}px`;
+		this.panelTag.style.bottom = `${Math.max(0, innerHeight - (page?.bottom ?? innerHeight)) + 16}px`;
+	}
+
+	/** The event panel's head: its parts' pickers, its name, its menu, hide, and Write notes. */
+	private readonly onPanelClick = (event: MouseEvent): void => {
+		const button = (event.target as Element).closest<HTMLElement>('[data-panel]');
+		if (!button || button.closest('.oi-frame[data-oi-type="Calendar"]') !== this.ownFrame()) return;
+		event.stopPropagation();
+		const open = this.panelEvent();
+		const part = button.dataset.panel;
+		if (part === 'Hide' || !open) {
+			this.openPanel(undefined);
+			return;
+		}
+		const rect = button.getBoundingClientRect();
+		if (part === 'More') this.eventMenu(open.occurrence, { x: rect.left, y: rect.bottom + 2 });
+		else if (part === 'Notes') {
+			if (this.readOnly()) return;
+			const detail: InsertText = { parentKey: open.event.blockKey, afterKey: null };
+			button.dispatchEvent(new CustomEvent(insertTextEvent, { bubbles: true, detail }));
+		} else if (part === 'When' || part === 'Repeat' || part === 'Place' || part === 'Color') {
+			// a second click on the same part puts its picker away
+			if (this.popover?.dataset.only === part && this.popover.dataset.from === open.event.blockKey) {
+				this.closePopover();
+				return;
+			}
+			this.openPopover(open.event, open.occurrence, { x: rect.left, y: rect.bottom }, part);
+			if (this.popover) this.popover.dataset.from = open.event.blockKey;
+		}
+	};
+
+	/** Typing in the head: Enter (or leaving it) renames the event, all of it; Esc hides the panel. */
+	private readonly onPanelKey = (event: KeyboardEvent): void => {
+		const target = event.target as HTMLElement;
+		const head = target.closest('.oi-event-head');
+		if (!head || target.closest('.oi-frame[data-oi-type="Calendar"]') !== this.ownFrame()) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			const name = head.querySelector<HTMLInputElement>('.oi-event-name');
+			if (name && target === name) name.value = this.panelEvent()?.event.title ?? name.value;
+			this.openPanel(undefined);
+			this.root.focus({ preventScroll: true });
+			return;
+		}
+		if (target.matches('.oi-event-name')) {
+			event.stopPropagation();
+			if (event.key === 'Enter') {
+				event.preventDefault();
+				(target as HTMLInputElement).blur();
+			}
+		}
+	};
+
+	private readonly onPanelChange = (event: Event): void => {
+		const target = event.target as HTMLElement;
+		if (!target.matches('.oi-event-name') || target.closest('.oi-frame[data-oi-type="Calendar"]') !== this.ownFrame()) return;
+		const open = this.panelEvent();
+		const title = (target as HTMLInputElement).value.trim();
+		if (!open || open.event.readOnly || this.readOnly() || title === open.event.title) return;
+		this.writeEvent(open.event, { title });
+	};
+
 	private bind(): void {
 		const root = this.root;
+		// a double-click on the bottom edge: the whole day, or back to as the page sets
+		root.addEventListener('dblclick', (event) => {
+			if (!(event.target as Element).closest('.oi-calendar-edge') || this.readOnly()) return;
+			event.stopPropagation();
+			this.context.setProperty('Height', this.heightOf() === Infinity ? undefined : 'Full');
+		});
+		this.ownFrame()?.addEventListener('click', this.onPanelClick);
+		this.ownFrame()?.addEventListener('keydown', this.onPanelKey);
+		this.ownFrame()?.addEventListener('change', this.onPanelChange);
+		document.addEventListener('scroll', this.onPageScroll, true);
 		root.addEventListener('focusin', () => (activeView = this));
 		root.addEventListener('pointerenter', () => (activeView = this));
 		root.addEventListener('click', (event) => {
@@ -826,10 +1214,17 @@ class CalendarView {
 		});
 		root.addEventListener('pointerdown', (event) => {
 			activeView = this;
+			const edge = (event.target as Element).closest<HTMLElement>('.oi-calendar-edge');
+			if (edge && event.button === 0) {
+				this.dragEdge(edge, event);
+				return;
+			}
 			if (event.button !== 0 || (event.target as Element).closest('button')) return;
 			const target = event.target as Element;
 			const chip = target.closest<HTMLElement>('.oi-calendar-event[data-occurrence]');
-			const spot = this.spotAt(event.clientX, event.clientY);
+			// (the all-day row is close above the hours, where a drag still counts as the hours' start)
+			const allDayCell = target.closest<HTMLElement>('.oi-calendar-allday-cell');
+			const spot = allDayCell ? { day: Number(allDayCell.dataset.day), minute: undefined } : this.spotAt(event.clientX, event.clientY);
 			if (chip) {
 				const occurrence = this.occurrenceMap.get(chip.dataset.occurrence!);
 				if (!occurrence) return;
@@ -927,7 +1322,11 @@ class CalendarView {
 		if (press.occurrence) {
 			this.selected = press.occurrence.key;
 			this.render();
-			this.openPopover(press.occurrence.event, press.occurrence, point);
+			// an event of this calendar's own: under it, its details and notes; one kept elsewhere: the card
+			const event = press.occurrence.event;
+			this.closePopover();
+			if (this.ownsPanel(event)) this.openPanel(openEventMap.get(this.block.key) === event.blockKey && this.panelOccurrence?.key === press.occurrence.key ? undefined : event.blockKey, press.occurrence);
+			else this.openPopover(event, press.occurrence, point);
 			return;
 		}
 		if (this.popover || performance.now() - this.closedAt < 500) {
@@ -973,12 +1372,12 @@ class CalendarView {
 	}
 
 	/** Adds an event: an Event block in this calendar, or (asNote) a note in its folder. */
-	private addEvent(event: CalendarEvent, asNote = false, afterKey?: string): void {
+	private addEvent(event: CalendarEvent, asNote = false, afterKey?: string): string | undefined {
 		if (asNote) {
 			void this.addNote(event);
-			return;
+			return undefined;
 		}
-		insertEvent(this.noteModel(), this.calendarKey(), eventSource(event), afterKey);
+		return insertEvent(this.noteModel(), this.calendarKey(), eventSource(event), afterKey);
 	}
 
 	/** The folder events kept as notes go to: Folder, or one named after this note. */
@@ -1113,7 +1512,7 @@ class CalendarView {
 	private eventMenu(occurrence: Occurrence, point: { x: number; y: number }): void {
 		const event = occurrence.event;
 		const locked = event.readOnly || this.readOnly();
-		const itemList: MenuEntry[] = [{ title: locked ? t('Show') : t('Edit'), run: () => this.openPopover(event, occurrence, point) }];
+		const itemList: MenuEntry[] = [{ title: locked ? t('Show') : t('Edit'), run: () => this.edit(occurrence, point) }];
 		if (event.path) itemList.push({ title: t('Open note'), run: () => this.index()?.open(event.path!) });
 		if (!locked) {
 			itemList.push(
@@ -1130,6 +1529,16 @@ class CalendarView {
 			itemList.push({ title: t('Delete'), danger: true, separatorBefore: true, hint: this.keyText('Delete'), run: () => this.deleteOccurrence(occurrence, point) });
 		}
 		this.menu()?.open({ x: point.x, y: point.y, itemList });
+	}
+
+	/** Its details: unfolded in its panel under the calendar (an event of its own), or on the card. */
+	private edit(occurrence: Occurrence, point: { x: number; y: number }): void {
+		const event = occurrence.event;
+		if (!this.ownsPanel(event)) {
+			this.openPopover(event, occurrence, point);
+			return;
+		}
+		this.openPanel(event.blockKey, occurrence);
 	}
 
 	/** An Event block becomes a note of its own (the calendar shows it from its folder). */
@@ -1154,8 +1563,13 @@ class CalendarView {
 
 	// ------------------------------------------------------------ the event popover
 
-	private openPopover(event: CalendarEvent, occurrence: Occurrence | undefined, point: { x: number; y: number }): void {
+	/**
+	 * The event's form, on a card by the point: all of it (a new event, one kept in a note or a table), or only one
+	 * part (`only`: a picker under that part of an open event's head, its other fields kept as they are).
+	 */
+	private openPopover(event: CalendarEvent, occurrence: Occurrence | undefined, point: { x: number; y: number }, only?: EventPart): void {
 		this.closePopover();
+		const close = (): void => this.closePopover();
 		const locked = event.readOnly || this.readOnly();
 		this.draft = { event, occurrence };
 		const start = occurrence ? occurrence.start : event.start;
@@ -1167,6 +1581,7 @@ class CalendarView {
 		const index = this.index();
 		const element = document.createElement('div');
 		element.className = 'oi-calendar-popover';
+		if (only) element.dataset.only = only;
 		element.dataset.oiKeepEditor = '';
 		element.dataset.oiInteractive = '';
 		element.setAttribute('role', 'dialog');
@@ -1178,38 +1593,39 @@ class CalendarView {
 		const skipHtml = event.skipList.map(([from, to], at) => `<span class="oi-calendar-chip">${escapeHtml(from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`)}${locked ? '' : `<button type="button" data-skip-remove="${at}" aria-label="${t('Remove')}">${crossMark}</button>`}</span>`).join('');
 		element.innerHTML =
 			`<form class="oi-calendar-form">` +
-			`<input class="oi-calendar-name-input" name="title" value="${escapeHtml(event.title)}" placeholder="${t('Name')}" aria-label="${t('Name')}" autocomplete="off"${disabled}>` +
-			`<div class="oi-calendar-form-row"><label class="oi-calendar-check"><input type="checkbox" name="allDay"${event.allDay ? ' checked' : ''}${disabled}> ${t('All day')}</label></div>` +
-			`<div class="oi-calendar-form-row oi-calendar-when">` +
+			`<input class="oi-calendar-name-input" data-part="Name" name="title" value="${escapeHtml(event.title)}" placeholder="${t('Name')}" aria-label="${t('Name')}" autocomplete="off"${disabled}>` +
+			`<div class="oi-calendar-form-row" data-part="When"><label class="oi-calendar-check"><input type="checkbox" name="allDay"${event.allDay ? ' checked' : ''}${disabled}> ${t('All day')}</label></div>` +
+			`<div class="oi-calendar-form-row oi-calendar-when" data-part="When">` +
 			`<input type="date" name="startDay" value="${dayText(startDay)}" aria-label="${t('Date')}"${disabled}>` +
 			`<input type="time" name="startClock" value="${clockText(start - startDay * minutePerDay)}" step="${this.snap() * 60}" aria-label="${t('Start time')}" data-timed${disabled}>` +
 			`</div>` +
-			`<div class="oi-calendar-form-row oi-calendar-end">` +
+			`<div class="oi-calendar-form-row oi-calendar-end" data-part="When">` +
 			`<div class="oi-calendar-segment-row" role="group" aria-label="${t('End or duration')}"><button type="button" class="oi-calendar-segment${event.useDuration ? '' : ' active'}" data-end-mode="End"${disabled}>${t('End')}</button><button type="button" class="oi-calendar-segment${event.useDuration ? ' active' : ''}" data-end-mode="Duration"${disabled}>${t('Duration')}</button></div>` +
 			`<span class="oi-calendar-end-field" data-mode="End"${event.useDuration ? ' hidden' : ''}><input type="date" name="endDay" value="${dayText(lastDay)}" aria-label="${t('End date')}" data-multi${disabled}><input type="time" name="endClock" value="${clockText(end - dayOfMoment(end) * minutePerDay)}" step="${this.snap() * 60}" aria-label="${t('End time')}" data-timed${disabled}></span>` +
 			`<span class="oi-calendar-end-field" data-mode="Duration"${event.useDuration ? '' : ' hidden'}><input name="duration" value="${escapeHtml(durationText(end - start))}" size="7" aria-label="${t('Duration')}" placeholder="1h30m"${disabled}>${['30m', '1h', '1h30m', '2h'].map((value) => `<button type="button" class="oi-calendar-chip-button" data-duration="${value}"${disabled}>${value}</button>`).join('')}</span>` +
 			`</div>` +
-			`<div class="oi-calendar-form-row"><select name="repeat" aria-label="${t('Repeat')}"${disabled}>${repeatOptionList(startDay).map(([value, label]) => `<option value="${value}"${value === repeatKind ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></div>` +
-			`<div class="oi-calendar-form-row oi-calendar-custom"${repeatKind === 'Custom' ? '' : ' hidden'}>${t('Every')} <input type="number" name="interval" min="1" value="${repeat?.interval ?? 1}" aria-label="${t('Every')}"${disabled}><select name="every" aria-label="${t('Unit')}"${disabled}>${(['Day', 'Week', 'Month', 'Year'] as Frequency[]).map((unit) => `<option value="${unit}"${(repeat?.every ?? 'Week') === unit ? ' selected' : ''}>${escapeHtml(({ Day: t('days'), Week: t('weeks'), Month: t('months'), Year: t('years') } as Record<string, string>)[unit]!)}</option>`).join('')}</select>` +
+			`<div class="oi-calendar-form-row" data-part="Repeat"><select name="repeat" aria-label="${t('Repeat')}"${disabled}>${repeatOptionList(startDay).map(([value, label]) => `<option value="${value}"${value === repeatKind ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></div>` +
+			`<div class="oi-calendar-form-row oi-calendar-custom" data-part="Repeat"${repeatKind === 'Custom' ? '' : ' hidden'}>${t('Every')} <input type="number" name="interval" min="1" value="${repeat?.interval ?? 1}" aria-label="${t('Every')}"${disabled}><select name="every" aria-label="${t('Unit')}"${disabled}>${(['Day', 'Week', 'Month', 'Year'] as Frequency[]).map((unit) => `<option value="${unit}"${(repeat?.every ?? 'Week') === unit ? ' selected' : ''}>${escapeHtml(({ Day: t('days'), Week: t('weeks'), Month: t('months'), Year: t('years') } as Record<string, string>)[unit]!)}</option>`).join('')}</select>` +
 			`<span class="oi-calendar-weekday-row">${weekdayName.map((_, at) => `<label class="oi-calendar-weekday-toggle"><input type="checkbox" name="on" value="${at}"${(repeat?.onList.length ? repeat.onList : [weekdayOf(startDay)]).includes(at) ? ' checked' : ''}${disabled}>${escapeHtml(weekdayText(at, 'narrow'))}</label>`).join('')}</span></div>` +
-			`<div class="oi-calendar-form-row oi-calendar-repeat-more"${repeatKind === 'None' ? ' hidden' : ''}><label>${t('Until')} <input type="date" name="until" value="${repeat?.until !== undefined ? dayText(repeat.until) : ''}" aria-label="${t('Until')}"${disabled}></label></div>` +
-			`<div class="oi-calendar-form-row oi-calendar-repeat-more oi-calendar-skip"${repeatKind === 'None' ? ' hidden' : ''}><span class="oi-calendar-label">${t('Skip')}</span>${skipHtml}${locked ? '' : `<input type="date" name="skipFrom" aria-label="${t('Skip from')}"><span>–</span><input type="date" name="skipTo" aria-label="${t('Skip to (optional)')}"><button type="button" class="oi-calendar-chip-button" data-action-form="AddSkip">${t('Add')}</button>`}</div>` +
-			`<div class="oi-calendar-form-row"><input name="place" value="${escapeHtml(event.place ?? '')}" placeholder="${t('Place')}" aria-label="${t('Place')}"${disabled}></div>` +
-			`<div class="oi-calendar-form-row oi-calendar-swatch-row">${colorHtml}</div>` +
-			(event.kind === 'Block' ? `<textarea name="noteText" rows="2" placeholder="${t('Notes')}" aria-label="${t('Notes')}"${disabled}>${escapeHtml(event.noteText)}</textarea>` : '') +
+			`<div class="oi-calendar-form-row oi-calendar-repeat-more" data-part="Repeat"${repeatKind === 'None' ? ' hidden' : ''}><label>${t('Until')} <input type="date" name="until" value="${repeat?.until !== undefined ? dayText(repeat.until) : ''}" aria-label="${t('Until')}"${disabled}></label></div>` +
+			`<div class="oi-calendar-form-row oi-calendar-repeat-more oi-calendar-skip" data-part="Repeat"${repeatKind === 'None' ? ' hidden' : ''}><span class="oi-calendar-label">${t('Skip')}</span>${skipHtml}${locked ? '' : `<input type="date" name="skipFrom" aria-label="${t('Skip from')}"><span>–</span><input type="date" name="skipTo" aria-label="${t('Skip to (optional)')}"><button type="button" class="oi-calendar-chip-button" data-action-form="AddSkip">${t('Add')}</button>`}</div>` +
+			`<div class="oi-calendar-form-row" data-part="Place"><input name="place" value="${escapeHtml(event.place ?? '')}" placeholder="${t('Place')}" aria-label="${t('Place')}"${disabled}></div>` +
+			`<div class="oi-calendar-form-row oi-calendar-swatch-row" data-part="Color">${colorHtml}</div>` +
 			(!occurrence && index && !locked
-				? `<label class="oi-calendar-check oi-calendar-as-note"><input type="checkbox" name="asNote"> ${t('Save as its own note')}</label><p class="oi-calendar-note">${escapeHtml(tr`A note in ${this.noteFolderName()}/ that keeps the time in its properties. The calendar shows every note there that has a Start.`)}</p>`
+				? `<label class="oi-calendar-check oi-calendar-as-note" data-part="New"><input type="checkbox" name="asNote"> ${t('Save as its own note')}</label><p class="oi-calendar-note" data-part="New">${escapeHtml(tr`A note in ${this.noteFolderName()}/ that keeps the time in its properties. The calendar shows every note there that has a Start.`)}</p>`
 				: '') +
-			(event.kind === 'Note' && event.path ? `<p class="oi-calendar-note">${escapeHtml(tr`Kept in its own note, ${event.path.replace(/\.oi$/, '')}: the time is in that note's properties.`)}</p>` : '') +
-			(event.kind === 'Table' ? `<p class="oi-calendar-note">${t('From a table: change it there.')}</p>` : '') +
-			(!event.allDay && (this.displayZone || event.timeZone) ? `<p class="oi-calendar-note">${escapeHtml(event.timeZone && event.timeZone !== this.zone() ? tr`Times in ${zoneLabel(this.zone())}; the event is set in ${zoneLabel(event.timeZone)}.` : tr`Times in ${zoneLabel(this.zone())}.`)}</p>` : '') +
+			(event.kind === 'Note' && event.path ? `<p class="oi-calendar-note" data-part="Other">${escapeHtml(tr`Kept in its own note, ${event.path.replace(/\.oi$/, '')}: the time is in that note's properties.`)}</p>` : '') +
+			(event.kind === 'Table' ? `<p class="oi-calendar-note" data-part="Other">${t('From a table: change it there.')}</p>` : '') +
+			(!event.allDay && (this.displayZone || event.timeZone) ? `<p class="oi-calendar-note" data-part="When">${escapeHtml(event.timeZone && event.timeZone !== this.zone() ? tr`Times in ${zoneLabel(this.zone())}; the event is set in ${zoneLabel(event.timeZone)}.` : tr`Times in ${zoneLabel(this.zone())}.`)}</p>` : '') +
 			`<div class="oi-calendar-form-action">` +
-			(occurrence && !locked ? `<button type="button" class="oi-calendar-button" data-action-form="More" aria-label="${t('More')}">${t('More')}</button>` : '') +
+			(occurrence && !locked && !only ? `<button type="button" class="oi-calendar-button" data-action-form="More" aria-label="${t('More')}">${t('More')}</button>` : '') +
 			(event.path ? `<button type="button" class="oi-calendar-button" data-action-form="Open">${t('Open note')}</button>` : '') +
 			`<span class="oi-calendar-space"></span>` +
 			`<button type="button" class="oi-calendar-button" data-action-form="Cancel">${locked ? t('Close') : t('Cancel')}</button>` +
-			(locked ? '' : `<button type="submit" class="oi-calendar-button primary">${t('Save')}</button>`) +
+			(locked ? '' : `<button type="submit" class="oi-calendar-button primary">${only ? t('Done') : t('Save')}</button>`) +
 			`</div></form>`;
+		// one part: the others are there as they are (read back unchanged), out of sight
+		if (only) for (const item of element.querySelectorAll<HTMLElement>('[data-part]')) if (item.dataset.part !== only) item.classList.add('oi-calendar-off');
 		document.body.append(element);
 		this.popover = element;
 		const form = element.querySelector('form')!;
@@ -1241,6 +1657,7 @@ class CalendarView {
 			const swatch = target.closest<HTMLElement>('[data-color]');
 			if (swatch) {
 				for (const item of element.querySelectorAll('.oi-calendar-swatch')) item.classList.toggle('active', item === swatch);
+				if (only === 'Color') form.requestSubmit();
 				return;
 			}
 			const skipRemove = target.closest<HTMLElement>('[data-skip-remove]');
@@ -1250,13 +1667,13 @@ class CalendarView {
 				return;
 			}
 			const action = target.closest<HTMLElement>('[data-action-form]')?.dataset.actionForm;
-			if (action === 'Cancel') this.closePopover();
+			if (action === 'Cancel') close();
 			else if (action === 'Open' && event.path) {
-				this.closePopover();
+				close();
 				this.index()?.open(event.path);
 			} else if (action === 'More' && occurrence) {
 				const rect = target.getBoundingClientRect();
-				this.closePopover();
+				close();
 				this.eventMenu(occurrence, { x: rect.left, y: rect.bottom + 2 });
 			} else if (action === 'AddSkip') {
 				const from = dayOf((form.elements.namedItem('skipFrom') as HTMLInputElement).value);
@@ -1276,7 +1693,7 @@ class CalendarView {
 			if (keyEvent.key === 'Escape') {
 				keyEvent.preventDefault();
 				keyEvent.stopPropagation();
-				this.closePopover();
+				close();
 				this.root.focus({ preventScroll: true });
 			} else if (keyEvent.key === 'Enter' && (keyEvent.target as HTMLElement).tagName !== 'TEXTAREA' && (keyEvent.target as HTMLElement).tagName !== 'BUTTON') {
 				keyEvent.preventDefault();
@@ -1293,13 +1710,29 @@ class CalendarView {
 			const read = this.readForm(form, event, skipList);
 			if (!read) return;
 			const saveRect = form.querySelector('[type="submit"]')!.getBoundingClientRect();
-			this.closePopover();
+			close();
 			this.save(event, occurrence, read, { x: saveRect.left, y: saveRect.top }, (form.elements.namedItem('asNote') as HTMLInputElement | null)?.checked ?? false);
 		});
-		this.placePopover(element, point);
-		const title = element.querySelector<HTMLInputElement>('.oi-calendar-name-input');
-		title?.focus();
+		if (only) this.placeUnder(element, point);
+		else this.placePopover(element, point);
+		// a part's picker: its first field, without moving the page (on a touch screen only the place's, typed: a
+		// date or a list would bring the keyboard up over it for nothing)
+		const touch = matchMedia('(pointer: coarse)').matches;
+		const first = only ? (only === 'Place' || !touch ? element.querySelector<HTMLElement>(`[data-part="${only}"] input:not([type="checkbox"]), [data-part="${only}"] select`) : null) : element.querySelector<HTMLInputElement>('.oi-calendar-name-input');
+		first?.focus({ preventScroll: true });
 		if (!occurrence) this.render();
+	}
+
+	/** A picker under the part of the head it changes (above it when there is no room below). */
+	private placeUnder(element: HTMLElement, point: { x: number; y: number }): void {
+		const width = document.documentElement.clientWidth;
+		const height = document.documentElement.clientHeight;
+		const rect = element.getBoundingClientRect();
+		const left = Math.max(8, Math.min(point.x, width - rect.width - 8));
+		let top = point.y + 4;
+		if (top + rect.height > height - 8) top = Math.max(8, point.y - rect.height - 40);
+		element.style.left = `${left}px`;
+		element.style.top = `${top}px`;
 	}
 
 	private placePopover(element: HTMLElement, point: { x: number; y: number }): void {
@@ -1354,8 +1787,10 @@ class CalendarView {
 	private save(event: CalendarEvent, occurrence: Occurrence | undefined, read: { event: CalendarEvent; change: { title: string; color: string | null; place: string; noteText?: string } }, point: { x: number; y: number }, asNote: boolean): void {
 		this.draft = undefined;
 		if (!occurrence) {
-			this.addEvent(read.event, asNote);
+			const key = this.addEvent(read.event, asNote);
 			this.render();
+			// a new event of its own: its panel, to write its notes there
+			if (key && !this.from()) this.openPanel(key);
 			return;
 		}
 		const changed = read.event;
@@ -1490,6 +1925,17 @@ class CalendarView {
 		this.show = show;
 		this.render();
 	}
+}
+
+/** Its Events' own lines, with their keys: what the calendar draws from them. */
+function eventTextOf(node: BlockNode): string {
+	return node.childList.map((child) => `${child.key}|${child.type}|${child.body}|${formatInline(child.property)}`).join('\n');
+}
+
+/** The box the page scrolls in, around an element. */
+function scrollBoxOf(element: HTMLElement): HTMLElement | undefined {
+	for (let at = element.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at;
+	return undefined;
 }
 
 /** A Calendar block as OI text (its Event blocks and what they hold included), with these properties. */

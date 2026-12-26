@@ -33,6 +33,8 @@ The buttons at the top right of a note switch them too. Two panes can show the s
 - `Tab` puts a block inside the one above it, and `Shift+Tab` brings it back out:
 	- A block inside a block can be anything, such as an equation:
 		Math: e^{i\pi} + 1 = 0
+- **Lists type as in Obsidian:** `Tab` and `Shift+Tab` nest and un-nest an item wherever the cursor is in it. `Backspace` right after the bullet or number takes the mark away (the line stays in place), and once more brings it out a level. Numbers count on by themselves. On a phone, *Outdent* and *Indent* sit above the keyboard while you type in a list.
+- **Text below a table, or between two tables:** point at the gap between the blocks and a line with **+** shows; click it (tap it on a phone) to write there. With a block selected (`Esc`), `Shift+Enter` does the same below it.
 - **A paragraph looks as it is drawn while you type in it:** **bold** stays bold and a [link](https://octaether.com) stays a link; their marks (`**`, `[`, `](…)`) show only while the cursor is in them. An equation such as {Math: a^2 + b^2} opens as its text when the cursor reaches it, with a box above the line drawing it as you type.
 - **A link** in the Edit view: a click puts the cursor in it to edit it, and a small card over it says where it goes: **Open** goes there (on a phone, tap the link, then Open). `Ctrl+click` opens it at once, `Ctrl+Shift+click` in a tab behind, and `Alt+Enter` opens the link the cursor is in. A middle-click opens it in a tab behind too. These clicks are keys of the commands *Open the link here*, *in a new tab*, and *in a tab behind*: in *Setting → Hotkey*, click **+** beside one and click with the button and keys you want (a right-click too, or a plain click, which then opens links instead of editing them). A tag gets the card too, with **Search** ([[Organize]] has more).
 - **Copy** text on the page and you copy the note's own text: the Markdown, an equation's TeX, whole blocks.
@@ -59,6 +61,7 @@ Right-click a block (long-press on touch) for its menu:
 | *Turn into* | Makes a block of text (a paragraph, a heading, math, code, chemistry) another of those, keeping its text |
 | *Edit as text* | Its own text in place, the drawing beside it (`Ctrl+/`) |
 | *Add block below* | The same list as `/` |
+| *Add text above*, *Add text below* | An empty paragraph right there (`Shift+Enter` for below) |
 | *Full width* | A block at the top of the note wider than the text (good for a calendar or a big table) |
 | *Theme* | This block in a theme of its own (see [[Theme]]) |
 | *Save as picture* | A PNG of the block |

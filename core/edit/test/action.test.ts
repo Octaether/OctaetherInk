@@ -59,6 +59,40 @@ describe('indent and outdent (Tab)', () => {
 	});
 });
 
+describe('numbered lists keep counting', () => {
+	it('Enter in the middle counts the items after it on', () => {
+		const note = model('1. a\n2. b\n3. c\n');
+		splitText(note, key(note, 0), 4);
+		expect(note.serialize()).toBe('1. a\n2. \n3. b\n4. c\n');
+		note.undo();
+		expect(note.serialize()).toBe('1. a\n2. b\n3. c\n');
+	});
+
+	it('Tab starts a nested list at 1 and the rest counts down; Shift+Tab puts it back', () => {
+		const note = model('1. a\n2. b\n3. c\n4. d\n');
+		const c = key(note, 2);
+		indentBlock(note, c);
+		expect(note.serialize()).toBe('1. a\n2. b\n\t1. c\n3. d\n');
+		outdentBlock(note, c);
+		expect(note.serialize()).toBe('1. a\n2. b\n3. c\n4. d\n');
+	});
+
+	it('Shift+Tab out of the middle of a nested list keeps the order: the items after it go under it', () => {
+		const note = model('- a\n\t- b\n\t- c\n\t- d\n- e\n');
+		const b = note.document.itemList[0]!.childList[0]!.key;
+		outdentBlock(note, b);
+		expect(note.serialize()).toBe('- a\n- b\n\t- c\n\t- d\n- e\n');
+	});
+
+	it('a mark taken away counts the rest again; numbers past 9 go on', () => {
+		const note = model(`${Array.from({ length: 11 }, (_, index) => `${index + 1}. item`).join('\n')}\n`);
+		mergeBackward(note, key(note, 1));
+		expect(note.document.itemList.map((node) => node.body).slice(0, 4)).toEqual(['1. item', 'item', '3. item', '4. item']);
+		const last = note.document.itemList.at(-1)!;
+		expect(last.body).toBe('11. item');
+	});
+});
+
 describe('turnInto and templates', () => {
 	it('keeps the words when switching text kinds, and moves them into other blocks', () => {
 		const note = model('- keep me\n');

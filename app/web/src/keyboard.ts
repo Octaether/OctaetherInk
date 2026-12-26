@@ -82,8 +82,19 @@ export function installKeyboard(app: AppContext): KeyboardApi {
 			return;
 		}
 		if (hotkeyManager.handle(event)) return;
-		if (!isTyping() && app.viewMode === 'Edit') app.session.handleKey(event);
+		if (!isTyping() && app.viewMode === 'Edit') {
+			const used = app.session.handleKey(event);
+			// Tab on the page (after Esc, after a click beside the blocks) never goes to the app's first button
+			if (!used && event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && onPage()) event.preventDefault();
+		}
 	});
+
+	/** The focus is on the page itself: nowhere (the body) or in the note, not on a control of a block. */
+	function onPage(): boolean {
+		const active = document.activeElement;
+		if (!active || active === document.body || active === document.documentElement) return true;
+		return active.closest('#viewContent') !== null && active.closest('button, a[href], [tabindex]:not([tabindex="-1"])') === null;
+	}
 
 	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-command]')) {
 		button.addEventListener('click', () => commandRegistry.run(button.dataset.command!));

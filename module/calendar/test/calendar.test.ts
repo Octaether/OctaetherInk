@@ -196,6 +196,61 @@ describe('the Calendar block', () => {
 		expect(calendar.childList[0]!.property.get('Start')).toBe(dayText(Number(cell.dataset.day)));
 	});
 
+	it('an event of its own opens under the calendar, no card; its head renames it and its parts open their pickers', async () => {
+		const { model, root } = await mount('Calendar {Date: 2026-11-15}:\n\tEvent {Start: 2026-11-04 09:00, End: 10:00}: Review\n\t\tRoom 204\n');
+		const chip = root.querySelector<HTMLElement>('.oi-calendar-event')!;
+		(document as unknown as { elementFromPoint: () => Element }).elementFromPoint = () => chip;
+		for (const type of ['pointerdown', 'pointerup']) chip.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+		expect(document.querySelector('.oi-calendar-popover')).toBeNull();
+		const panel = document.querySelector<HTMLElement>('.oi-frame.oi-event-open')!;
+		expect(panel.dataset.oiType).toBe('Event');
+		expect(panel.hidden).toBe(false);
+		// the head, before its notes
+		const head = panel.querySelector<HTMLElement>(':scope > .oi-event-head')!;
+		expect(head.nextElementSibling?.classList.contains('oi-content')).toBe(true);
+		const name = head.querySelector<HTMLInputElement>('.oi-event-name')!;
+		expect(name.value).toBe('Review');
+		name.value = 'Dentist';
+		name.dispatchEvent(new Event('change', { bubbles: true }));
+		const event = (): import('@octaether/core-format').BlockNode => model.document.itemList[0]!.childList[0]!;
+		expect(event().body).toBe('Dentist');
+		expect(event().childList.map((node) => node.body)).toEqual(['Room 204']);
+		// a part: its picker, with only that part showing; Done keeps it
+		document.querySelector<HTMLElement>('.oi-event-head [data-panel="Place"]')!.click();
+		const picker = document.querySelector<HTMLElement>('.oi-calendar-popover[data-only="Place"]')!;
+		expect(picker).not.toBeNull();
+		expect(picker.querySelector('input[name="title"]')!.classList.contains('oi-calendar-off')).toBe(true);
+		picker.querySelector<HTMLInputElement>('input[name="place"]')!.value = 'B12';
+		picker.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+		expect(event().property.get('Place')).toBe('B12');
+		expect(event().body).toBe('Dentist');
+		expect(document.querySelector('.oi-calendar-popover')).toBeNull();
+		// ⌃ hides it
+		document.querySelector<HTMLElement>('.oi-event-head [data-panel="Hide"]')!.click();
+		expect(document.querySelector('.oi-frame.oi-event-open')).toBeNull();
+	});
+
+	it('an event another app changed still opens under the calendar', async () => {
+		const { model } = await mount('Calendar {Date: 2026-11-15}:\n\tEvent {Start: 2026-11-04 09:00, End: 10:00}: Review\n\t\tRoom 204\n\tEvent {Start: 2026-11-05 09:00, End: 10:00}: Lab\n');
+		// as Claude Code writes the file: the event's time and its notes change, the whole text comes again
+		model.setText('Calendar {Date: 2026-11-15}:\n\tEvent {Start: 2026-11-04 10:00, End: 11:00, Place: B12}: Review\n\t\tRoom 204, bring the book\n\tEvent {Start: 2026-11-05 09:00, End: 10:00}: Lab\n', { origin: 'Remote' } as never);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const root = document.querySelector<HTMLElement>('.oi-calendar')!;
+		const chip = [...root.querySelectorAll<HTMLElement>('.oi-calendar-event')].find((item) => item.textContent?.includes('Review'))!;
+		(document as unknown as { elementFromPoint: () => Element }).elementFromPoint = () => chip;
+		for (const type of ['pointerdown', 'pointerup']) chip.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+		const panel = document.querySelector<HTMLElement>('.oi-frame.oi-event-open');
+		expect(panel?.textContent).toContain('bring the book');
+		expect(panel!.hidden).toBe(false);
+		// what the calendar shows is the event as it is now
+		expect(chip.dataset.occurrence).toContain(model.document.itemList[0]!.childList[0]!.key);
+		// changed again while open: it stays open on that event
+		model.setText(model.serialize().replace('Place: B12', 'Place: B14'), { origin: 'Remote' } as never);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const again = document.querySelector<HTMLElement>('.oi-frame.oi-event-open');
+		expect(again?.textContent).toContain('B14');
+	});
+
 	it('changes one day of a repeating event: it asks, and "This event" splits it off', async () => {
 		const { model, root, menuList } = await mount('Calendar {Date: 2026-11-15}:\n\tEvent {Start: 2026-11-04 09:00, End: 10:00, Repeat: Weekly}: Class\n');
 		const chip = root.querySelectorAll<HTMLElement>('.oi-calendar-event')[1]!;

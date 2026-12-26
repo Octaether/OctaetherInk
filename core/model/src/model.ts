@@ -18,6 +18,7 @@ import {
 	markChildChanged,
 	ownSourceText,
 	parseNote,
+	serializeNode,
 	readSource,
 	relevel,
 	serializeDocument,
@@ -100,11 +101,12 @@ const keyListOf = (itemList: readonly BlockNode[]): string[] => {
 };
 
 /** Gives freshly parsed blocks the keys of old blocks with the same text, so their frames stay as they are. */
-function reuseKey(oldList: readonly BlockNode[], newList: readonly BlockNode[]): void {
-	const text = (node: BlockNode): string => `${node.level}|${(node.rawLineList ?? []).join('\n')}`;
+function reuseKey(oldList: readonly BlockNode[], newList: readonly BlockNode[], option: FormatOption = {}): void {
+	// an old block changed since it was read (a paragraph being typed in) has no lines of its own kept: its lines as written now
+	const lineOf = (node: BlockNode): string[] => node.rawLineList ?? serializeNode(node, option);
+	const text = (node: BlockNode): string => `${node.level}|${node.type}|${lineOf(node).join('\n')}`;
 	const poolMap = new Map<string, BlockNode[]>();
 	for (const node of oldList) {
-		if (!node.rawLineList) continue;
 		const pool = poolMap.get(text(node)) ?? [];
 		pool.push(node);
 		poolMap.set(text(node), pool);
@@ -116,9 +118,32 @@ function reuseKey(oldList: readonly BlockNode[], newList: readonly BlockNode[]):
 			if (target) copy(child, target);
 		});
 	};
+	const usedSet = new Set<BlockNode>();
+	const restList: BlockNode[] = [];
 	for (const node of newList) {
 		const match = poolMap.get(text(node))?.shift();
-		if (match) copy(match, node);
+		if (match) {
+			copy(match, node);
+			usedSet.add(match);
+		} else restList.push(node);
+	}
+	// a block whose own lines stayed while something inside it changed (an event in a calendar, an item
+	// in a nested list): it keeps its key, and so do the blocks inside it that stayed
+	const headLineOf = (node: BlockNode): string[] => node.headLineList ?? serializeNode({ ...node, childList: [], rawLineList: undefined }, option);
+	const head = (node: BlockNode): string => `${node.level}|${node.type}|${headLineOf(node).join('\n')}`;
+	const headPool = new Map<string, BlockNode[]>();
+	for (const node of oldList) {
+		if (usedSet.has(node)) continue;
+		const pool = headPool.get(head(node)) ?? [];
+		pool.push(node);
+		headPool.set(head(node), pool);
+	}
+	for (const node of restList) {
+		if (!node.headLineList) continue;
+		const match = headPool.get(head(node))?.shift();
+		if (!match) continue;
+		node.key = match.key;
+		reuseKey(match.childList, node.childList, option);
 	}
 }
 
@@ -251,7 +276,7 @@ export class NoteModel {
 		const text = this.serialize();
 		const next = parseNote(text, this.option);
 		const oldKeySet = new Set(this.nodeMap.keys());
-		reuseKey(this.document.itemList, next.itemList);
+		reuseKey(this.document.itemList, next.itemList, this.option);
 		Object.assign(this.document, { front: next.front, itemList: next.itemList, tailLineList: next.tailLineList, problemList: next.problemList });
 		this.reindex();
 		if ([...oldKeySet].some((key) => !this.nodeMap.has(key))) {
@@ -611,7 +636,7 @@ export class NoteModel {
 				if (given && given.length === keyListOf(next.itemList).length) {
 					let index = 0;
 					walkNode(next.itemList, (node) => void (node.key = given[index++]!));
-				} else reuseKey(this.document.itemList, next.itemList);
+				} else reuseKey(this.document.itemList, next.itemList, this.option);
 				operation.keyList = keyListOf(next.itemList);
 				Object.assign(this.document, {
 					front: next.front,

@@ -412,17 +412,59 @@ describe('a file changed by another app', () => {
 		expect(workspace.note!.model.serialize()).toBe('First\n');
 	});
 
-	it('one with your changes keeps yours, and offers the file’s', async () => {
+	it('one with your changes on other lines takes theirs beside yours, with no message', async () => {
+		const { fs, workspace, messageList } = await open({ 'Lab.oi': 'First\n\nSecond\n\nThird\n' });
+		await workspace.openNote('Lab.oi');
+		workspace.note!.model.setText('First, typed here\n\nSecond\n\nThird\n');
+		fs.changeOutside('Lab.oi', 'First\n\nSecond\n\nThird, from Claude Code\n');
+		await settle();
+		expect(workspace.note!.model.serialize()).toBe('First, typed here\n\nSecond\n\nThird, from Claude Code\n');
+		expect(messageList).toEqual([]);
+		// the merged note is saved
+		await workspace.save();
+		expect(await fs.read('Lab.oi')).toBe('First, typed here\n\nSecond\n\nThird, from Claude Code\n');
+	});
+
+	it('the same lines changed on both sides keep yours, with one message that offers the file’s', async () => {
 		const { fs, workspace, messageList, actionList } = await open({ 'Lab.oi': 'First\n' });
 		await workspace.openNote('Lab.oi');
 		workspace.note!.model.setText('Mine\n');
 		fs.changeOutside('Lab.oi', 'Theirs\n');
 		await settle();
 		expect(workspace.note!.model.serialize()).toBe('Mine\n');
-		expect(messageList.at(-1)).toMatch(/was changed outside the app while you had edits here not yet saved/);
+		expect(messageList).toHaveLength(1);
+		expect(messageList[0]).toMatch(/You and another app changed the same lines/);
+		expect(actionList[0]!.key).toBe('Outside:Lab.oi');
 		actionList.at(-1)!.run();
 		expect(workspace.note!.model.serialize()).toBe('Theirs\n');
 		expect(workspace.isDirty()).toBe(false);
+	});
+
+	it('a save never writes over a file another app changed before it was told', async () => {
+		const { fs, workspace, messageList } = await open({ 'Lab.oi': 'First\n\nSecond\n' });
+		await workspace.openNote('Lab.oi');
+		workspace.note!.model.setText('First, mine\n\nSecond\n');
+		// written, but not told yet (the watcher is late)
+		await fs.write('Lab.oi', 'First\n\nSecond, theirs\n');
+		await workspace.save();
+		expect(await fs.read('Lab.oi')).toBe('First, mine\n\nSecond, theirs\n');
+		expect(workspace.note!.model.serialize()).toBe('First, mine\n\nSecond, theirs\n');
+		expect(messageList).toEqual([]);
+	});
+
+	it('the app’s own earlier save, told late while you go on typing, is no change', async () => {
+		const { fs, workspace, messageList } = await open({ 'Lab.oi': 'First\n' });
+		await workspace.openNote('Lab.oi');
+		workspace.note!.model.setText('Typed a little\n');
+		await workspace.save();
+		workspace.note!.model.setText('Typed a little more\n');
+		const saving = workspace.save();
+		// the watcher tells of the first save while the second is under way, and the file still holds the first
+		fs.changeOutside('Lab.oi', 'Typed a little\n');
+		await saving;
+		await settle();
+		expect(workspace.note!.model.serialize()).toBe('Typed a little more\n');
+		expect(messageList).toEqual([]);
 	});
 
 	it('what the app just wrote is no change; a file added elsewhere shows in the tree', async () => {

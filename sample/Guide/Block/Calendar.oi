@@ -13,7 +13,7 @@ The **Calendar** module shows events by month, week, day, or as an agenda. Event
 
 1. **Make an event:** in the week below, drag down across a free hour, type *Office hours*, and `Enter`.
 2. **Move it:** drag it to another day; drag its bottom edge to make it longer.
-3. **Change it:** click it, then pick a repeat (*Every week*), a place, or a color.
+3. **Change it:** click it and it opens under the calendar. Type over its name there, or click its time, *Every week*, or its place to change just that; the dot is its color. Its notes are below them: click *Bring the problem set* under *Linear Algebra* and add a line.
 4. **Switch views:** click the calendar, then press `M` for month, `W` for week, `A` for agenda, `T` for today.
 5. **Skip a holiday:** right-click one *Linear Algebra* class → *Skip this day*.
 
@@ -26,7 +26,8 @@ Calendar {Show: Week, Wide: True}:
 ## Making and changing events
 
 - **Make one:** click an empty time, or drag down across times, type a name, and press `Enter`. In the month view, click a day (drag across days for a trip).
-- **Change one:** click it. Pick *End* or *Duration* (with 30m, 1h, 1h30m, 2h at hand), *All day*, a repeat, a place, a color, and notes.
+- **Change one:** click it. Pick *End* or *Duration* (with 30m, 1h, 1h30m, 2h at hand), *All day*, a repeat, a place, and a color.
+- **Its notes** show under the calendar when you click it: they are part of the page, so they hold lists, math, links, and any other block (but another calendar), and grow with what you write. *Write notes* starts them on an event without any; ⌃, `Esc`, or a second click on the event hides them. In a wide calendar they are as wide as the page's text (`NoteWidth: Wide` makes them as wide as the calendar). A `[[link]]` there is a link of this note, in the graph too.
 - **Move it:** drag it; drag its bottom edge for a new end. **Copy it:** hold `Alt` while dragging, or right-click → *Duplicate*. A copy keeps the same name, with no "(1)".
 - **Keys:** `T` today, `D` `W` `M` `A` for the views, `J` and `K` next and previous, `C` new. With an event picked, `←` `→` move it a day and `↑` `↓` by 15 minutes, `Ctrl+D` copies it to the next day, `Ctrl+C` then `Ctrl+V` pastes it on the day under the pointer, and `Delete` deletes it. Change them in Setting → Hotkey.
 
@@ -38,6 +39,7 @@ Calendar {Show: Week, Wide: True}:
 
 ## Room, and calendars of their own
 
+- **Taller hours:** drag the bottom edge of the week or day view for more hours, up to the whole day, where the page scrolls instead of the calendar. A double-click on the edge goes to the whole day and back.
 - **Full width** (in the ⋯ menu, or right-click → *Full width*) lets a calendar or a table be wider than the text around it. A note that holds only a calendar or a table uses the whole window by itself.
 - **Move to its own note** (⋯) puts the calendar in a note of its own and leaves `Calendar {From: "[[Classes]]"}` here: the same events, shown and changed from any note. **Bring into this note** does the opposite. Tables do the same.
 
@@ -62,6 +64,7 @@ Calendar {Show: Week, Wide: True}:
 | `Data`, `Source`, `Folder` | A table's rows, notes by folder or tag, where event notes go |
 | `TimeZone` | The calendar's own zone (`America/New_York`, `UTC+9`) |
 | `Wide: True` | Wider than the text |
+| `Height` | How tall the week and day views' hours are (`700px`), or `Full` for the whole day |
 
 | On an event | What it does |
 |:--|:--|

@@ -42,7 +42,7 @@ export function installNoteTarget(app: AppContext) {
 		const show = (key: string | undefined): void => {
 			if (!key || app.viewMode === 'Source') return;
 			app.session.select(key);
-			app.host.frameOf(key)?.scrollIntoView({ block: 'nearest' });
+			app.session.reveal(key);
 		};
 		const replaceNote = (text: string): boolean => {
 			app.session.close();

@@ -92,8 +92,37 @@ export class Vault {
 	private entryList: Entry[] = [];
 	private readonly textMap = new Map<string, string>();
 	private readonly listenerSet = new Set<() => void>();
+	/**
+	 * What the app wrote to each note lately (the write still going on included): the file system tells of
+	 * the app's own writes too, sometimes late, when another write of it has begun; those are no change.
+	 */
+	private readonly ownWriteMap = new Map<string, Map<string, ReturnType<typeof setTimeout> | undefined>>();
 
 	constructor(readonly fs: FileSystem) {}
+
+	/** Notes `text` as the app's own for `path` (kept while writing, then for a few seconds). */
+	private noteOwnWrite(path: string, text: string): () => void {
+		let map = this.ownWriteMap.get(path);
+		if (!map) this.ownWriteMap.set(path, (map = new Map()));
+		clearTimeout(map.get(text));
+		map.set(text, undefined);
+		return () => {
+			const held = this.ownWriteMap.get(path);
+			if (!held?.has(text)) return;
+			held.set(
+				text,
+				setTimeout(() => {
+					held.delete(text);
+					if (held.size === 0 && this.ownWriteMap.get(path) === held) this.ownWriteMap.delete(path);
+				}, 5000),
+			);
+		};
+	}
+
+	/** Whether `text` is what the app itself wrote to `path` lately (see ownWriteMap). */
+	isOwnWrite(path: string, text: string): boolean {
+		return this.ownWriteMap.get(path)?.has(text) === true;
+	}
 
 	get name(): string {
 		return this.fs.name;
@@ -131,8 +160,21 @@ export class Vault {
 		let stopped = false;
 		const stop = this.fs.watch((changeList) => {
 			void (async () => {
-				const visible = changeList.filter((change) => !isHidden(change.path) || change.path.startsWith('.oi/Theme/'));
-				if (visible.length === 0) return;
+				const shownList = changeList.filter((change) => (!isHidden(change.path) || change.path.startsWith('.oi/Theme/')) && !change.path.endsWith('.crswap'));
+				// the app's own writes come back too (Chromium writes beside the file, then puts it in place, told
+				// as a move): a note that reads as what the app just wrote is no change
+				const visible: FileChange[] = [];
+				for (const change of shownList) {
+					if (change.kind !== 'Removed' && isNote(change.path) && this.ownWriteMap.has(change.path)) {
+						try {
+							if (this.isOwnWrite(change.path, await this.fs.read(change.path))) continue;
+						} catch {
+							// gone again: told as it is
+						}
+					}
+					visible.push(change);
+				}
+				if (visible.length === 0 || stopped) return;
 				if (visible.some((change) => change.kind !== 'Changed')) await this.load();
 				else {
 					for (const change of visible) {
@@ -218,7 +260,12 @@ export class Vault {
 	}
 
 	async write(path: string, text: string): Promise<void> {
-		await this.fs.write(path, text);
+		const done = this.noteOwnWrite(path, text);
+		try {
+			await this.fs.write(path, text);
+		} finally {
+			done();
+		}
 		this.addEntry(path, 'File');
 		if (isNote(path) && !isHidden(path)) this.textMap.set(path, text);
 		this.emit();

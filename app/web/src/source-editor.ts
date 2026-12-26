@@ -5,6 +5,7 @@
 
 import { type AliasMatch, type BlockAlias, matchAlias } from '@octaether/core-format';
 import { escapeHtml } from '@octaether/core-sdk';
+import { scrollBoxTo } from './scroll-hold';
 
 export interface SourceEditorOption {
 	/** The text changed (called a moment after typing stops, and on blur). */
@@ -197,6 +198,10 @@ export interface SourceView {
 	flush(): void;
 	focus(): void;
 	setMatchList(matchList: TextMatch[], current: number, reveal: boolean): void;
+	/** The line at the top of `box` (the page's scroll box), 0-based (0: the view is above the text). */
+	topLine(box: HTMLElement): number;
+	/** Scrolls `box` so a line (0-based) is at its top; line 0: the page's top. */
+	showLine(box: HTMLElement, line: number): void;
 	destroy(): void;
 }
 
@@ -276,6 +281,22 @@ export class SourceEditor implements SourceView {
 	focus(): void {
 		this.textarea.focus({ preventScroll: true });
 		this.schedule();
+	}
+
+	topLine(box: HTMLElement): number {
+		const top = box.getBoundingClientRect().top;
+		const lineList = this.lineLayer.children;
+		for (let index = 0; index < lineList.length; index++) if (lineList[index]!.getBoundingClientRect().bottom > top + 1) return index;
+		return 0;
+	}
+
+	showLine(box: HTMLElement, line: number): void {
+		const element = line > 0 ? this.lineLayer.children[line] : undefined;
+		if (!element) {
+			scrollBoxTo(box, 0);
+			return;
+		}
+		scrollBoxTo(box, box.scrollTop + element.getBoundingClientRect().top - box.getBoundingClientRect().top);
 	}
 
 	/** Highlights find matches; the current one is selected and scrolled into view. */
