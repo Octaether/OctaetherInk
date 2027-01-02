@@ -28,7 +28,7 @@ const calendarStyleOwn = `
 	.oi-calendar-cell { min-height: 64px; }
 	.oi-calendar-cell .oi-calendar-time { display: none; }
 	.oi-calendar-agenda-day { grid-template-columns: 5em 1fr; }
-	.oi-calendar-popover:not([data-only]) { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: 8px; }
+	.oi-calendar-popover:not([data-only]) { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: calc(8px + var(--oi-safe-bottom, 0px)); }
 }
 `;
 

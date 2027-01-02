@@ -2,7 +2,8 @@
 
 export const plotStyle = `
 .oi-plot { position: relative; }
-.oi-plot-frame { position: relative; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-block, 8px); overflow: hidden; background: var(--oi-plot-background, var(--oi-color-background)); touch-action: none; }
+.oi-plot-frame { position: relative; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-block, 8px); overflow: hidden; background: var(--oi-plot-background, var(--oi-color-background)); touch-action: pan-x pan-y; }
+.oi-plot-focused .oi-plot-frame { touch-action: none; }
 .oi-plot-fixed .oi-plot-frame { touch-action: auto; }
 .oi-plot-focused .oi-plot-frame { border-color: var(--oi-color-accent); box-shadow: 0 0 0 2px var(--oi-color-accent-soft); }
 .oi-plot-stage { position: absolute; inset: 0; cursor: grab; user-select: none; -webkit-user-select: none; }

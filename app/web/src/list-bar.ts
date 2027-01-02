@@ -34,7 +34,7 @@ export function setupListBar(session: EditSession): void {
 			if (!shown) return;
 			// just above the keyboard: the visual viewport's bottom
 			const view = window.visualViewport;
-			const bottom = view ? window.innerHeight - (view.height + view.offsetTop) : 0;
+			const bottom = view ? document.documentElement.clientHeight - (view.height + view.offsetTop) : 0;
 			bar.style.bottom = `${Math.max(0, bottom) + 8}px`;
 		});
 	};

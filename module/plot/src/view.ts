@@ -6,6 +6,7 @@
 //                always), double-click goes back; Keep this view writes X and Y into the block
 //   fixed        Interactive: False shows exactly X and Y, and the pointer does nothing
 
+import { waitsForTap } from './touch';
 import type { ExpressionNode, Value } from '@octaether/core-expression';
 import { type PropertyMap, type PropertyValue, formatInline } from '@octaether/core-format';
 import { type ColorPicker, type GradientPicker, type GradientStop, type HotkeyLookup, gradientCssText, hotkeyExtension, gradientListOfCss, gradientPickerExtension, type MenuEntry, type Point, type PopupMenu, type QueryMenu, type RenderContext, type RenderHandle, type Renderer, type ResolvedBlock, type TableData, type TableSnapshot, type TagAccess, type TextField, colorPickerExtension, escapeHtml, installStyle, menuExtension, radiusOf, smoothRectPath, themeRadiusList, tableDataExtension, tagExtension, t, tr } from '@octaether/core-sdk';
@@ -773,6 +774,7 @@ class Stage2D implements Stage {
 			}
 			if (!this.host.interactive() || (event.target as Element).closest('button')) return;
 			if (event.button !== 0 && event.pointerType === 'mouse') return;
+			if (waitsForTap(this.host, element, event)) return;
 			this.host.focus();
 			// a point that can be dragged moves; elsewhere the view does
 			const handle = this.handleAt(event);

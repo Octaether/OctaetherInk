@@ -1,0 +1,14 @@
+{
+	"name": "@octaether/app-native",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Octaether Ink's native shell (Tauri): the web app in its own window, iPhone first",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"tauri": "tauri"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "2.13.1"
+	}
+}

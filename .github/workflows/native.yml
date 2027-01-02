@@ -1,0 +1,79 @@
+# The iPhone app (app/native), on GitHub's Mac: built for the simulator, opened there and photographed, then built
+# for a real iPhone without a signature (Sideloadly signs it on the PC). Runs on the branch `native`, or by hand.
+
+name: Native
+
+on:
+  push:
+    branches: [native]
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        # named, so a failed command before a pipe fails the step (pipefail)
+        shell: bash
+        working-directory: app/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Versions
+        run: sw_vers && xcodebuild -version && rustc --version && xcrun simctl list devices available
+      - name: Rust for iPhone and its simulator
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/native/src-tauri/target
+          key: native-${{ runner.os }}-${{ hashFiles('app/native/src-tauri/Cargo.lock') }}
+          restore-keys: native-${{ runner.os }}-
+      - run: npm ci
+        working-directory: .
+      - name: Xcode project
+        run: npx tauri ios init --ci 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      - name: Icon
+        run: npx tauri icon icon.svg 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      - name: Vault folders (Rust tests)
+        run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      - name: Build for the simulator
+        run: npx tauri ios build --target aarch64-sim --debug --ci 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      - name: Open in the simulator
+        run: bash script/simulator.sh 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      # (also when a check in the simulator fails: what works can be tried on a phone meanwhile)
+      - name: Build for an iPhone, not signed
+        if: ${{ !cancelled() }}
+        run: npx tauri ios build --target aarch64 --no-sign --ci 2>&1 | tee -a "$RUNNER_TEMP/native.log"
+      # the log itself is only for people signed in to GitHub; an annotation is for everyone
+      - name: End of the log of a failed step
+        if: failure()
+        run: bash script/log-end.sh "$RUNNER_TEMP/native.log"
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: app/native/screenshot/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: The app for an iPhone
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-app
+          path: app/native/src-tauri/gen/apple/build/**/*.ipa
+          retention-days: 7

@@ -94,6 +94,7 @@ const codeStyle = `
 .oi-language-name { font-weight: 600; }
 .oi-language-where { flex: 1; font-size: 0.85em; color: var(--oi-color-text-muted); }
 .oi-language-row button, .oi-language-action button { font: inherit; font-size: 0.9em; padding: 3px 10px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: inherit; cursor: pointer; }
+@media (max-width: 640px) { .oi-language-row button, .oi-language-action button { min-height: 34px; } }
 .oi-language-text { width: 100%; box-sizing: border-box; min-height: 220px; padding: 10px 12px; font-family: var(--oi-font-code); font-size: 13px; line-height: 1.5; tab-size: 4; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-surface1); color: inherit; }
 .oi-language-problem { margin: 0; padding-inline-start: 1.2em; font-size: 12px; color: var(--oi-color-danger); }
 .oi-language-action { display: flex; gap: 6px; }

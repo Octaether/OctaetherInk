@@ -86,6 +86,17 @@ export function holdScroll(box: HTMLElement): ScrollHold {
 	const note = (): void => {
 		if (box.isConnected) held = box.scrollTop;
 	};
+	// What a press in a block that draws itself changes (an event's notes opening under a calendar) moves nothing above
+	// it. Safari's scroll anchoring, there to keep the view while blocks above take their real size, takes a part of the
+	// calendar drawn anew for one that moved, and the page jumped by a screen or two: none while such a press does its work
+	let pressTimer: ReturnType<typeof setTimeout> | undefined;
+	const onPress = (event: Event): void => {
+		if (!(event.target as Element).closest('[data-oi-interactive]:not(button)')) return;
+		box.style.setProperty('overflow-anchor', 'none');
+		clearTimeout(pressTimer);
+		pressTimer = setTimeout(() => box.style.removeProperty('overflow-anchor'), 500);
+	};
+	for (const type of ['pointerdown', 'click'] as const) box.addEventListener(type, onPress, true);
 	noteSet.add(note);
 	if (!noting) {
 		noting = true;
@@ -101,6 +112,9 @@ export function holdScroll(box: HTMLElement): ScrollHold {
 			resize?.disconnect();
 			box.removeEventListener('scroll', onScroll);
 			noteSet.delete(note);
+			for (const type of ['pointerdown', 'click'] as const) box.removeEventListener(type, onPress, true);
+			clearTimeout(pressTimer);
+			box.style.removeProperty('overflow-anchor');
 			setExtra(0);
 			box.classList.remove('scroll-hold');
 			holdMap.delete(box);

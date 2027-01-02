@@ -2,14 +2,22 @@
 //   DirectoryFileSystem   a real folder on disk (File System Access: Chrome, Edge, Opera, Brave)
 //   BrowserFileSystem     notes kept in this browser (IndexedDB: every browser, iPad and iPhone
 //                         too): the quick notes, with no folder needed
-// Both implement core-vault's FileSystem, like the memory one the tests use.
+// Both implement core-vault's FileSystem, like the memory one the tests use and a native app's
+// (native-file-system.ts).
 
 import { type Entry, type FileChange, type FileSystem, FileSystemError, baseName, isInside, joinPath, mediaTypeOf, parentPath } from '@octaether/core-vault';
+import { platform } from './platform';
 import { idbDelete, idbGet, idbPickList, idbSet } from './storage';
 
-/** Whether this browser can open a folder with read and write access. */
+/** Whether a vault can be a folder here: a browser that opens folders, or a native app. */
 export function canOpenFolder(): boolean {
-	return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+	return platform.kind === 'Native' || (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function');
+}
+
+/** A folder that is a vault, or becomes one: its files, and in a browser the handle that opens it again. */
+export interface FolderVault {
+	readonly fs: FileSystem;
+	readonly handle?: FileSystemDirectoryHandle;
 }
 
 /** Asks for read and write access again (needs a click on the web after a reload). */

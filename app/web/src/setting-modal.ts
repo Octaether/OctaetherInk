@@ -592,6 +592,7 @@ export function openSettingModal(option: SettingModalOption, start: SettingSecti
 			shown = name;
 			const section = name.startsWith('Module:') ? (option.registry.get(name.slice(7))?.kind === 'Plugin' ? 'Plugin' : 'Module') : (name as SettingSection);
 			for (const button of modal.querySelectorAll<HTMLButtonElement>('[data-section]')) button.classList.toggle('active', button.dataset.section === section);
+			modal.querySelector('.setting-nav .active')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
 			let html = '';
 			if (name.startsWith('Module:')) {
 				const definition = option.registry.get(name.slice(7));

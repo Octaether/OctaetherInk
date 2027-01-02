@@ -144,6 +144,12 @@ describe('inline format', () => {
 		expect(toggleFormat('a **word** b', 4, 8, 'Bold')).toEqual({ text: 'a word b', start: 2, end: 6 });
 		expect(toggleFormat('a **word** b', 2, 10, 'Bold')).toEqual({ text: 'a word b', start: 2, end: 6 });
 		expect(toggleFormat('x', 0, 1, 'Link').text).toBe('[x](https://)');
+		// bold made italic too is both, and each goes by itself
+		expect(toggleFormat('a **word** b', 4, 8, 'Italic').text).toBe('a ***word*** b');
+		expect(toggleFormat('a **word** b', 2, 10, 'Italic').text).toBe('a ***word*** b');
+		expect(toggleFormat('a *word* b', 3, 7, 'Bold').text).toBe('a ***word*** b');
+		expect(toggleFormat('a ***word*** b', 5, 9, 'Bold').text).toBe('a *word* b');
+		expect(toggleFormat('a ***word*** b', 5, 9, 'Italic').text).toBe('a **word** b');
 	});
 
 	it('colors with theme tokens and removes the color again', () => {

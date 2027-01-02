@@ -1,0 +1,30 @@
+[package]
+name = "octaether-ink"
+version = "0.1.0"
+description = "Octaether Ink's native shell"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+name = "octaether_ink_lib"
+# staticlib: iOS links it; cdylib: Android; rlib: the desktop program
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+tauri = "2.13.1"
+serde = { version = "1", features = ["derive"] }
+percent-encoding = "2"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+block2 = "0.6"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

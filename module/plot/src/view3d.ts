@@ -3,6 +3,7 @@
 // drag or a right drag moves it, the wheel zooms (after a click). A plot off screen gives back its
 // WebGL context and shows its last picture, so a note may hold many.
 
+import { waitsForTap } from './touch';
 import type { PropertyValue } from '@octaether/core-format';
 import { type RenderContext, type ResolvedBlock, escapeHtml } from '@octaether/core-sdk';
 import { numberTickList } from './axis';
@@ -772,6 +773,7 @@ class Stage3D implements Stage {
 		});
 		element.addEventListener('pointerdown', (event) => {
 			if (!this.host.interactive() || (event.target as Element).closest('button')) return;
+			if (waitsForTap(this.host, element, event)) return;
 			this.host.focus();
 			element.setPointerCapture(event.pointerId);
 			this.pointerMap.set(event.pointerId, { x: event.clientX, y: event.clientY });

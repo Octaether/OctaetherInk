@@ -90,9 +90,9 @@ test('Tab after Esc stays in the page', async ({ page }) => {
 	noError(errorList);
 });
 
-test.describe('on a phone', () => {
-	const { defaultBrowserType: _, ...phone } = devices['Pixel 7'];
-	test.use({ ...phone });
+test.describe('on a tablet', () => {
+	const { defaultBrowserType: _, ...tablet } = devices['Galaxy Tab S4'];
+	test.use({ ...tablet });
 
 	test('a list item being typed in has Indent and Outdent over the keyboard', async ({ page }) => {
 		const errorList = await start(page);

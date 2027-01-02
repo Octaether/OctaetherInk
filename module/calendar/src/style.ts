@@ -11,6 +11,16 @@ export const calendarStyle = `
 .oi-calendar-bar + * { margin-top: calc(4px - var(--oi-calendar-bar-hold, 4px)); }
 .oi-calendar-week-head, .oi-calendar-month-head { position: sticky; top: var(--oi-calendar-bar-height, 0px); z-index: 4; }
 /* a phone: the bar is rows high, so only the days' names stay */
+/* (and two of them: the title and ⋯, then the views) */
+@media (max-width: 640px) {
+	.oi-calendar-bar > * { order: 2; }
+	.oi-calendar-bar > :is([data-action="Today"], [data-action="Previous"], [data-action="Next"], .oi-calendar-title, [data-action="More"]) { order: 1; }
+	.oi-calendar-bar > .oi-calendar-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.oi-calendar-bar > .oi-calendar-space { flex: 1 0 100%; height: 0; margin-top: -6px; }
+	.oi-calendar-bar > .oi-calendar-segment-row { flex: 1 1 auto; }
+	.oi-calendar-bar > .oi-calendar-segment-row > button { flex: 1 1 auto; padding-inline: 6px; }
+	.oi-calendar-popover :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }
+}
 @media (max-width: 640px) { .oi-calendar-bar { position: static; } .oi-calendar-week-head, .oi-calendar-month-head { top: 0; } }
 .oi-calendar-title { font-weight: 600; font-size: 1.12em; margin-left: 4px; }
 .oi-calendar-space { flex: 1; }
@@ -97,6 +107,7 @@ export const calendarStyle = `
 .oi-calendar-empty { margin: 0; padding: 18px; color: var(--oi-color-text-muted); text-align: center; }
 .oi-calendar-own-text { margin: 0 18px 12px; padding: 8px 10px; font: 0.85em/1.5 var(--oi-font-code); white-space: pre-wrap; background: var(--oi-color-surface1); border-radius: var(--oi-radius-inline, 4px); }
 .oi-calendar-message { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 6px 12px; border-radius: var(--oi-radius-block, 8px); background: var(--oi-color-text); color: var(--oi-color-background); font-size: 0.9em; z-index: 4; pointer-events: none; }
+.oi-calendar-held { outline: 2px solid var(--oi-color-accent); outline-offset: 1px; }
 .oi-calendar-popover { position: fixed; z-index: 60; width: min(23em, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; box-sizing: border-box; padding: 12px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-menu, 8px); background: var(--oi-color-background); color: var(--oi-color-text); box-shadow: 0 14px 40px color-mix(in srgb, #000 22%, transparent); font-family: var(--oi-font-body); font-size: 14px; }
 /* one part of an open event (its head's picker): the rest of the form is there, out of sight */
 .oi-calendar-popover[data-only] { width: auto; min-width: 15em; max-width: min(24em, calc(100vw - 16px)); }

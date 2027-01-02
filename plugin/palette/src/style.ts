@@ -77,5 +77,14 @@ export const paletteStyle = `
 	.oi-palette-main > .oi-color-field { max-width: 360px; }
 	.oi-palette-list { max-height: none; }
 }
+/* in Setting on a phone: what is pressed is a finger's size */
+@media (max-width: 640px) {
+	.oi-palette-inline .oi-palette-grid { gap: 8px; }
+	.oi-palette-inline :is(.oi-palette-swatch, .oi-palette-add) { width: 32px; height: 32px; }
+	.oi-palette-inline :is(.oi-palette-link, .oi-palette-now) { min-height: 32px; padding-inline: 10px; }
+	.oi-palette-inline .oi-palette-hex { height: 36px; }
+	.oi-palette-inline .oi-color-drop { width: 36px; height: 36px; }
+	.oi-palette-inline .oi-color-room > :not(.oi-color-stage) button { width: 34px; height: 34px; }
+}
 @media print { .oi-palette { display: none; } }
 `;

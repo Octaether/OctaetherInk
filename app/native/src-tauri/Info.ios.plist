@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- the app's Documents folder, where its vaults are, shows in the Files app (On My iPhone) -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- a file picker for pictures offers Take Photo, and the share sheet Save Image: iOS closes an app that uses either
+	     without saying what for -->
+	<key>NSCameraUsageDescription</key>
+	<string>To put a photo you take into a note.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>For the sound of a video you take for a note.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save a picture of a note to your photos.</string>
+</dict>
+</plist>

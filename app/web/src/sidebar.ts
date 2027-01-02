@@ -7,6 +7,7 @@ import { readJson, writeJson } from './storage';
 import { t, tr } from '@octaether/core-sdk';
 import { type SortOrder, baseName, extensionOf, isDataFile, isInside, mediaKindOf, parentPath, stemOf } from '@octaether/core-vault';
 import { icon } from './icon';
+import { platform } from './platform';
 import { holdScroll, scrollBoxTo } from './scroll-hold';
 import { Menu, type MenuItem, escapeHtml } from './ui';
 import type { Workspace } from './workspace';
@@ -175,7 +176,7 @@ export class Sidebar {
 		const name = this.element.querySelector<HTMLElement>('.vault-name')!;
 		// the quick notes' own name, and where they are, in your language (a vault's name is yours)
 		name.textContent = source ? (browser ? t(source.name) : source.name) : t('No vault open');
-		name.dataset.where = browser ? ` · ${t('in this browser')}` : '';
+		name.dataset.where = browser ? ` · ${t(platform.kind === 'Native' ? 'in the app' : 'in this browser')}` : '';
 		this.element.classList.toggle('in-browser', browser);
 		this.element.classList.toggle('no-vault', !this.option.workspace.vault);
 		// quick notes are a few loose notes: no folders to make there
@@ -184,8 +185,8 @@ export class Sidebar {
 		this.element.querySelector('.search-hint')!.textContent = this.option.workspace.vault ? 'Words or tag:Name. Enter opens the first result.' : 'Search looks through the notes of a vault. Open one first.';
 		this.notice.hidden = !browser;
 		this.notice.innerHTML = browser
-			? `<div class="vault-notice-title">${icon.Warning}<span>${escapeHtml(t('Kept only in this browser'))}</span></div>` +
-				`<p>${escapeHtml(t('Clearing this site’s data deletes these notes. There is no trash: a deleted note comes back only with the Undo button shown for a few seconds right after.'))} ${escapeHtml(t(this.option.canOpenFolder ? 'Move them to a folder to keep them.' : 'Download them now and then to keep a copy.'))}</p>` +
+			? `<div class="vault-notice-title">${icon.Warning}<span>${escapeHtml(t(platform.kind === 'Native' ? 'Kept only in the app' : 'Kept only in this browser'))}</span></div>` +
+				`<p>${escapeHtml(t(platform.kind === 'Native' ? 'Deleting the app deletes these notes. There is no trash: a deleted note comes back only with the Undo button shown for a few seconds right after.' : 'Clearing this site’s data deletes these notes. There is no trash: a deleted note comes back only with the Undo button shown for a few seconds right after.'))} ${escapeHtml(t(this.option.canOpenFolder ? 'Move them to a folder to keep them.' : 'Download them now and then to keep a copy.'))}</p>` +
 				'<div class="vault-notice-row">' +
 				(this.option.canOpenFolder ? `<button type="button" class="vault-notice-button" data-notice="Move">${icon.FolderOpen}<span>${escapeHtml(t('Move to a folder'))}</span></button>` : '') +
 				`<button type="button" class="vault-notice-button" data-notice="Download">${icon.Download}<span>${escapeHtml(t('Download .zip'))}</span></button></div>`
@@ -269,6 +270,8 @@ export class Sidebar {
 		// new notes (in any tab) show where they will be, before they are written
 		const pendingList = workspace.openNoteList().flatMap((item) => (!item.external && item.savedText === undefined && !vault.has(item.path) ? [item.path] : []));
 		const rowList: string[] = [];
+		// (on a touch screen a held row opens its menu, and the system's own drag would take the finger)
+		const held = window.matchMedia?.('(pointer: coarse)').matches === true;
 		const walk = (folder: string, depth: number): void => {
 			const childList = vault.childList(folder, this.order).map((entry) => ({ ...entry, pending: false }));
 			const pendingHere = pendingList.filter((path) => parentPath(path) === folder);
@@ -288,7 +291,7 @@ export class Sidebar {
 				// a folder's own color, or a note's
 				const own = this.option.folderColor?.(entry.path, true) !== undefined;
 				rowList.push(
-					`<div class="tree-item${folderRow ? ' tree-folder' : ''}${entry.path === current ? ' active' : ''}${entry.pending ? ' pending' : ''}${!folderRow && !note ? (mediaKindOf(entry.path) || isDataFile(entry.path) ? ' media' : ' other') : ''}${color ? ' colored' : ''}${own ? ' own-color' : ''}" role="treeitem" data-oi-part="TreeRow" data-path="${escapeHtml(entry.path)}" data-kind="${entry.kind}" data-depth="${depth}"${entry.path === current ? ' data-active' : ''}${folderRow ? ` aria-expanded="${open}"` : ''} draggable="${!renaming && !entry.pending}" style="--depth: ${depth}${color ? `; --oi-folder-color: ${escapeHtml(color)}` : ''}">` +
+					`<div class="tree-item${folderRow ? ' tree-folder' : ''}${entry.path === current ? ' active' : ''}${entry.pending ? ' pending' : ''}${!folderRow && !note ? (mediaKindOf(entry.path) || isDataFile(entry.path) ? ' media' : ' other') : ''}${color ? ' colored' : ''}${own ? ' own-color' : ''}" role="treeitem" data-oi-part="TreeRow" data-path="${escapeHtml(entry.path)}" data-kind="${entry.kind}" data-depth="${depth}"${entry.path === current ? ' data-active' : ''}${folderRow ? ` aria-expanded="${open}"` : ''} draggable="${!renaming && !entry.pending && !held}" style="--depth: ${depth}${color ? `; --oi-folder-color: ${escapeHtml(color)}` : ''}">` +
 						`<span class="tree-chevron">${folderRow ? (open ? icon.ChevronDown : icon.Chevron) : ''}</span>${nameHtml}</div>`,
 				);
 				if (open) walk(entry.path, depth + 1);

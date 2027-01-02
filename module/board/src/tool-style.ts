@@ -25,6 +25,19 @@ export const toolStyle = `
 .oi-tool-place[hidden] { display: none; }
 .oi-tool-empty { position: fixed; z-index: 4; transform: translateX(-50%); width: max-content; max-width: 80vw; color: var(--oi-color-text-muted); font: 14px/1.5 var(--oi-font-body); text-align: center; pointer-events: none; }
 @media (max-width: 760px) { .oi-tool-row .oi-tool-gap { display: none; } }
+.oi-tool-scroll, .oi-tool-end { display: contents; }
+/* a phone: each row in one line, its tools scrolling; the grip, Undo, Redo, and Close stay in sight */
+@media (max-width: 640px) {
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) :is(.oi-tool-row, .oi-tool-option) { flex-wrap: nowrap; justify-content: flex-start; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) :is(.oi-tool-scroll, .oi-tool-option) { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-scroll { display: flex; flex: 1 1 auto; gap: 2px; min-width: 0; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-end { display: flex; flex: none; padding-left: 4px; border-left: 1px solid var(--oi-color-border); }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-option > * { flex: none; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-scroll button { min-width: 38px; height: 38px; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-end button { min-width: 34px; height: 38px; }
+	.oi-tool-bar:is([data-dock="Bottom"], [data-dock="Top"]) .oi-tool-option button { min-width: 34px; height: 34px; }
+	.oi-tool-scroll::-webkit-scrollbar, .oi-tool-option::-webkit-scrollbar { display: none; }
+}
 @media print { .oi-tool-bar, .oi-tool-box, .oi-tool-layer, .oi-tool-empty, .oi-tool-angle { display: none !important; } }
 /* over the page: what is being drawn, lines where things line up */
 .oi-tool-layer { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 43; color: var(--oi-color-text); }

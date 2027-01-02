@@ -5,7 +5,7 @@ import type { Registry, RenderHost, ThemeRegistry } from '@octaether/core-render
 import type { EditSession } from '@octaether/core-edit';
 import { t } from '@octaether/core-sdk';
 import { Vault, baseName, extensionOf, nameProblem, parentPath, stemOf } from '@octaether/core-vault';
-import { BrowserFileSystem, DirectoryFileSystem, downloadBlob, downloadText } from './file-system';
+import { BrowserFileSystem, type FolderVault, canOpenFolder, downloadBlob, downloadText } from './file-system';
 import { confirmDialog, toast } from './ui';
 import { type Workspace, nowText } from './workspace';
 import { type ZipFile, makeZip } from '@octaether/core-sdk/zip';
@@ -20,8 +20,8 @@ export interface TransferApp {
 	viewMode(): 'Source' | 'Edit' | 'Read';
 	setView(mode: 'Source' | 'Edit' | 'Read'): void;
 	graphShown(): boolean;
-	newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FileSystemDirectoryHandle | undefined>;
-	openFolderHandle(handle: FileSystemDirectoryHandle): Promise<boolean>;
+	newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FolderVault | undefined>;
+	openFolderVault(folder: FolderVault): Promise<boolean>;
 	openQuickNote(): Promise<boolean>;
 	quickNote: { readonly id: string; readonly name: string };
 }
@@ -129,7 +129,7 @@ export function chooseVaultZip(app: TransferApp): void {
 }
 
 /**
- * A vault from a .zip: into a new folder you name and place (where the browser opens folders), or
+ * A vault from a .zip: into a new folder you name and place (where a vault can be a folder), or
  * with the quick notes (elsewhere). Nothing in the .zip is trusted: see vault-zip.ts.
  */
 export async function importVault(app: TransferApp, file: Blob, fileName: string): Promise<void> {
@@ -145,20 +145,19 @@ export async function importVault(app: TransferApp, file: Blob, fileName: string
 	const name = plan.name ?? fileName.replace(/\.zip$/i, '').replace(/ \d{4}-\d{2}-\d{2}$/, '');
 	let count = 0;
 	try {
-		if (window.showDirectoryPicker) {
-			const handle = await app.newVaultFolder({
+		if (canOpenFolder()) {
+			const folder = await app.newVaultFolder({
 				title: t('Import a vault'),
 				text: t('The {count} files of “{name}” go into a new folder, which becomes the vault.', { count: plan.fileList.length, name: fileName }),
 				name: nameProblem(name) ? 'Imported vault' : name,
 				action: t('Import'),
 			});
-			if (!handle) return;
-			const fs = new DirectoryFileSystem(handle);
+			if (!folder) return;
 			for (const item of plan.fileList) {
-				await fs.writeBinary(item.path, new Blob([await importBytes(item)]));
+				await folder.fs.writeBinary(item.path, new Blob([await importBytes(item)]));
 				count++;
 			}
-			await app.openFolderHandle(handle);
+			await app.openFolderVault(folder);
 		} else {
 			// no folders here: the notes join the quick notes (the vault's own settings stay behind)
 			if (!(await confirmDialog(t('This browser can’t open folders, so the {count} files of “{name}” go with your quick notes, kept in this browser.', { count: plan.fileList.length, name: fileName }), t('Import')))) return;

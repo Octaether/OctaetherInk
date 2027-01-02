@@ -2,3 +2,5 @@
 *.oi text eol=lf
 *.ts text eol=lf
 *.md text eol=lf
+# a script a Mac runs: a Windows line ending breaks it
+*.sh text eol=lf

@@ -802,6 +802,7 @@ button.oi-property-kind:hover { background: var(--oi-color-surface2); color: var
 .oi-property-check { width: 16px; height: 16px; margin: 0 6px; accent-color: var(--oi-color-accent); }
 .oi-property-remove { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: none; border-radius: var(--oi-radius-control, 6px); background: none; color: var(--oi-color-text-muted); opacity: 0; cursor: pointer; }
 .oi-property-row:hover .oi-property-remove, .oi-property-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .oi-property-remove { width: 32px; height: 32px; opacity: 0.6; } }
 .oi-property-remove:hover { background: var(--oi-color-surface2); color: var(--oi-color-danger); }
 .oi-property-pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 2px; }
 .oi-pill { box-sizing: border-box; display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 5px 0 10px; border-radius: var(--oi-radius-tag, 999px); background: var(--oi-tag-back, var(--oi-color-accent-soft)); color: var(--oi-tag-text, var(--oi-color-accent)); line-height: 1; white-space: nowrap; cursor: text; user-select: none; -webkit-user-select: none; touch-action: none; transition: background-color 0.15s, color 0.15s; }

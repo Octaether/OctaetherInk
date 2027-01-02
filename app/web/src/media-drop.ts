@@ -3,11 +3,14 @@
 import { insertTemplate } from '@octaether/core-edit';
 import { insertOnBoard, isBoardNote } from '@octaether/module-board';
 import { formatInline } from '@octaether/core-format';
-import { type PageBackground, pageBackgroundExtension, t, textFieldOf, tr } from '@octaether/core-sdk';
+import { type MediaFileAccess, type PageBackground, mediaFileExtension, pageBackgroundExtension, t, textFieldOf, tr } from '@octaether/core-sdk';
 import { joinPath, mediaKindOf, mediaTypeOf, parentPath, stemOf } from '@octaether/core-vault';
 import { vaultPathType } from './sidebar';
-import { toast } from './ui';
+import { confirmDialog, toast } from './ui';
 import type { AppContext } from './app-context';
+
+/** A file chosen in a block is asked about from this size (MB): a phone's videos are easily hundreds. */
+const largeFile = 50;
 
 export function installMediaDrop(app: AppContext) {
 	const { setting } = app;
@@ -41,17 +44,49 @@ export function installMediaDrop(app: AppContext) {
 		return under.closest('.oi-board-area') || (note && isBoardNote(note)) ? point : undefined;
 	}
 
+	/** Keeps a picture or a video in the vault, in the folder for them; its path, or undefined when it couldn't be (said). */
+	async function keepMediaFile(file: File): Promise<string | undefined> {
+		const note = app.workspace.note;
+		const vault = app.workspace.vault;
+		if (!note || !vault) return undefined;
+		const folderSetting = String(setting.get('File.AttachmentFolder') ?? '').trim();
+		const folder = folderSetting === '' ? parentPath(note.path) : joinPath(folderSetting);
+		const type = file.type || mediaTypeOf(file.name);
+		const extension = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1] ?? (type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace(/\+xml$/, '');
+		// a pasted screenshot, or a picture or video just taken with a phone, has no name of its own ("image.png", "trim.5A1B….MOV"): it is named after the note instead
+		const name = file.name && !/^(?:image|trim\.[0-9a-f-]+)\.[a-z0-9]+$/i.test(file.name) ? file.name : `${stemOf(note.path)}.${extension}`;
+		try {
+			return await vault.addFile(folder, name, file);
+		} catch (error) {
+			toast(tr`Couldn’t save “${name}”: ${error instanceof Error ? error.message : String(error)}`);
+			return undefined;
+		}
+	}
+
+	/** Whether a file can be kept with the note in front; said when not. */
+	function canKeep(): boolean {
+		const note = app.workspace.note;
+		if (note && app.workspace.vault && !note.external) return true;
+		if (note) toast(t('Open a vault first: a pasted picture is saved as a file next to your notes.'));
+		return false;
+	}
+
+	// a picture or a video chosen in its block (the Image and Video modules): a big one is asked about, as it makes the vault that much bigger
+	app.registry.registerExtension(mediaFileExtension, {
+		async add(file) {
+			if (!canKeep()) return undefined;
+			const size = file.size / 1024 / 1024;
+			if (size > largeFile && !(await confirmDialog(tr`“${file.name}” is ${Math.round(size)} MB, and your vault gets that much bigger.`, t('Add it')))) return undefined;
+			// (the block may be open as text, which would be written over what is chosen here)
+			app.session.close();
+			return keepMediaFile(file);
+		},
+	} satisfies MediaFileAccess);
+
 	/** Saves pictures and videos in the vault, and shows each in a block after `targetKey` (or where you are), or on a Board at `at`. */
 	async function addMediaFile(fileList: readonly File[], targetKey?: string, at?: { x: number; y: number }): Promise<void> {
 		const note = app.workspace.note;
-		const vault = app.workspace.vault;
-		if (!note) return;
-		if (!vault || note.external) {
-			toast(t('Open a vault first: a pasted picture is saved as a file next to your notes.'));
-			return;
-		}
-		const folderSetting = String(setting.get('File.AttachmentFolder') ?? '').trim();
-		const folder = folderSetting === '' ? parentPath(note.path) : joinPath(folderSetting);
+		if (!note || !canKeep()) return;
 		const target = targetKey ?? app.session.editingKey() ?? app.session.selected();
 		const place = target && note.model.get(target) ? note.model.placeOf(target) : undefined;
 		const previous = place && place.index > 0 ? place.list[place.index - 1]!.key : null;
@@ -60,16 +95,8 @@ export function installMediaDrop(app: AppContext) {
 		let afterKey: string | null = target && note.model.get(target) ? target : place ? previous : (note.model.document.itemList.at(-1)?.key ?? null);
 		for (const file of fileList) {
 			const type = file.type || mediaTypeOf(file.name);
-			const extension = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1] ?? (type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace(/\+xml$/, '');
-			// a pasted screenshot is just "image.png": it is named after the note instead
-			const name = file.name && !/^image\.[a-z0-9]+$/i.test(file.name) ? file.name : `${stemOf(note.path)}.${extension}`;
-			let path: string;
-			try {
-				path = await vault.addFile(folder, name, file);
-			} catch (error) {
-				toast(tr`Couldn’t save “${name}”: ${error instanceof Error ? error.message : String(error)}`);
-				return;
-			}
+			const path = await keepMediaFile(file);
+			if (path === undefined) return;
 			if (at || isBoardNote(note.model)) {
 				insertOnBoard(blockSourceOf(path, type), at && { x: at.x + 24 * fileList.indexOf(file), y: at.y + 24 * fileList.indexOf(file) });
 				continue;

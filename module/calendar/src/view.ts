@@ -176,6 +176,9 @@ interface Press {
 	day: number;
 	minute: number | undefined;
 	moved: boolean;
+	/** A finger's: until it has held still long enough, when `held` says so and it drags. */
+	timer?: ReturnType<typeof setTimeout>;
+	held?: boolean;
 }
 
 interface Preview {
@@ -843,7 +846,7 @@ class CalendarView {
 		const hourHtml = Array.from({ length: 24 }, (_, hour) => `<div class="oi-calendar-hour" style="top:${hour * hourHeight}px">${hour === 0 ? '' : clockText(hour * 60)}</div>`).join('');
 		const head = Array.from({ length: dayCount }, (_, index) => this.dayHeadHtml(from + index, today)).join('');
 		return (
-			`<div class="oi-calendar-week" data-oi-own-alt style="--oi-calendar-days:${dayCount};--oi-calendar-hour:${hourHeight}px">` +
+			`<div class="oi-calendar-week" data-oi-own-alt data-oi-own-drag style="--oi-calendar-days:${dayCount};--oi-calendar-hour:${hourHeight}px">` +
 			`<div class="oi-calendar-week-head"><div class="oi-calendar-gutter"></div>${head}</div>` +
 			`<div class="oi-calendar-allday"><div class="oi-calendar-gutter oi-calendar-allday-label">${t('All day')}</div><div class="oi-calendar-allday-lane" style="--oi-calendar-allday-row:${rowCount}">${allDayCells}${allDayHtml}</div></div>` +
 			`<div class="oi-calendar-scroll"${this.scrollStyle()}><div class="oi-calendar-grid" style="height:${24 * hourHeight}px"><div class="oi-calendar-gutter oi-calendar-hour-list">${hourHtml}</div><div class="oi-calendar-column-list">${columnHtml}</div></div></div>` +
@@ -871,7 +874,7 @@ class CalendarView {
 				more +
 				`</div>`;
 		}
-		return `<div class="oi-calendar-month" data-oi-own-alt><div class="oi-calendar-month-head">${head}</div><div class="oi-calendar-month-grid">${cellHtml}</div></div>`;
+		return `<div class="oi-calendar-month" data-oi-own-alt data-oi-own-drag><div class="oi-calendar-month-head">${head}</div><div class="oi-calendar-month-grid">${cellHtml}</div></div>`;
 	}
 
 	private agendaHtml(from: number, to: number, list: readonly Occurrence[]): string {
@@ -1224,6 +1227,7 @@ class CalendarView {
 			const chip = target.closest<HTMLElement>('.oi-calendar-event[data-occurrence]');
 			// (the all-day row is close above the hours, where a drag still counts as the hours' start)
 			const allDayCell = target.closest<HTMLElement>('.oi-calendar-allday-cell');
+			const touch = event.pointerType === 'touch';
 			const spot = allDayCell ? { day: Number(allDayCell.dataset.day), minute: undefined } : this.spotAt(event.clientX, event.clientY);
 			if (chip) {
 				const occurrence = this.occurrenceMap.get(chip.dataset.occurrence!);
@@ -1232,6 +1236,24 @@ class CalendarView {
 			} else if (spot && !this.readOnly()) {
 				this.press = { kind: spot.minute === undefined ? 'CreateDay' : 'Create', pointerId: event.pointerId, x: event.clientX, y: event.clientY, copy: false, day: spot.day, minute: spot.minute, moved: false };
 			} else return;
+			// a finger scrolls: a tap opens an event or makes one, and only held still first does it move one (or mark out a new one)
+			if (touch) {
+				const press = this.press;
+				// held, the page stays still while it is dragged (heard on what was touched: the calendar is drawn anew
+				// meanwhile, and what is gone from it still gets its finger's moves, where the calendar wouldn't)
+				const still = (move: TouchEvent): void => {
+					if (this.press === press && press.held) move.preventDefault();
+				};
+				target.addEventListener('touchmove', still as EventListener, { passive: false });
+				press.timer = setTimeout(() => {
+					if (this.press !== press) return;
+					press.held = true;
+					root.setPointerCapture(press.pointerId);
+					chip?.classList.add('oi-calendar-held');
+					navigator.vibrate?.(10);
+				}, 400);
+				return;
+			}
 			root.setPointerCapture(event.pointerId);
 			const scroller = root.querySelector<HTMLElement>('.oi-calendar-scroll');
 			if (scroller) this.scrollTop = scroller.scrollTop;
@@ -1243,7 +1265,12 @@ class CalendarView {
 			if (spot) this.hover = spot;
 			const press = this.press;
 			if (!press || event.pointerId !== press.pointerId) return;
-			if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return;
+			if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < (press.timer ? 8 : 5)) return;
+			if (press.timer && !press.held) {
+				clearTimeout(press.timer);
+				this.press = undefined;
+				return;
+			}
 			if (!spot) return;
 			if (!press.moved && press.occurrence && (press.occurrence.event.readOnly || this.readOnly())) return;
 			press.moved = true;
@@ -1253,12 +1280,21 @@ class CalendarView {
 			const press = this.press;
 			if (!press || event.pointerId !== press.pointerId) return;
 			this.press = undefined;
+			clearTimeout(press.timer);
 			const preview = this.preview;
 			this.preview = undefined;
 			if (event.type === 'pointercancel') {
-				this.render();
+				// (the page scrolls under a finger: nothing changed here, and drawn anew it would stop)
+				if (!press.timer || press.held) this.render();
 				return;
 			}
+			if (press.held && !press.moved && press.occurrence) {
+				this.selected = press.occurrence.key;
+				this.render();
+				this.eventMenu(press.occurrence, { x: event.clientX, y: event.clientY });
+				return;
+			}
+			if (press.timer && !press.moved) root.focus({ preventScroll: true });
 			if (!press.moved) {
 				this.clickAt(press, event);
 				return;
@@ -1276,6 +1312,12 @@ class CalendarView {
 		root.addEventListener('pointerup', end);
 		root.addEventListener('pointercancel', end);
 		root.addEventListener('contextmenu', (event) => {
+			// (a finger's own menu comes as it lets go, above; a browser's while it is held would be a second one)
+			if (this.press?.timer) {
+				event.preventDefault();
+				event.stopPropagation();
+				return;
+			}
 			const chip = (event.target as Element).closest<HTMLElement>('.oi-calendar-event[data-occurrence]');
 			const occurrence = chip ? this.occurrenceMap.get(chip.dataset.occurrence!) : undefined;
 			if (!occurrence) return;

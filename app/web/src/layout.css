@@ -571,6 +571,44 @@
 	font-size: 13.5px;
 }
 
+/* a phone: tabs as wide as their names, in a row that scrolls */
+@media (max-width: 640px) {
+	/* under the clock, the tab row's own color goes on up (and the desk's, at Desk's start) */
+	:root:not([data-oi-wallpaper]):is([data-oi-tab='Line'], [data-oi-tab='Section'], :not([data-oi-tab])) .app:has(.tab-bar:not([hidden])),
+	:root:not([data-oi-wallpaper])[data-oi-start='Sheet'] .app:not(:has(.tab-bar:not([hidden]))) {
+		background: linear-gradient(var(--oi-color-chrome, var(--oi-color-surface1)) 0 0) top / 100% var(--oi-safe-top) no-repeat;
+	}
+
+	:root .tab-list {
+		overscroll-behavior-x: contain;
+	}
+
+	:root .tab-list > .tab {
+		flex: none;
+		width: auto;
+		max-width: 190px;
+		font-size: 14px;
+	}
+
+	:root:is([data-oi-tab='Underline'], :not([data-oi-tab]), [data-oi-tab='Line']) .tab-bar {
+		height: 42px;
+	}
+
+	:root:is([data-oi-tab='Line'], :not([data-oi-tab])) .tab {
+		height: 36px;
+	}
+
+	:root .tab-close {
+		width: 28px;
+		height: 28px;
+	}
+
+	:root .tab-new {
+		width: 36px;
+		height: 34px;
+	}
+}
+
 /* ------------------------------------------------------------------ Tree: Index (numbered sections, as in a book) */
 
 :root[data-oi-tree='Index'] .file-tree {

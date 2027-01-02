@@ -24,3 +24,7 @@ doc/logo/
 # the browser tests' results (npm run e2e)
 test-results/
 playwright-report/
+# the native shell: Rust's build, and the Xcode project and permission lists Tauri writes at each build
+app/native/src-tauri/target/
+app/native/src-tauri/gen/
+app/native/screenshot/

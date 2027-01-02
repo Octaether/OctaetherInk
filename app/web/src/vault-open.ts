@@ -3,10 +3,12 @@
 
 import { t, tr } from '@octaether/core-sdk';
 import { type FileSystem, MemoryFileSystem, Vault, baseName, extensionOf, isNote, nameProblem, parentPath } from '@octaether/core-vault';
-import { BrowserFileSystem, DirectoryFileSystem, canOpenFolder, downloadBlob, ensurePermission } from './file-system';
+import { BrowserFileSystem, DirectoryFileSystem, type FolderVault, canOpenFolder, downloadBlob, ensurePermission } from './file-system';
 import { icon, markIcon } from './icon';
 import { currentLanguage, languageList } from './language';
+import { NativeFileSystem, makeNativeVault, nativeVaultList } from './native-file-system';
 import { bestFuzzyScore, openPicker } from './palette';
+import { platform } from './platform';
 import { type RecentEntry, clearLast, createId, forgetRecent, idbGet, idbSet, onRecentChange, recentList, rememberRecent } from './storage';
 import { Menu, type MenuItem, escapeHtml, openModal, toast } from './ui';
 import { nowText } from './workspace';
@@ -20,12 +22,12 @@ export interface VaultOpenApi {
 	/** Downloads the notes kept in the browser (and their pictures) as one .zip, folders kept. */
 	downloadAll(): Promise<void>;
 	moveToFolder(): Promise<void>;
-	/** Asks for a name and a place, and makes that folder (empty, or new): for a new vault, and for one imported from a .zip. */
-	newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FileSystemDirectoryHandle | undefined>;
+	/** Asks for a name and a place (a native app has one place), and makes that folder (empty, or new): for a new vault, and for one imported from a .zip. */
+	newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FolderVault | undefined>;
 	openFile(): Promise<void>;
 	openFolder(): Promise<void>;
-	/** A folder handle as a vault, under the ID it had before when it was opened already. */
-	openFolderHandle(handle: FileSystemDirectoryHandle): Promise<boolean>;
+	/** A folder as a vault, under the ID it had before when it was opened already. */
+	openFolderVault(folder: FolderVault): Promise<boolean>;
 	openGuide(): Promise<void>;
 	openQuickNote(): Promise<boolean>;
 	openRecent(entry: RecentEntry, ask: boolean): Promise<boolean>;
@@ -114,28 +116,50 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 
 	const folderMessage = 'This browser can’t open folders on your computer. Use Chrome or Edge, or the desktop app. Quick notes work here.';
 
-	/** A folder handle as a vault, under the ID it had before when it was opened already. */
-	async function openFolderHandle(handle: FileSystemDirectoryHandle): Promise<boolean> {
+	/** A folder as a vault, under the ID it had before when it was opened already. */
+	async function openFolderVault({ fs, handle }: FolderVault): Promise<boolean> {
+		// a native app's vaults are all in one place, so the name says which
+		if (!handle) return openVaultWith(fs, { id: `native:${fs.name}`, kind: 'Folder', name: fs.name, time: Date.now() });
 		let id = createId();
 		for (const entry of await recentList()) {
 			if (entry.kind !== 'Folder' || !entry.handle || entry.name !== handle.name) continue;
 			if (await (entry.handle as FileSystemHandle & { isSameEntry?(other: FileSystemHandle): Promise<boolean> }).isSameEntry?.(handle)) id = entry.id;
 		}
-		return openVaultWith(new DirectoryFileSystem(handle), { id, kind: 'Folder', name: handle.name, handle, time: Date.now() });
+		return openVaultWith(fs, { id, kind: 'Folder', name: handle.name, handle, time: Date.now() });
+	}
+
+	/** Asks the browser for a folder; undefined when none was picked. */
+	async function pickFolder(): Promise<FolderVault | undefined> {
+		try {
+			const handle = await window.showDirectoryPicker!({ mode: 'readwrite', id: 'oi-vault' });
+			return { fs: new DirectoryFileSystem(handle), handle };
+		} catch {
+			return undefined;
+		}
 	}
 
 	async function openFolder(): Promise<void> {
-		if (!window.showDirectoryPicker) {
+		if (!canOpenFolder()) {
 			toast(folderMessage);
 			return;
 		}
-		let handle: FileSystemDirectoryHandle;
-		try {
-			handle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'oi-vault' });
-		} catch {
+		if (platform.kind === 'Native') {
+			// a native app's vaults are in one place: the ones there, by name
+			const nameList = await nativeVaultList();
+			openPicker({
+				placeholder: t('Open a vault on this device'),
+				emptyText: t('No vault on this device yet'),
+				itemList: (query) =>
+					nameList
+						.map((name) => ({ name, score: bestFuzzyScore(query, [[name, 0]]) }))
+						.filter((item) => item.score >= 0)
+						.sort((left, right) => left.score - right.score)
+						.map(({ name }) => ({ title: name, run: () => void openFolderVault({ fs: new NativeFileSystem(name) }) })),
+			});
 			return;
 		}
-		await openFolderHandle(handle);
+		const folder = await pickFolder();
+		if (folder) await openFolderVault(folder);
 	}
 
 	/**
@@ -143,25 +167,26 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 	 * is remembered for next time). An empty folder of that name is used as it is.
 	 */
 	async function createVault(): Promise<void> {
-		if (!window.showDirectoryPicker) {
+		if (!canOpenFolder()) {
 			toast(t(folderMessage));
 			return;
 		}
-		const handle = await newVaultFolder({
+		const folder = await newVaultFolder({
 			title: t('Create new vault'),
-			text: t('A vault is a folder of notes on your computer. The app makes the folder; any other app can open its notes too. Put it in iCloud Drive, OneDrive, or Dropbox and it follows you to your other devices.'),
+			text: platform.kind === 'Native' ? t('A vault is a folder of notes on this device. The Files app shows it too, under Octaether Ink.') : t('A vault is a folder of notes on your computer. The app makes the folder; any other app can open its notes too. Put it in iCloud Drive, OneDrive, or Dropbox and it follows you to your other devices.'),
 			name: t('My vault'),
 			action: t('Create'),
 		});
 		// a new vault starts with a note to write in (nothing is kept if it stays blank)
-		if (handle && (await openFolderHandle(handle))) await app.createNote();
+		if (folder && (await openFolderVault(folder))) await app.createNote();
 	}
 
 	/** Asks for a name and a place, and makes that folder (empty, or new): for a new vault, and for one imported from a .zip. */
-	async function newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FileSystemDirectoryHandle | undefined> {
+	async function newVaultFolder(option: { title: string; text: string; name: string; action: string }): Promise<FolderVault | undefined> {
+		const native = platform.kind === 'Native';
 		let parent = await idbGet<FileSystemDirectoryHandle>('State', 'VaultParent');
-		return new Promise<FileSystemDirectoryHandle | undefined>((resolve) => {
-			let made: FileSystemDirectoryHandle | undefined;
+		return new Promise<FolderVault | undefined>((resolve) => {
+			let made: FolderVault | undefined;
 			openModal(
 				'dialog-modal vault-modal',
 				(modal, close) => {
@@ -169,17 +194,18 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 						`<h2>${escapeHtml(option.title)}</h2>` +
 						`<p class="dialog-text">${escapeHtml(option.text)}</p>` +
 						`<label class="dialog-label">${escapeHtml(t('Name'))}<input class="dialog-input" value="${escapeHtml(option.name)}" spellcheck="false"></label>` +
-						`<div class="dialog-label">${escapeHtml(t('Location'))}<div class="vault-location"><span class="vault-location-name"></span><button type="button" class="dialog-button" data-action="Choose">${escapeHtml(t('Choose'))}</button></div></div>` +
+						(native ? '' : `<div class="dialog-label">${escapeHtml(t('Location'))}<div class="vault-location"><span class="vault-location-name"></span><button type="button" class="dialog-button" data-action="Choose">${escapeHtml(t('Choose'))}</button></div></div>`) +
 						'<p class="dialog-problem" role="alert" hidden></p>' +
 						`<div class="dialog-row"><button type="button" class="dialog-button" data-answer="No">${escapeHtml(t('Cancel'))}</button><button type="button" class="dialog-button primary" data-answer="Yes">${escapeHtml(option.action)}</button></div>`;
 					const input = modal.querySelector<HTMLInputElement>('.dialog-input')!;
-					const location = modal.querySelector<HTMLElement>('.vault-location-name')!;
+					const location = modal.querySelector<HTMLElement>('.vault-location-name');
 					const problem = modal.querySelector<HTMLElement>('.dialog-problem')!;
 					const say = (text?: string): void => {
 						problem.hidden = text === undefined;
 						problem.textContent = text ?? '';
 					};
 					const showLocation = (): void => {
+						if (!location) return;
 						location.textContent = parent ? parent.name : 'No folder chosen yet';
 						location.classList.toggle('empty', !parent);
 					};
@@ -207,6 +233,20 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 							input.focus();
 							return;
 						}
+						if (native) {
+							try {
+								if (!(await makeNativeVault(name))) {
+									say(tr`There is a vault “${name}” with files in it already. Pick another name, or open it with Open folder as vault.`);
+									return;
+								}
+							} catch {
+								say(tr`Couldn’t make the vault “${name}”.`);
+								return;
+							}
+							made = { fs: new NativeFileSystem(name) };
+							close();
+							return;
+						}
 						if (!parent && !(await choose())) return;
 						const place = parent!;
 						if (!(await ensurePermission(place, true))) {
@@ -224,7 +264,8 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 							return;
 						}
 						try {
-							made = existing ?? (await place.getDirectoryHandle(name, { create: true }));
+							const handle = existing ?? (await place.getDirectoryHandle(name, { create: true }));
+							made = { fs: new DirectoryFileSystem(handle), handle };
 						} catch {
 							say(tr`Couldn’t make the folder “${name}” in “${place.name}”.`);
 							return;
@@ -232,7 +273,7 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 						close();
 					};
 					showLocation();
-					modal.querySelector('[data-action="Choose"]')!.addEventListener('click', () => void choose());
+					modal.querySelector('[data-action="Choose"]')?.addEventListener('click', () => void choose());
 					modal.querySelector('[data-answer="Yes"]')!.addEventListener('click', () => void create());
 					modal.querySelector('[data-answer="No"]')!.addEventListener('click', close);
 					input.addEventListener('keydown', (event) => {
@@ -271,24 +312,24 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 	async function moveToFolder(): Promise<void> {
 		const vault = app.workspace.vault;
 		if (!vault || app.workspace.source?.kind !== 'Browser') return;
-		if (!window.showDirectoryPicker) {
+		if (!canOpenFolder()) {
 			toast(folderMessage);
 			return;
 		}
-		let handle: FileSystemDirectoryHandle;
-		try {
-			handle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'oi-vault' });
-		} catch {
-			return;
-		}
+		const folder =
+			platform.kind === 'Native'
+				? await newVaultFolder({ title: t('Move to a vault'), text: t('The quick notes go into a new vault, a folder on this device.'), name: t('My vault'), action: t('Move') })
+				: await pickFolder();
+		if (!folder) return;
+		const place = folder.fs.name;
 		await app.workspace.saveAll();
 		const fileList = await browserFileList(vault);
 		if (fileList.length === 0) {
-			await openFolderHandle(handle);
+			await openFolderVault(folder);
 			return;
 		}
 		try {
-			const target = new Vault(new DirectoryFileSystem(handle));
+			const target = new Vault(folder.fs);
 			await target.load();
 			for (const file of fileList) {
 				const extension = extensionOf(file.path);
@@ -297,14 +338,14 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 				await target.fs.writeBinary(path, file.data);
 			}
 		} catch {
-			toast(tr`Couldn’t write the notes into “${handle.name}”. They are still kept in this browser.`);
+			toast(tr`Couldn’t write the notes into “${place}”. They are still kept in this browser.`);
 			return;
 		}
 		const noteCount = fileList.filter((file) => isNote(file.path)).length;
-		if (!(await openFolderHandle(handle))) return;
+		if (!(await openFolderVault(folder))) return;
 		// all written: the browser's copies go
 		for (const entry of vault.childList('')) await vault.deleteForever(entry.path);
-		toast(noteCount === 1 ? tr`Moved 1 note into “${handle.name}”. It is no longer kept in the browser.` : tr`Moved ${noteCount} notes into “${handle.name}”. They are no longer kept in the browser.`, 6000);
+		toast(noteCount === 1 ? tr`Moved 1 note into “${place}”. It is no longer kept in the browser.` : tr`Moved ${noteCount} notes into “${place}”. They are no longer kept in the browser.`, 6000);
 	}
 
 	/** Downloads the notes kept in the browser (and their pictures) as one .zip, folders kept. */
@@ -352,6 +393,7 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 
 	async function openRecent(entry: RecentEntry, ask: boolean): Promise<boolean> {
 		if (entry.kind === 'Browser') return openVaultWith(new BrowserFileSystem(entry.id, entry.name), entry);
+		if (entry.kind === 'Folder' && platform.kind === 'Native') return openVaultWith(new NativeFileSystem(entry.name), entry);
 		if (!entry.handle) return false;
 		if (!(await ensurePermission(entry.handle, ask))) {
 			if (ask) toast(tr`The browser didn’t allow access to “${entry.name}”.`);
@@ -472,5 +514,5 @@ export function installVaultOpen(app: AppContext): VaultOpenApi {
 					.map(({ entry }) => ({ title: entry.name, hint: entry.kind === 'Browser' ? 'in this browser' : 'vault', run: () => void openRecent(entry, true) })),
 		});
 	}
-	return { closeVault, createVault, downloadAll, moveToFolder, newVaultFolder, openFile, openFolder, openFolderHandle, openGuide, openQuickNote, openRecent, openVaultMenu, openVaultWith, quickNote, renderNoVault, reopenGuide, switchVault };
+	return { closeVault, createVault, downloadAll, moveToFolder, newVaultFolder, openFile, openFolder, openFolderVault, openGuide, openQuickNote, openRecent, openVaultMenu, openVaultWith, quickNote, renderNoVault, reopenGuide, switchVault };
 }

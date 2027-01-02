@@ -73,7 +73,7 @@ import { installNoteOpen } from './note-open';
 import { installLinkCard } from './link-card';
 import { installNoteTarget } from './note-target';
 import { installPanel } from './panel';
-import { platform } from './platform';
+import { phoneQuery, platform } from './platform';
 import { appSettingList, dockPlaceKey, modeSetting, themeSetting } from './setting-definition';
 import { installTrash } from './trash';
 import { installVaultOpen } from './vault-open';
@@ -175,10 +175,30 @@ let pageReady = false;
 const history = new HistoryRouter({
 	note: () => {
 		const note = graphShown() ? undefined : model();
-		return note ? { undoTime: () => note.undoTime(), canRedo: () => note.canRedo(), step: (kind) => void session.history(kind) } : undefined;
+		return note ? { undoTime: () => note.undoTime(), canRedo: () => note.canRedo(), step: (kind) => (onPhone() ? showStep(note, () => void session.history(kind)) : void session.history(kind)) } : undefined;
 	},
-	setting: { undoTime: () => setting.undoTime(), canRedo: () => setting.canRedo(), step: (kind) => void setting.history(kind) },
+	// (on a phone Undo is a button over the note: the note's steps only, never a setting's you can't see change)
+	setting: { undoTime: () => (onPhone() ? undefined : setting.undoTime()), canRedo: () => !onPhone() && setting.canRedo(), step: (kind) => void setting.history(kind) },
 });
+
+/** A phone, held either way (app.css). */
+function onPhone(): boolean {
+	return window.matchMedia?.(phoneQuery).matches === true;
+}
+
+/** A step taken back or again, and the view at what it changed when that is out of sight. */
+function showStep(note: NonNullable<ReturnType<typeof model>>, step: () => void): void {
+	let keyList: string[] = [];
+	const stop = note.subscribe((change) => (keyList = [...change.changedKeySet]));
+	step();
+	stop();
+	requestAnimationFrame(() => {
+		const port = element('viewContent').getBoundingClientRect();
+		const rectList = keyList.flatMap((key) => host.frameOf(key) ?? []).map((frame) => ({ frame, rect: frame.getBoundingClientRect() }));
+		if (rectList.length === 0 || rectList.some(({ rect }) => rect.bottom > port.top + 8 && rect.top < port.bottom - 8)) return;
+		rectList[0]!.frame.scrollIntoView({ block: 'center' });
+	});
+}
 
 function undoGlobal(kind: 'Undo' | 'Redo'): void {
 	if (kind === 'Undo' && revertField(document.activeElement)) return;
@@ -793,7 +813,18 @@ function updateHeader(): void {
 	}
 	(element('viewBack') as HTMLButtonElement).disabled = !workspace.canGoBack();
 	(element('viewForward') as HTMLButtonElement).disabled = !workspace.canGoForward();
+	updateUndo();
 	document.body.dataset.view = viewMode;
+}
+
+/** The header's Undo and Redo (a phone's): there while a note is written in, lit while there is a step. */
+function updateUndo(): void {
+	const note = graphShown() ? undefined : model();
+	for (const [id, can] of [['viewUndo', note?.canUndo()], ['viewRedo', note?.canRedo()]] as const) {
+		const button = element(id) as HTMLButtonElement;
+		button.hidden = !note || viewMode === 'Read';
+		button.disabled = !can;
+	}
 }
 
 /** Shows the tab in front: its note (mounted, with its own scroll position), or the graph. */
@@ -866,6 +897,7 @@ function showTab(): void {
 	markWide();
 	unsubscribeNote = note.model.subscribe((change) => {
 		statusBar.schedule();
+		queueMicrotask(updateUndo);
 		markWide();
 		// a Property block added or removed changes what the note's top offers
 		if (change.notePropertyChanged) noteHead.refresh();
@@ -1172,7 +1204,7 @@ const transferApp = (): import('./transfer').TransferApp => ({
 	setView,
 	graphShown,
 	newVaultFolder: app.newVaultFolder,
-	openFolderHandle: app.openFolderHandle,
+	openFolderVault: app.openFolderVault,
 	openQuickNote: app.openQuickNote,
 	quickNote: app.quickNote,
 });
@@ -1191,6 +1223,7 @@ async function createNote(folder?: string): Promise<void> {
 	if (viewMode === 'Read') setView('Edit');
 	const created = await workspace.newNote(folder ?? workspace.newNoteFolder());
 	if (!created) return;
+	if (app.sidebarCovers()) setSidebar(false);
 	readyNewNote(created.model);
 }
 
@@ -1355,6 +1388,8 @@ for (const [id, svg] of Object.entries({
 	viewBack: icon.Back,
 	viewForward: icon.Forward,
 	viewTabs: icon.ChevronUpDown,
+	viewUndo: icon.Undo,
+	viewRedo: icon.Redo,
 	modeSource: icon.Source,
 	modeEdit: icon.Edit,
 	modeRead: icon.Read,
@@ -1365,6 +1400,8 @@ for (const [id, svg] of Object.entries({
 	element(id).innerHTML = svg;
 }
 applyTip();
+// (the keyboard stays up, and what is being typed stays open)
+for (const id of ['viewUndo', 'viewRedo']) element(id).addEventListener('pointerdown', (event) => event.preventDefault());
 app.applyChromeTheme();
 // the Dock theme's ribbon is dragged by its dots to another side of the window (dock-move.ts, loaded with the first drag)
 {
@@ -1517,8 +1554,14 @@ export const ready = boot().then(async () => {
 	idle(() => void import('./selection-source').then((module) => (sourceCopy = module)));
 	// and Find, so the first Ctrl+F opens at once and nothing typed right after it goes into the note
 	idle(() => void loadFind());
-	// on a touch screen (no Tab key): Outdent and Indent over the keyboard while typing in a list
-	if (window.matchMedia('(pointer: coarse)').matches) idle(() => void import('./list-bar').then((module) => module.setupListBar(session)));
+	// on a touch screen: the page kept clear of the on-screen keyboard, and (no Tab key) Outdent and Indent over it while typing in a list
+	if (window.matchMedia('(pointer: coarse)').matches) {
+		void import('./screen-keyboard').then((module) => module.setupScreenKeyboard(platform.kind === 'Native'));
+		void import('./long-press').then((module) => module.setupLongPress());
+		void import('./key-row').then((module) => module.setupKeyRow({ session, model, run: (id) => void commandRegistry.run(id), format: app.applyFormat, color: app.openTextColor, hasColor: () => app.colorPicker() !== undefined }));
+		idle(() => void import('./list-bar').then((module) => module.setupListBar(session)));
+	}
+	if (platform.kind === 'Native') void import('./native-shell').then((module) => module.setupNativeShell({ themeMode: () => setting.get('Theme.Mode'), shareFailed: () => toast(t('Couldn’t share the file.')), say: (text) => toast(text) }));
 	// the line with a + between two blocks that aren't text (a paragraph below a table)
 	idle(
 		() =>

@@ -3,6 +3,8 @@
 
 const dictionary: Readonly<Record<string, string>> = {
 	"Pictures: \"Image: photo.png\" (from the vault) or a web address, with a caption on the lines below and settings in braces, as for every block: Image {Width: 320, Align: Left}: photo.png. Paste or drop a picture on a note to add it. Text can show pictures too, written ![](photo.png) or ![[photo.png]].": "图片：\"Image: photo.png\"（来自库）或一个网址，说明文字写在下方的行中，设置写在花括号里，与所有块相同：Image {Width: 320, Align: Left}: photo.png。把图片粘贴或拖到笔记上即可添加。文本中也可以显示图片，写作 ![](photo.png) 或 ![[photo.png]]。",
+	"Choose a picture": "选择图片",
+	"Choose a video": "选择视频",
 	"Where a picture sits": "图片的位置",
 	"For a picture whose block doesn’t say ({Align: Left}).": "用于块中未写明位置（{Align: Left}）的图片。",
 	"Click to see it full size": "点击查看原始大小",

@@ -33,6 +33,9 @@ class PlainField implements TextField {
 		textarea.value = option.text;
 		textarea.rows = 1;
 		textarea.spellcheck = option.spellcheck;
+		// (math, code, and the like: no capitals and no corrections by a phone's keyboard)
+		textarea.setAttribute('autocapitalize', option.preview ? 'sentences' : 'off');
+		textarea.setAttribute('autocorrect', option.preview ? 'on' : 'off');
 		textarea.setAttribute('aria-label', option.label);
 		if (option.typing) textarea.dataset.oiTyping = option.typing;
 		textarea.addEventListener('input', () => {

@@ -138,6 +138,18 @@ math.oi-math:not([display="block"]) { font-size-adjust: ex-height 0.52; }
 .oi-shortcut-fresh .oi-shortcut-row { grid-template-columns: auto auto minmax(5em, 11em) auto minmax(5em, 1fr) minmax(2em, 4em) auto auto auto auto; }
 .oi-shortcut-fresh .oi-shortcut-row select { min-width: max-content; }
 .oi-shortcut-add { display: block; margin: 2px 0 4px; border: none; background: none; color: var(--oi-color-text-muted); cursor: pointer; font: inherit; font-size: 12.5px; padding: 2px 6px; border-radius: var(--oi-radius-control, 6px); }
+@media (max-width: 640px) {
+	.oi-shortcut-bar button, .oi-shortcut-import button, .oi-shortcut-reset, .oi-shortcut-search { min-height: 36px; }
+	.oi-shortcut-search { flex-basis: 100%; }
+	.oi-shortcut-group > summary { min-height: 36px; }
+	.oi-shortcut-group-tool { opacity: 1; }
+	.oi-shortcut-group-tool button { min-width: 34px; min-height: 34px; }
+	.oi-shortcut-row { padding: 4px 0; }
+	.oi-shortcut-row :is(input:not([type]), select) { min-height: 34px; }
+	.oi-shortcut-on { width: 20px; height: 20px; }
+	.oi-shortcut-remove { min-width: 32px; min-height: 34px; }
+	.oi-shortcut-add { min-height: 34px; padding-inline: 10px; }
+}
 .oi-shortcut-add:hover { background: var(--oi-color-surface2); color: var(--oi-color-text); }
 .oi-shortcut-remove { border: none; background: none; color: var(--oi-color-text-muted); cursor: pointer; font-size: 15px; padding: 0 6px; border-radius: var(--oi-radius-control, 6px); }
 .oi-shortcut-remove:hover { background: var(--oi-color-surface2); color: var(--oi-color-text); }

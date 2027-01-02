@@ -545,9 +545,11 @@ export function openPicker(context: Pick<HostContext, 'extension'>, access: OwnA
 	// next to the point, kept inside the window: under it where it fits, else over it (and growing upward from there)
 	const place = (): void => {
 		const box = element.getBoundingClientRect();
-		above ||= option.y + box.height + 8 > innerHeight && option.y > innerHeight / 2;
+		// (less of the window is seen while a phone's keyboard is up)
+		const seen = Number.parseFloat(document.documentElement.style.getPropertyValue('--oi-view-height')) || innerHeight;
+		above ||= option.y + box.height + 8 > seen && option.y > seen / 2;
 		element.style.left = `${Math.max(8, Math.min(option.x, innerWidth - box.width - 8))}px`;
-		element.style.top = `${above ? Math.max(8, option.y - box.height - 8) : Math.max(8, Math.min(option.y, innerHeight - box.height - 8))}px`;
+		element.style.top = `${above ? Math.max(8, option.y - box.height - 8) : Math.max(8, Math.min(option.y, seen - box.height - 8))}px`;
 	};
 	element.addEventListener('oi-palette-drawn', () => requestAnimationFrame(place));
 	const panel = mountPanel(element, context, access, option, close);

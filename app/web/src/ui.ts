@@ -59,6 +59,21 @@ export function closeAllMenu(): void {
 	for (const menu of [...openMenuList].reverse()) menu.close();
 }
 
+/** A hint that is a key (`Ctrl+D`, `⌘K`, `F2`), which a touch screen leaves out. */
+const keyPattern = /^(?:(?:Ctrl|Alt|Shift|Cmd|Option)\b|[⌘⌥⇧⌃]|F\d{1,2}$|(?:Del|Delete|Tab|Enter|Esc)$)/;
+
+/** How high a menu goes: below a phone's clock. */
+function topEdge(): number {
+	const app = document.querySelector('.app');
+	return 8 + ((app && Number.parseFloat(getComputedStyle(app).paddingTop)) || 0);
+}
+
+/** What is seen of the window's height: less while a phone's keyboard is up. */
+function seenHeight(): number {
+	const root = document.documentElement;
+	return Number.parseFloat(root.style.getPropertyValue('--oi-view-height')) || root.clientHeight;
+}
+
 export class Menu {
 	readonly element: HTMLElement;
 	private readonly listElement: HTMLElement;
@@ -134,17 +149,18 @@ export class Menu {
 		this.element.style.maxHeight = '';
 		const rect = this.element.getBoundingClientRect();
 		const width = document.documentElement.clientWidth;
-		const height = document.documentElement.clientHeight;
+		const height = seenHeight();
+		const top = topEdge();
 		if (rect.right > width - 8) this.element.style.left = `${Math.max(8, width - rect.width - 8)}px`;
 		if (rect.bottom <= height - 8) return;
 		// no room below: above, if it fits there; else on the roomier side, shorter (it scrolls), never over
 		// what is between (the line being typed)
 		const roomBelow = height - 8 - y;
-		const roomAbove = above - 4 - 8;
+		const roomAbove = above - 4 - top;
 		if (rect.height <= roomAbove || roomAbove > roomBelow) {
 			const shown = Math.min(rect.height, roomAbove);
 			if (shown < rect.height) this.element.style.maxHeight = `${Math.max(80, shown)}px`;
-			this.element.style.top = `${Math.max(8, above - 4 - shown)}px`;
+			this.element.style.top = `${Math.max(top, above - 4 - shown)}px`;
 		} else this.element.style.maxHeight = `${Math.max(80, roomBelow)}px`;
 	}
 
@@ -316,7 +332,7 @@ export class Menu {
 				// an icon of ours (SVG), a symbol drawn as math (MathML from the Math module), or a glyph
 				const glyph = item.icon ? (item.icon.startsWith('<svg') ? item.icon : item.icon.startsWith('<math') ? `<span class="menu-glyph menu-glyph-math">${item.icon}</span>` : `<span class="menu-glyph">${escapeHtml(item.icon)}</span>`) : '<span class="menu-glyph"></span>';
 				const title = item.explain ? `<span class="menu-title">${escapeHtml(item.title)}<span class="menu-explain">${escapeHtml(item.explain)}</span></span>` : `<span class="menu-title">${escapeHtml(item.title)}</span>`;
-				return `${heading}${item.separatorBefore && index > 0 && !heading ? '<div class="menu-separator"></div>' : ''}<div class="menu-item${grouped ? ' menu-item-grouped' : ''}${index === this.active ? ' active' : ''}${item.danger ? ' danger' : ''}" role="menuitem" data-index="${index}">${glyph}${title}${hint ? `<span class="menu-hint">${escapeHtml(hint)}</span>` : ''}${item.itemList ? `<span class="menu-chevron">${icon.Chevron}</span>` : ''}${item.remove ? `<button type="button" class="menu-remove" data-remove="${index}" title="${escapeHtml(t(item.remove.title))}" aria-label="${escapeHtml(t(item.remove.title))}">${markIcon.Cross}</button>` : ''}</div>`;
+				return `${heading}${item.separatorBefore && index > 0 && !heading ? '<div class="menu-separator"></div>' : ''}<div class="menu-item${grouped ? ' menu-item-grouped' : ''}${index === this.active ? ' active' : ''}${item.danger ? ' danger' : ''}" role="menuitem" data-index="${index}">${glyph}${title}${hint ? `<span class="menu-hint${keyPattern.test(hint) ? ' menu-key' : ''}">${escapeHtml(hint)}</span>` : ''}${item.itemList ? `<span class="menu-chevron">${icon.Chevron}</span>` : ''}${item.remove ? `<button type="button" class="menu-remove" data-remove="${index}" title="${escapeHtml(t(item.remove.title))}" aria-label="${escapeHtml(t(item.remove.title))}">${markIcon.Cross}</button>` : ''}</div>`;
 			})
 			.join('');
 		for (const row of this.listElement.querySelectorAll<HTMLElement>('.menu-item')) {

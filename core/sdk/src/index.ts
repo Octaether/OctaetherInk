@@ -1236,6 +1236,14 @@ export interface GradientPicker {
 
 // ---------------------------------------------------------------- files a note shows (images, videos)
 
+/** The name of the extension the app registers for a picture or a video chosen in a block: `context.extension<MediaFileAccess>(mediaFileExtension)`. */
+export const mediaFileExtension = 'MediaFile';
+
+export interface MediaFileAccess {
+	/** Keeps the file where a pasted picture goes (Setting → File); what the block names it by. Undefined: it wasn't kept (said to the user, or their choice). */
+	add(file: File): Promise<string | undefined>;
+}
+
 /** The name of the extension the app registers for files notes show: `context.extension<AssetResolver>(assetExtension)`. */
 export const assetExtension = 'Asset';
 

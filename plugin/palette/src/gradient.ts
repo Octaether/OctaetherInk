@@ -45,6 +45,7 @@ export const gradientStyle = `
 .oi-gradient-item > button:first-child:hover { transform: scale(1.04); }
 .oi-gradient-forget { position: absolute; top: -6px; right: -6px; width: 14px; height: 14px; display: grid; place-items: center; padding: 0; font-size: 9px; line-height: 1; color: var(--oi-color-background, #fff); background: var(--oi-color-text, #222); border: 0; border-radius: 50%; corner-shape: round; cursor: pointer; opacity: 0; }
 .oi-gradient-item:hover .oi-gradient-forget, .oi-gradient-forget:focus-visible { opacity: 1; }
+@media (hover: none) { .oi-gradient-forget { width: 22px; height: 22px; opacity: 1; } }
 .oi-gradient-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .oi-gradient-foot > .oi-palette-use { margin-inline-start: auto; order: 1; }
 `;
@@ -534,6 +535,7 @@ const listStyle = `
 .oi-gradient-edit { height: 22px; padding: 0; border: 0; border-radius: var(--oi-radius-highlight, 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); cursor: pointer; }
 .oi-gradient-edit:hover { box-shadow: inset 0 0 0 1px var(--oi-color-accent, #b5452c); }
 .oi-gradient-own .oi-gradient-list { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+@media (max-width: 640px) { .oi-gradient-own .oi-gradient-list { gap: 8px; } .oi-gradient-own .oi-gradient-item > button:first-child:not(.oi-gradient-save) { height: 30px; } }
 .oi-gradient-own .oi-palette-name { font-weight: 400; }
 `;
 

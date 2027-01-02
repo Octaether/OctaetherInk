@@ -8,6 +8,7 @@
 import { t } from '@octaether/core-sdk';
 import { icon, logoMark, markIcon } from './icon';
 import type { RecentEntry } from './storage';
+import { platform } from './platform';
 import { supportLinkHtml } from './support';
 import { escapeHtml } from './ui';
 
@@ -27,9 +28,10 @@ export interface StartScreenOption {
 	hotkeyText(command: string): string;
 }
 
-/** The app's mark, with the squarer corners of this page. */
+/** A native app keeps its vaults in its own folder on the device, and quick notes in the app, not in a browser. */
+const native = platform.kind === 'Native';
 
-const kindLabel: Readonly<Record<RecentEntry['kind'], string>> = { Folder: 'Vault', File: 'File', Browser: 'In this browser' };
+const kindLabel: Readonly<Record<RecentEntry['kind'], string>> = { Folder: 'Vault', File: 'File', Browser: native ? 'In the app' : 'In this browser' };
 
 interface StartAction {
 	action: string;
@@ -42,10 +44,10 @@ interface StartAction {
 }
 
 const actionList: readonly StartAction[] = [
-	{ action: 'CreateVault', title: 'Create new vault', explain: 'A folder for your notes, wherever you choose', icon: icon.FolderPlus, folder: true },
-	{ action: 'OpenFolder', title: 'Open folder as vault', explain: 'A folder of notes you already have', icon: icon.FolderOpen, command: 'Vault.Open', folder: true },
-	{ action: 'QuickNote', title: 'Quick note', explain: 'One note, kept in this browser until you move it', icon: icon.FilePlus, command: 'Note.Create' },
-	{ action: 'OpenFile', title: 'Open file', explain: 'A single .oi, .md, or .txt file', icon: icon.File, command: 'File.Open' },
+	{ action: 'CreateVault', title: 'Create new vault', explain: native ? 'A folder for your notes, on this device' : 'A folder for your notes, wherever you choose', icon: icon.FolderPlus, folder: true },
+	{ action: 'OpenFolder', title: 'Open folder as vault', explain: native ? 'A vault already on this device' : 'A folder of notes you already have', icon: icon.FolderOpen, command: 'Vault.Open', folder: true },
+	{ action: 'QuickNote', title: 'Quick note', explain: native ? 'One note, kept in the app until you move it' : 'One note, kept in this browser until you move it', icon: icon.FilePlus, command: 'Note.Create' },
+	{ action: 'OpenFile', title: 'Open file', explain: native ? 'A single note, or a vault’s .zip to import' : 'A single .oi, .md, or .txt file', icon: icon.File, command: 'File.Open' },
 	{ action: 'Sample', title: 'Open the welcome guide', explain: 'A short tour, with a note for every kind of block', icon: icon.Help },
 ];
 
@@ -76,7 +78,9 @@ export class StartScreen {
 			(message ? `<p class="start-message">${escapeHtml(message)}</p>` : '') +
 			`<nav class="start-list" aria-label="Start">${actionList.map(row).join('')}</nav>` +
 			`<p class="start-note">${
-				option.canOpenFolder
+				native
+					? 'A vault is an ordinary folder on this device. The Files app shows it too, under Octaether Ink.'
+					: option.canOpenFolder
 					? 'A vault is an ordinary folder. Keep it in iCloud Drive, OneDrive, or Dropbox, and your notes follow you to your other devices.'
 					: 'This browser can’t open folders, so it can’t hold a vault. Use Chrome or Edge on a computer, or the desktop app. Quick notes and single files work here.'
 			}</p>` +

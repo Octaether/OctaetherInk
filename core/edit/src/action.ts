@@ -372,14 +372,21 @@ const wrapMap: Readonly<Record<FormatKind, readonly [string, string]>> = {
 	Link: ['[', '](https://)'],
 };
 
+/** Whether `text` has a mark at its end (-1) or its start (1). Italic's `*` and bold's `**` share their letter: how many there are says which (three: both). */
+function hasMark(text: string, side: -1 | 1, mark: string, kind: FormatKind): boolean {
+	if (kind !== 'Bold' && kind !== 'Italic') return side < 0 ? text.endsWith(mark) : text.startsWith(mark);
+	const count = (side < 0 ? /\*+$/ : /^\*+/).exec(text)?.[0].length ?? 0;
+	return kind === 'Bold' ? count >= 2 : count % 2 === 1;
+}
+
 /** Wraps (or unwraps, when already wrapped) the range [start, end) of `text`. */
 export function toggleFormat(text: string, start: number, end: number, kind: FormatKind): { text: string; start: number; end: number } {
 	const [open, close] = wrapMap[kind];
-	if (kind !== 'Link' && text.slice(start - open.length, start) === open && text.slice(end, end + close.length) === close) {
+	if (kind !== 'Link' && hasMark(text.slice(0, start), -1, open, kind) && hasMark(text.slice(end), 1, close, kind)) {
 		return { text: text.slice(0, start - open.length) + text.slice(start, end) + text.slice(end + close.length), start: start - open.length, end: end - open.length };
 	}
 	const inner = text.slice(start, end);
-	if (kind !== 'Link' && inner.startsWith(open) && inner.endsWith(close) && inner.length >= open.length + close.length) {
+	if (kind !== 'Link' && hasMark(inner, 1, open, kind) && hasMark(inner, -1, close, kind) && inner.length >= open.length + close.length) {
 		const bare = inner.slice(open.length, inner.length - close.length);
 		return { text: text.slice(0, start) + bare + text.slice(end), start, end: start + bare.length };
 	}

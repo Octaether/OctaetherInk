@@ -1,14 +1,16 @@
 // A new version, fetched by the service worker: shown when that loses nothing, else offered with Reload.
 
 import { t } from '@octaether/core-sdk';
+import { platform } from './platform';
 import { toast } from './ui';
 import type { AppContext } from './app-context';
 
 export function installAppUpdate(app: AppContext) {
 	// installable and usable offline (the page, scripts, and styles are cached on first visit); the
 	// app opens from that copy at once, and a new version, fetched meanwhile, is offered with Reload
-	// (not for the app opened as one file from a folder: a page there has no service worker)
-	if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+	// (not for the app opened as one file from a folder, where a page has no service worker, nor for a
+	// native app, which carries its own files and is updated as an app)
+	if (import.meta.env.PROD && platform.kind === 'Web' && 'serviceWorker' in navigator && location.protocol !== 'file:') {
 		window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => undefined));
 		// A new version shows by itself when that loses nothing: right away while the page was only
 		// opened (nothing clicked or typed yet), otherwise the next time the window is put aside with

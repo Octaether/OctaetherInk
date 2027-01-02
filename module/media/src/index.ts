@@ -15,8 +15,11 @@ import {
 	type RenderHandle,
 	type ResolvedBlock,
 	assetExtension,
+	type MediaFileAccess,
 	escapeHtml,
 	isWebSource,
+	mediaFileExtension,
+	t,
 } from '@octaether/core-sdk';
 import { markdownPlainText, renderInline } from '@octaether/module-text';
 import { embedUrl, lengthOf, switchOf, videoSourceOf } from './source';
@@ -47,6 +50,9 @@ const mediaStyle = `
 .oi-video-file { display: block; width: 100%; max-height: 80vh; border-radius: var(--oi-radius-block, 8px); background: #000; }
 .oi-media-empty, .oi-media-missing { padding: 18px 16px; border: 1px dashed var(--oi-color-border); border-radius: var(--oi-radius-block, 8px); color: var(--oi-color-text-muted); font-size: 0.9em; text-align: center; }
 .oi-media-missing { border-color: var(--oi-color-warning); }
+.oi-media-choose { display: block; margin: 0 auto 10px; padding: 8px 16px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; cursor: pointer; }
+.oi-media-choose:hover { border-color: var(--oi-color-accent); }
+@media (pointer: coarse) { .oi-media-choose { min-height: 44px; } }
 .oi-media-zoom { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.82); cursor: zoom-out; }
 .oi-media-zoom img { max-width: 100%; max-height: 100%; border-radius: var(--oi-radius-block, 8px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
 `;
@@ -150,10 +156,31 @@ function renderer(draw: (frame: HTMLElement, block: ResolvedBlock, context: Rend
 	};
 }
 
+/** The types a browser shows. A phone's own (HEIC) is left out, so it gives a JPEG instead, which opens everywhere. */
+const pictureType = 'image/jpeg,image/png,image/gif,image/webp,image/avif,image/svg+xml';
+
+/** An empty block: a button to choose its file (a phone offers its library, the camera, and its files), and what else to do. */
+function drawEmpty(frame: HTMLElement, context: RenderContext, kind: 'Image' | 'Video', words: string): void {
+	const access = context.readOnly() ? undefined : context.extension<MediaFileAccess>(mediaFileExtension);
+	const choose = access ? `<button type="button" class="oi-media-choose" data-oi-interactive>${escapeHtml(t(kind === 'Image' ? 'Choose a picture' : 'Choose a video'))}</button>` : '';
+	frame.innerHTML = `<figure class="oi-media${kind === 'Video' ? ' oi-video' : ''}"><div class="oi-media-empty">${choose}<span data-oi-s="0">${words}</span></div></figure>`;
+	frame.querySelector<HTMLButtonElement>('.oi-media-choose')?.addEventListener('click', (event) => {
+		event.stopPropagation();
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.accept = kind === 'Image' ? pictureType : 'video/*';
+		input.addEventListener('change', () => {
+			const file = input.files?.[0];
+			if (file) void access!.add(file).then((path) => path !== undefined && context.setProperty('Source', path));
+		});
+		input.click();
+	});
+}
+
 function drawImage(frame: HTMLElement, block: ResolvedBlock, context: RenderContext, current: () => boolean): void {
 	const source = sourceOf(block);
 	if (source === '') {
-		frame.innerHTML = '<figure class="oi-media"><div class="oi-media-empty" data-oi-s="0">Paste or drop a picture here, or write its name (or a web address) after “Image:”.</div></figure>';
+		drawEmpty(frame, context, 'Image', 'Paste or drop a picture here, or write its name (or a web address) after “Image:”.');
 		return;
 	}
 	const alt = textOf(block, 'Alt') ?? (markdownPlainText(block.body).trim() || source.split('/').pop() || '');
@@ -180,7 +207,7 @@ function drawImage(frame: HTMLElement, block: ResolvedBlock, context: RenderCont
 function drawVideo(frame: HTMLElement, block: ResolvedBlock, context: RenderContext, current: () => boolean): void {
 	const source = sourceOf(block);
 	if (source === '') {
-		frame.innerHTML = '<figure class="oi-media oi-video"><div class="oi-media-empty" data-oi-s="0">Write a YouTube or Vimeo address, or a video file’s name, after “Video:”.</div></figure>';
+		drawEmpty(frame, context, 'Video', 'Write a YouTube or Vimeo address, or a video file’s name, after “Video:”.');
 		return;
 	}
 	const video = videoSourceOf(source);

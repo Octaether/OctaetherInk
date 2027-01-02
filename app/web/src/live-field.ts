@@ -141,7 +141,7 @@ class LiveField implements TextField {
 				doc: option.text,
 				extensions: [
 					EditorView.lineWrapping,
-					EditorView.contentAttributes.of({ spellcheck: String(option.spellcheck), 'aria-label': option.label, autocapitalize: 'sentences' }),
+					EditorView.contentAttributes.of({ spellcheck: String(option.spellcheck), 'aria-label': option.label, autocapitalize: option.preview ? 'sentences' : 'off', autocorrect: option.preview ? 'on' : 'off' }),
 					Prec.highest(
 						EditorView.domEventHandlers({
 							keydown: (event, view) => {

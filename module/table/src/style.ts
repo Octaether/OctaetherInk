@@ -228,6 +228,6 @@ ${hueList.map((hue, index) => `.oi-table-pill[data-hue="${index}"], .oi-table-ta
 .oi-table-form .oi-table-input { font: inherit; padding: 3px 7px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); min-width: 0; }
 @media (max-width: 640px) {
 	.oi-table-search { width: 6em; }
-	.oi-table-float { left: 12px !important; right: 12px; top: auto !important; bottom: 12px; width: auto; }
+	.oi-table-float { left: 12px !important; right: 12px; top: auto !important; bottom: calc(12px + var(--oi-safe-bottom, 0px)); width: auto; }
 }
 `;

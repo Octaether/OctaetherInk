@@ -24,6 +24,7 @@
 //                    drop into get outlines, and a line shows the exact spot; the page scrolls
 //                    near the top and bottom edges
 
+import { sendMenu } from './long-press';
 import { type EditSession, sourceOffsetAtPoint } from '@octaether/core-edit';
 import { type BlockNode, formatInline } from '@octaether/core-format';
 import type { NoteModel } from '@octaether/core-model';
@@ -1213,11 +1214,11 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 		option.onMenu(key, event.clientX, event.clientY);
 	});
 	/** A finger held still lifts the block: then moving drags it, letting go opens its menu. */
-	let hold: { key: string; x: number; y: number; pointerId: number; timer: number; lifted: boolean } | undefined;
+	let hold: { key: string; target: Element; x: number; y: number; pointerId: number; timer: number; lifted: boolean } | undefined;
 	const holdStart = (event: PointerEvent): void => {
 		const key = host.keyAt(event.target as Element);
 		if (!key) return;
-		const begun = { key, x: event.clientX, y: event.clientY, pointerId: event.pointerId, lifted: false, timer: 0 };
+		const begun = { key, target: event.target as Element, x: event.clientX, y: event.clientY, pointerId: event.pointerId, lifted: false, timer: 0 };
 		begun.timer = window.setTimeout(() => {
 			if (hold !== begun) return;
 			begun.lifted = true;
@@ -1247,12 +1248,13 @@ export function setupGutter(option: GutterOption): { hide(): void; refresh(): vo
 	const holdEnd = (event: PointerEvent): void => {
 		if (!hold || event.pointerId !== hold.pointerId) return;
 		window.clearTimeout(hold.timer);
-		const { key, x, y, lifted } = hold;
+		const { target, x, y, lifted } = hold;
 		hold = undefined;
 		if (!lifted || event.type === 'pointercancel') return;
 		swallowClick = true;
 		box.hidden = true;
-		option.onMenu(key, x, y);
+		// (a cell, a tag, or a slice opens its own menu; else the block's, above)
+		sendMenu(target, x, y);
 	};
 	host.root.addEventListener('pointerup', holdEnd);
 	host.root.addEventListener('pointercancel', holdEnd);

@@ -514,6 +514,19 @@ const editorStyle = `
 .theme-editor-button { padding: 5px 12px; border: 1px solid var(--oi-color-border); border-radius: var(--oi-radius-control, 6px); background: var(--oi-color-background); color: var(--oi-color-text); font: inherit; font-size: 13px; cursor: pointer; }
 .theme-editor-button.danger { color: var(--oi-color-danger); }
 .theme-editor-button.danger.sure { border-color: var(--oi-color-danger); background: var(--oi-color-danger); color: var(--oi-color-background); }
+/* a phone: what is pressed is a finger's size */
+@media (max-width: 640px) {
+	.theme-editor-nav button { min-height: 36px; }
+	.theme-editor-chip-row { gap: 6px; }
+	.theme-editor-chip, .theme-editor-button, .theme-editor-select, .theme-editor select { min-height: 34px; }
+	.theme-editor select { align-items: center; }
+	.theme-editor-chip { min-width: 34px; }
+	.theme-editor-mode button { min-height: 32px; }
+	.theme-editor-link { min-height: 30px; font-size: 13px; }
+	.theme-status-remove, .theme-palette-chip .theme-status-remove { width: 30px; height: 30px; margin-block: -2px; }
+	.theme-status-add { min-width: 34px; height: 34px; }
+	.theme-glass-grid { gap: 6px 12px; }
+}
 .theme-editor-problem { color: var(--oi-color-danger); font-size: 12.5px; }
 .theme-editor-problem:empty { display: none; }
 @media (max-width: 640px) { .theme-editor-head, .theme-block { grid-template-columns: 1fr; } .theme-editor-line, .theme-editor-font { grid-template-columns: 1fr; gap: 4px; } }

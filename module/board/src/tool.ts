@@ -385,11 +385,13 @@ function createToolBar(host: HostContext): ToolBar {
 		const tool = state.tool;
 		const toolButton = (item: BoardTool): string => button(`data-tool="${item.name}"`, item.title + keyText(item.command), item.icon, tool === item.name);
 		const kitHtml = (low: number, high: number): string => boardKitList().filter((kit) => kit.order >= low && kit.order < high).map((kit) => gap + kit.toolList.map((item) => toolButton({ ...item, title: t(item.title) })).join('')).join('');
-		let html = gripHtml() + ownBefore.map(toolButton).join('');
+		let html = gripHtml() + '<div class="oi-tool-scroll">' + ownBefore.map(toolButton).join('');
 		html += kitHtml(0, 20) + gap + ownAfter.map(toolButton).join('') + button('data-do="Insert"', `${t('Any other block')} (/)`, insertIcon) + kitHtml(20, 100);
-		html += gap + button('data-do="Undo"', t('Undo'), undoIcon) + button('data-do="Redo"', t('Redo'), redoIcon);
+		html += '</div>' + gap + '<div class="oi-tool-end">' + button('data-do="Undo"', t('Undo'), undoIcon) + button('data-do="Redo"', t('Redo'), redoIcon);
 		if (!isBoardPage(view)) html += button('data-do="Close"', t('Put the tools away') + keyText('Ink.Pen'), closeIcon);
-		toolRow.innerHTML = html;
+		// (on a phone the tools scroll: they stay where they were, the one in use in sight)
+		const along = toolRow.querySelector('.oi-tool-scroll')?.scrollLeft ?? 0;
+		toolRow.innerHTML = html + '</div>';
 
 		const kit = kitOfTool(tool);
 		let option = '';
@@ -410,6 +412,13 @@ function createToolBar(host: HostContext): ToolBar {
 		optionRow.hidden = !own && option === '' && hint === '';
 		root.dataset.oiTool = tool;
 		placeBar(view);
+		const row = toolRow.querySelector<HTMLElement>('.oi-tool-scroll')!;
+		if (row.scrollWidth > row.clientWidth && row.clientWidth > 0) {
+			row.scrollLeft = along;
+			const pressed = row.querySelector<HTMLElement>('[aria-pressed="true"]')?.getBoundingClientRect();
+			const port = row.getBoundingClientRect();
+			if (pressed) row.scrollLeft += Math.min(0, pressed.left - port.left - 20) || Math.max(0, pressed.right - port.right + 20);
+		}
 		drawHint(view);
 		// its colors stay where they were scrolled to, the one in use in sight
 		const now = own ? null : strip();
